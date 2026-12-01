@@ -4,6 +4,29 @@
     "access": "/dev/stdout",
     "error": "/dev/stderr"
   },
+  "stats": {},
+  "api": {
+    "tag": "xray-api",
+    "services": [
+      "HandlerService",
+      "StatsService",
+      "RoutingService"
+    ]
+  },
+  "policy": {
+    "levels": {
+      "0": {
+        "statsUserUplink": true,
+        "statsUserDownlink": true
+      }
+    },
+    "system": {
+      "statsInboundUplink": true,
+      "statsInboundDownlink": true,
+      "statsOutboundUplink": true,
+      "statsOutboundDownlink": true
+    }
+  },
   "dns": {
     "servers": [
       "1.1.1.1",
@@ -12,6 +35,15 @@
     "queryStrategy": "UseIP"
   },
   "inbounds": [
+    {
+      "tag": "xray-api-in",
+      "listen": "0.0.0.0",
+      "port": 10085,
+      "protocol": "dokodemo-door",
+      "settings": {
+        "address": "127.0.0.1"
+      }
+    },
     {
       "tag": "sandbox-socks-in",
       "listen": "0.0.0.0",
@@ -68,6 +100,11 @@
   "routing": {
     "domainStrategy": "IPIfNonMatch",
     "rules": [
+      {
+        "type": "field",
+        "inboundTag": ["xray-api-in"],
+        "outboundTag": "xray-api"
+      },
       {
         "type": "field",
         "domain": [

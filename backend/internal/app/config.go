@@ -85,6 +85,19 @@ type Config struct {
 	CubeSandboxTemplateID string
 	SandboxDaemonPort     int
 	SandboxIdleTimeout    time.Duration
+	XrayAPIAddr           string
+
+	// Phase 2 Round 2: Audit Data Lake (ClickHouse + RustFS) & Kafka Risk Policy
+	ClickHouseAddr          string
+	ClickHouseDB            string
+	ClickHouseUser          string
+	ClickHousePassword      string
+	ClickHouseEnabled       bool
+	KafkaAuditTopic         string
+	KafkaAuditDLQTopic      string
+	KafkaAuditConsumerGroup string
+	KafkaRiskPolicyTopic    string
+	KafkaRiskXrayGroup      string
 
 	// Agent Loop Policy
 	AgentSoftStepWarn  int
@@ -174,6 +187,18 @@ func LoadConfig() (Config, error) {
 		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "dot-sandbox-base-v1"),
 		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
 		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
+		XrayAPIAddr:           envString("XRAY_API_ADDR", "localhost:10085"),
+
+		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
+		ClickHouseDB:            envString("CLICKHOUSE_DB", "dot_audit"),
+		ClickHouseUser:          envString("CLICKHOUSE_USER", "dot"),
+		ClickHousePassword:      envString("CLICKHOUSE_PASSWORD", "dotpassword"),
+		ClickHouseEnabled:       envBool("CLICKHOUSE_ENABLED", true),
+		KafkaAuditTopic:         envString("KAFKA_AUDIT_TOPIC", "dot.audit.events.v1"),
+		KafkaAuditDLQTopic:      envString("KAFKA_AUDIT_DLQ_TOPIC", "dot.audit.events.dlq"),
+		KafkaAuditConsumerGroup: envString("KAFKA_AUDIT_CONSUMER_GROUP", "dot-audit-sink"),
+		KafkaRiskPolicyTopic:    envString("KAFKA_RISK_POLICY_TOPIC", "dot.risk.policy.v1"),
+		KafkaRiskXrayGroup:      envString("KAFKA_RISK_XRAY_GROUP", "dot-risk-xray-sync"),
 
 		AgentSoftStepWarn:  envInt("AGENT_SOFT_STEP_WARN", domain.DefaultSoftStepWarn),
 		AgentHardStepGrace: envInt("AGENT_HARD_STEP_GRACE", domain.DefaultHardStepGrace),

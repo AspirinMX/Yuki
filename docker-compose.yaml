@@ -172,8 +172,30 @@ services:
     ports:
       - "${XRAY_SOCKS_PORT:-10808}:10808"
       - "${XRAY_HTTP_PORT:-10809}:10809"
+      - "127.0.0.1:${XRAY_API_PORT:-10085}:10085"
     volumes:
       - ./infra/xray/sandbox-egress.json:/etc/xray/config.json:ro
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: dot-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-dot_audit}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-dot}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-dotpassword}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:-9002}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --spider -q http://localhost:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
 
 volumes:
   postgres-data:
@@ -181,3 +203,4 @@ volumes:
   rustfs-data:
   elasticsearch-data:
   kafka-data:
+  clickhouse-data:
