@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info:
+  title: Dot API
+  version: 0.1.0
+  description: >
+    Multi-user Telegram-like personal Agent platform API serving frontend/app (Expo)
+    and frontend/admin (Next.js). OpenAPI specs live exclusively under docs/api/.
+servers:
+  - url: http://localhost:8080
+    description: Local development server
+paths:
+  /healthz:
+    get:
+      summary: Process liveness probe
+      responses:
+        "200":
+          description: Service is alive
+  /readyz:
+    get:
+      summary: Dependency readiness probe (Postgres, Redis, RustFS, Temporal)
+      responses:
+        "200":
+          description: All dependencies are healthy
+        "503":
+          description: One or more dependencies are degraded

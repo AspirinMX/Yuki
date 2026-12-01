@@ -1,0 +1,45 @@
+# Dot Client WebSocket Protocol Specification (frontend/app <-> backend/cmd/api)
+# Note: Upstream OpenAI Responses API uses strictly HTTP POST + SSE (never WebSocket).
+endpoint: /api/v1/ws
+auth:
+  method: one-time-ticket
+  issue_endpoint: POST /api/v1/auth/ws-ticket
+  query_param: ticket
+  ttl_seconds: 30
+
+envelope:
+  fields:
+    id: string
+    type: string
+    ts: rfc3339_timestamp
+    assistant_id: uuid_optional
+    data: object
+
+client_to_server:
+  - type: ping
+    description: Keep-alive ping
+    data: {}
+  - type: ack_read
+    description: Update read watermark for an assistant
+    data:
+      assistant_id: uuid
+      last_read_seq: int64
+
+server_to_client:
+  - type: pong
+  - type: message.created
+    description: Atomic completed message bubble (user, send_message tool, or system event)
+  - type: run.started
+  - type: run.step_started
+  - type: run.compacted
+  - type: run.completed
+  - type: run.force_stopped
+  - type: run.failed
+  - type: run.cancelled
+  - type: run.tool.started
+  - type: run.tool.reviewed
+  - type: run.tool.finished
+  - type: working_memory.changed
+  - type: assistant.status
+    values: [idle, typing, running_tool, compacting]
+  - type: assistant.unread_updated
