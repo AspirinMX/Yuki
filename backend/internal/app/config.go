@@ -1,0 +1,265 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AspirinMX/dot/internal/core/domain"
+)
+
+// Config aggregates all validated runtime configuration for cmd/api, cmd/worker, and cmd/migrate.
+type Config struct {
+	AppEnv             string
+	LogLevel           string
+	APIAddr            string
+	CORSAllowedOrigins []string
+
+	// Security & Auth
+	JWTSecret     string
+	JWTAccessTTL  time.Duration
+	JWTRefreshTTL time.Duration
+	EncryptionKey string
+
+	// Bootstrap Admin & Seed Invite Code
+	BootstrapAdminEmail    string
+	BootstrapAdminUsername string
+	BootstrapAdminPassword string
+	BootstrapInviteCode    string
+
+	// PostgreSQL
+	DatabaseURL string
+
+	// Redis
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+
+	// Temporal
+	TemporalAddress   string
+	TemporalNamespace string
+	TemporalTaskQueue string
+
+	// RustFS (S3-compatible)
+	RustFSEndpoint       string
+	RustFSPublicEndpoint string
+	RustFSAccessKey      string
+	RustFSSecretKey      string
+	RustFSRegion         string
+	RustFSBucket         string
+
+	// OpenAI Responses API
+	OpenAIAPIKey            string
+	OpenAIBaseURL           string
+	OpenAIDefaultModel      string
+	OpenAIMaxInputTokens    int
+	OpenAIMaxOutputTokens   int
+	OpenAICompactRatio      float64
+	OpenAIReasoningEffort   domain.ReasoningEffort
+	ReviewerModel           string
+	ReviewerReasoningEffort domain.ReasoningEffort
+	CuratorModel            string
+	CuratorReasoningEffort  domain.ReasoningEffort
+	CompactModel            string
+	CompactReasoningEffort  domain.ReasoningEffort
+
+	// Agent Loop Policy
+	AgentSoftStepWarn  int
+	AgentHardStepGrace int
+	AgentCoalesceMS    int
+	AgentIdleTimeout   time.Duration
+
+	// Tavily Search
+	TavilyAPIKey   string
+	TavilyBaseURL  string
+	TavilyCacheTTL time.Duration
+
+	// Expo Push Notifications
+	ExpoPushEndpoint    string
+	ExpoPushAccessToken string
+	ExpoPushEnabled     bool
+
+	// Telemetry
+	OTELEnabled     bool
+	OTELServiceName string
+}
+
+// LoadConfig loads configuration from environment variables with safe defaults and strict validation.
+func LoadConfig() (Config, error) {
+	cfg := Config{
+		AppEnv:             envString("APP_ENV", "development"),
+		LogLevel:           envString("LOG_LEVEL", "info"),
+		APIAddr:            envString("API_ADDR", ":8080"),
+		CORSAllowedOrigins: envCSV("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:8081"}),
+
+		JWTSecret:     envString("JWT_SECRET", "dev-change-me-jwt-secret-at-least-32-bytes"),
+		JWTAccessTTL:  envDuration("JWT_ACCESS_TTL", 15*time.Minute),
+		JWTRefreshTTL: envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
+		EncryptionKey: envString("ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+
+		BootstrapAdminEmail:    envString("BOOTSTRAP_ADMIN_EMAIL", "admin@dot.local"),
+		BootstrapAdminUsername: envString("BOOTSTRAP_ADMIN_USERNAME", "admin"),
+		BootstrapAdminPassword: envString("BOOTSTRAP_ADMIN_PASSWORD", "changeme123456"),
+		BootstrapInviteCode:    envString("BOOTSTRAP_INVITE_CODE", "DOT-INIT-2026"),
+
+		DatabaseURL: envString("DATABASE_URL", "postgres://dot:dotpassword@localhost:5432/dot?sslmode=disable"),
+
+		RedisAddr:     envString("REDIS_ADDR", "localhost:6379"),
+		RedisPassword: envString("REDIS_PASSWORD", ""),
+		RedisDB:       envInt("REDIS_DB", 0),
+
+		TemporalAddress:   envString("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace: envString("TEMPORAL_NAMESPACE", "default"),
+		TemporalTaskQueue: envString("TEMPORAL_TASK_QUEUE", "dot-agent-queue"),
+
+		RustFSEndpoint:       envString("RUSTFS_ENDPOINT", "http://localhost:9000"),
+		RustFSPublicEndpoint: envString("RUSTFS_PUBLIC_ENDPOINT", envString("RUSTFS_ENDPOINT", "http://localhost:9000")),
+		RustFSAccessKey:      envString("RUSTFS_ACCESS_KEY", "rustfsadmin"),
+		RustFSSecretKey:      envString("RUSTFS_SECRET_KEY", "rustfsadmin"),
+		RustFSRegion:         envString("RUSTFS_REGION", "us-east-1"),
+		RustFSBucket:         envString("RUSTFS_BUCKET", "dot-media"),
+
+		OpenAIAPIKey:            envString("OPENAI_API_KEY", ""),
+		OpenAIBaseURL:           strings.TrimRight(envString("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
+		OpenAIDefaultModel:      envString("OPENAI_DEFAULT_MODEL", domain.DefaultModelName),
+		OpenAIMaxInputTokens:    envInt("OPENAI_MAX_INPUT_TOKENS", domain.AstraMaxInputTokens),
+		OpenAIMaxOutputTokens:   envInt("OPENAI_MAX_OUTPUT_TOKENS", domain.AstraMaxOutputTokens),
+		OpenAICompactRatio:      envFloat("OPENAI_COMPACT_RATIO", domain.DefaultCompactRatio),
+		OpenAIReasoningEffort:   domain.ReasoningEffort(envString("OPENAI_REASONING_EFFORT", string(domain.ReasoningMedium))),
+		ReviewerModel:           envString("OPENAI_REVIEWER_MODEL", domain.DefaultModelName),
+		ReviewerReasoningEffort: domain.ReasoningEffort(envString("OPENAI_REVIEWER_REASONING_EFFORT", string(domain.ReasoningLow))),
+		CuratorModel:            envString("OPENAI_CURATOR_MODEL", domain.DefaultModelName),
+		CuratorReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_CURATOR_REASONING_EFFORT", string(domain.ReasoningLow))),
+		CompactModel:            envString("OPENAI_COMPACT_MODEL", domain.DefaultModelName),
+		CompactReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_COMPACT_REASONING_EFFORT", string(domain.ReasoningLow))),
+
+		AgentSoftStepWarn:  envInt("AGENT_SOFT_STEP_WARN", domain.DefaultSoftStepWarn),
+		AgentHardStepGrace: envInt("AGENT_HARD_STEP_GRACE", domain.DefaultHardStepGrace),
+		AgentCoalesceMS:    envInt("AGENT_COALESCE_MS", domain.DefaultCoalesceMS),
+		AgentIdleTimeout:   envDuration("AGENT_IDLE_TIMEOUT", 15*time.Minute),
+
+		TavilyAPIKey:   envString("TAVILY_API_KEY", ""),
+		TavilyBaseURL:  strings.TrimRight(envString("TAVILY_BASE_URL", "https://api.tavily.com"), "/"),
+		TavilyCacheTTL: envDuration("TAVILY_CACHE_TTL", 10*time.Minute),
+
+		ExpoPushEndpoint:    envString("EXPO_PUSH_ENDPOINT", "https://exp.host/--/api/v2/push/send"),
+		ExpoPushAccessToken: envString("EXPO_PUSH_ACCESS_TOKEN", ""),
+		ExpoPushEnabled:     envBool("EXPO_PUSH_ENABLED", false),
+
+		OTELEnabled:     envBool("OTEL_ENABLED", false),
+		OTELServiceName: envString("OTEL_SERVICE_NAME", "dot-backend"),
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Validate enforces all platform invariants on configuration values.
+func (c Config) Validate() error {
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("DATABASE_URL is required")
+	}
+	if len(c.JWTSecret) < 16 {
+		return fmt.Errorf("JWT_SECRET must be at least 16 bytes")
+	}
+	if err := domain.ValidateModelLimits(c.OpenAIMaxInputTokens, c.OpenAIMaxOutputTokens, c.OpenAICompactRatio); err != nil {
+		return err
+	}
+	for name, eff := range map[string]domain.ReasoningEffort{
+		"OPENAI_REASONING_EFFORT":          c.OpenAIReasoningEffort,
+		"OPENAI_REVIEWER_REASONING_EFFORT": c.ReviewerReasoningEffort,
+		"OPENAI_CURATOR_REASONING_EFFORT":  c.CuratorReasoningEffort,
+		"OPENAI_COMPACT_REASONING_EFFORT":  c.CompactReasoningEffort,
+	} {
+		if err := eff.Validate(); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	if c.AgentSoftStepWarn <= 0 {
+		return fmt.Errorf("AGENT_SOFT_STEP_WARN must be positive, got %d", c.AgentSoftStepWarn)
+	}
+	if c.AgentHardStepGrace <= 0 {
+		return fmt.Errorf("AGENT_HARD_STEP_GRACE must be positive, got %d", c.AgentHardStepGrace)
+	}
+	if c.AgentCoalesceMS < 0 {
+		return fmt.Errorf("AGENT_COALESCE_MS must be non-negative, got %d", c.AgentCoalesceMS)
+	}
+	return nil
+}
+
+func envString(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return fallback
+}
+
+func envInt(key string, fallback int) int {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		return fallback
+	}
+	return n
+}
+
+func envFloat(key string, fallback float64) float64 {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil {
+		return fallback
+	}
+	return f
+}
+
+func envBool(key string, fallback bool) bool {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	b, err := strconv.ParseBool(strings.TrimSpace(raw))
+	if err != nil {
+		return fallback
+	}
+	return b
+}
+
+func envDuration(key string, fallback time.Duration) time.Duration {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(raw))
+	if err != nil {
+		return fallback
+	}
+	return d
+}
+
+func envCSV(key string, fallback []string) []string {
+	raw, ok := os.LookupEnv(key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return fallback
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return fallback
+	}
+	return out
+}
