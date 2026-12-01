@@ -1,0 +1,373 @@
+package account_test
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/pkg/id"
+)
+
+type memAccountRepo struct {
+	mu       sync.Mutex
+	users    map[uuid.UUID]account.User
+	invites  map[string]account.InviteCode
+	sessions map[uuid.UUID]account.Session
+	settings map[string]json.RawMessage
+}
+
+func newMemAccountRepo() *memAccountRepo {
+	return &memAccountRepo{
+		users:    make(map[uuid.UUID]account.User),
+		invites:  make(map[string]account.InviteCode),
+		sessions: make(map[uuid.UUID]account.Session),
+		settings: make(map[string]json.RawMessage),
+	}
+}
+
+func (m *memAccountRepo) RegisterWithInvite(ctx context.Context, user account.User, code string) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inv, ok := m.invites[code]
+	if !ok || inv.Disabled {
+		return account.User{}, domain.ErrInviteInvalid
+	}
+	if inv.ExpiresAt != nil && time.Now().UTC().After(*inv.ExpiresAt) {
+		return account.User{}, domain.ErrInviteInvalid
+	}
+	if inv.MaxUses != nil && inv.UsedCount >= *inv.MaxUses {
+		return account.User{}, domain.ErrInviteInvalid
+	}
+	for _, existing := range m.users {
+		if existing.Email == user.Email || existing.Username == user.Username {
+			return account.User{}, domain.ErrConflict
+		}
+	}
+	inv.UsedCount++
+	m.invites[code] = inv
+	m.users[user.ID] = user
+	return user, nil
+}
+
+func (m *memAccountRepo) GetUserByID(ctx context.Context, uid uuid.UUID) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[uid]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *memAccountRepo) GetUserByEmailOrUsername(ctx context.Context, identifier string) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, u := range m.users {
+		if u.Email == identifier || u.Username == identifier {
+			return u, nil
+		}
+	}
+	return account.User{}, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) UpdateUserProfile(ctx context.Context, userID uuid.UUID, displayName *string, avatarAssetID *uuid.UUID, settings *account.UserSettings) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	if displayName != nil {
+		u.DisplayName = *displayName
+	}
+	if avatarAssetID != nil {
+		u.AvatarAssetID = avatarAssetID
+	}
+	if settings != nil {
+		u.Settings = *settings
+	}
+	m.users[userID] = u
+	return u, nil
+}
+
+func (m *memAccountRepo) ListUsers(ctx context.Context, query string, limit, offset int) ([]account.User, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]account.User, 0, len(m.users))
+	for _, u := range m.users {
+		out = append(out, u)
+	}
+	return out, len(out), nil
+}
+
+func (m *memAccountRepo) AdminUpdateUser(ctx context.Context, userID uuid.UUID, role, status *string) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	if role != nil {
+		u.Role = *role
+	}
+	if status != nil {
+		u.Status = *status
+	}
+	m.users[userID] = u
+	return u, nil
+}
+
+func (m *memAccountRepo) CreateSession(ctx context.Context, sess account.Session) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[sess.ID] = sess
+	return nil
+}
+
+func (m *memAccountRepo) GetSessionByRefreshHash(ctx context.Context, hash string) (account.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if s.RefreshTokenHash == hash {
+			return s, nil
+		}
+	}
+	return account.Session{}, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) RotateSessionRefresh(ctx context.Context, sessionID uuid.UUID, oldHash, newHash string, newExpiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[sessionID]
+	if !ok || s.RefreshTokenHash != oldHash {
+		return domain.ErrUnauthorized
+	}
+	s.RefreshTokenHash = newHash
+	s.ExpiresAt = newExpiresAt
+	m.sessions[sessionID] = s
+	return nil
+}
+
+func (m *memAccountRepo) RevokeSession(ctx context.Context, sessionID, userID uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[sessionID]
+	if ok && s.UserID == userID {
+		now := time.Now().UTC()
+		s.RevokedAt = &now
+		m.sessions[sessionID] = s
+	}
+	return nil
+}
+
+func (m *memAccountRepo) UpsertDevicePushToken(ctx context.Context, userID uuid.UUID, deviceID, pushToken string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for sid, s := range m.sessions {
+		if s.UserID == userID && s.DeviceID == deviceID {
+			s.PushToken = pushToken
+			m.sessions[sid] = s
+		}
+	}
+	return nil
+}
+
+func (m *memAccountRepo) ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var tokens []string
+	for _, s := range m.sessions {
+		if s.UserID == userID && s.RevokedAt == nil && s.PushToken != "" {
+			tokens = append(tokens, s.PushToken)
+		}
+	}
+	return tokens, nil
+}
+
+func (m *memAccountRepo) CreateInviteCodes(ctx context.Context, codes []account.InviteCode) ([]account.InviteCode, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range codes {
+		m.invites[c.Code] = c
+	}
+	return codes, nil
+}
+
+func (m *memAccountRepo) ListInviteCodes(ctx context.Context, limit, offset int) ([]account.InviteCode, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]account.InviteCode, 0, len(m.invites))
+	for _, c := range m.invites {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (m *memAccountRepo) GetInviteCode(ctx context.Context, codeID uuid.UUID) (account.InviteCode, []account.InviteRedemption, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.invites {
+		if c.ID == codeID {
+			return c, nil, nil
+		}
+	}
+	return account.InviteCode{}, nil, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) UpdateInviteCode(ctx context.Context, codeID uuid.UUID, disabled *bool, maxUses *int, expiresAt *time.Time, note *string) (account.InviteCode, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for code, c := range m.invites {
+		if c.ID == codeID {
+			if disabled != nil {
+				c.Disabled = *disabled
+			}
+			if maxUses != nil {
+				c.MaxUses = maxUses
+			}
+			if expiresAt != nil {
+				c.ExpiresAt = expiresAt
+			}
+			if note != nil {
+				c.Note = *note
+			}
+			m.invites[code] = c
+			return c, nil
+		}
+	}
+	return account.InviteCode{}, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) DeleteInviteCode(ctx context.Context, codeID uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for code, c := range m.invites {
+		if c.ID == codeID {
+			delete(m.invites, code)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (m *memAccountRepo) ListSettings(ctx context.Context) (map[string]json.RawMessage, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := make(map[string]json.RawMessage, len(m.settings))
+	for k, v := range m.settings {
+		cp[k] = v
+	}
+	return cp, nil
+}
+
+func (m *memAccountRepo) UpsertSettings(ctx context.Context, updates map[string]json.RawMessage, updatedBy uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, v := range updates {
+		m.settings[k] = v
+	}
+	return nil
+}
+
+type memTickets struct {
+	mu      sync.Mutex
+	tickets map[string]uuid.UUID
+}
+
+func (t *memTickets) SaveWSTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.tickets == nil {
+		t.tickets = make(map[string]uuid.UUID)
+	}
+	t.tickets[ticket] = userID
+	return nil
+}
+
+func (t *memTickets) ConsumeWSTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	uid, ok := t.tickets[ticket]
+	if !ok {
+		return uuid.Nil, domain.ErrUnauthorized
+	}
+	delete(t.tickets, ticket)
+	return uid, nil
+}
+
+func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemAccountRepo()
+	tickets := &memTickets{}
+	svc := account.NewService(repo, tickets, account.Config{
+		JWTSecret: "test-jwt-secret-must-be-long-enough",
+	})
+
+	maxOne := 1
+	codes, err := svc.CreateInviteCodes(ctx, id.New(), account.CreateInviteCodesInput{
+		Code:    "DOT-TEST-0001",
+		MaxUses: &maxOne,
+	})
+	require.NoError(t, err)
+	require.Len(t, codes, 1)
+
+	// Registration without valid invite fails.
+	_, err = svc.Register(ctx, account.RegisterInput{
+		Email:      "bad@example.com",
+		Username:   "baduser",
+		Password:   "secret123",
+		InviteCode: "WRONG-CODE",
+	})
+	require.ErrorIs(t, err, domain.ErrInviteInvalid)
+
+	// Registration with valid invite succeeds.
+	tokens, err := svc.Register(ctx, account.RegisterInput{
+		Email:      "alice@example.com",
+		Username:   "alice",
+		Password:   "secret123",
+		InviteCode: "DOT-TEST-0001",
+		Platform:   "ios",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, tokens.AccessToken)
+	require.NotEmpty(t, tokens.RefreshToken)
+	require.Equal(t, "alice", tokens.User.Username)
+
+	// Second user using exhausted invite fails (atomic max_uses=1 enforcement).
+	_, err = svc.Register(ctx, account.RegisterInput{
+		Email:      "bob@example.com",
+		Username:   "bob",
+		Password:   "secret123",
+		InviteCode: "DOT-TEST-0001",
+	})
+	require.ErrorIs(t, err, domain.ErrInviteInvalid)
+
+	// Validate access token & rotate refresh token.
+	claims, err := svc.ParseAccessToken(tokens.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, tokens.User.ID, claims.UserID)
+
+	refreshed, err := svc.Refresh(ctx, tokens.RefreshToken)
+	require.NoError(t, err)
+	require.NotEqual(t, tokens.RefreshToken, refreshed.RefreshToken)
+
+	// Reusing old refresh token must fail.
+	_, err = svc.Refresh(ctx, tokens.RefreshToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	// One-time WS ticket can only be consumed once.
+	wsTicket, _, err := svc.IssueWSTicket(ctx, tokens.User.ID)
+	require.NoError(t, err)
+	uid, err := svc.ConsumeWSTicket(ctx, wsTicket)
+	require.NoError(t, err)
+	require.Equal(t, tokens.User.ID, uid)
+	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+}

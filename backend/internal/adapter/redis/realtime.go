@@ -1,0 +1,152 @@
+package redis
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
+
+	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/pkg/id"
+)
+
+func userEventChannel(userID uuid.UUID) string {
+	return "ws:user:" + userID.String() + ":events"
+}
+
+func wsTicketKey(ticket string) string {
+	return "ws:ticket:" + ticket
+}
+
+func userConnCountKey(userID uuid.UUID) string {
+	return "ws:user:" + userID.String() + ":conns"
+}
+
+func assistantStatusKey(assistantID uuid.UUID) string {
+	return "assistant:" + assistantID.String() + ":status"
+}
+
+// SaveWSTicket persists a short-lived one-time WebSocket handshake ticket.
+func (c *Client) SaveWSTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error {
+	return c.RDB.Set(ctx, wsTicketKey(ticket), userID.String(), ttl).Err()
+}
+
+// ConsumeWSTicket atomically fetches and deletes a one-time WebSocket ticket.
+func (c *Client) ConsumeWSTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
+	raw, err := c.RDB.GetDel(ctx, wsTicketKey(ticket)).Result()
+	if err != nil {
+		return uuid.Nil, domain.ErrUnauthorized
+	}
+	return id.Parse(raw)
+}
+
+// PublishEvent publishes a canonical real-time event to all active WebSocket connections of event.UserID.
+func (c *Client) PublishEvent(ctx context.Context, evt domain.Event) error {
+	if evt.UserID == uuid.Nil {
+		return nil
+	}
+	if evt.ID == "" {
+		evt.ID = "evt_" + id.New().String()
+	}
+	if evt.TS.IsZero() {
+		evt.TS = time.Now().UTC()
+	}
+	payload, err := json.Marshal(evt)
+	if err != nil {
+		return fmt.Errorf("marshal event: %w", err)
+	}
+	return c.RDB.Publish(ctx, userEventChannel(evt.UserID), payload).Err()
+}
+
+// SubscribeUserEvents subscribes to the Pub/Sub channel for a single user.
+func (c *Client) SubscribeUserEvents(ctx context.Context, userID uuid.UUID) *goredis.PubSub {
+	return c.RDB.Subscribe(ctx, userEventChannel(userID))
+}
+
+// SetAssistantStatus updates the ephemeral typing/running_tool/compacting indicator and broadcasts it.
+func (c *Client) SetAssistantStatus(ctx context.Context, userID, assistantID uuid.UUID, status domain.AssistantStatus, detail string) error {
+	val, _ := json.Marshal(map[string]any{
+		"status": status,
+		"detail": detail,
+		"ts":     time.Now().UTC(),
+	})
+	ttl := 2 * time.Minute
+	if status == domain.StatusIdle {
+		ttl = 10 * time.Minute
+	}
+	if err := c.RDB.Set(ctx, assistantStatusKey(assistantID), val, ttl).Err(); err != nil {
+		return err
+	}
+	return c.PublishEvent(ctx, domain.Event{
+		Type:        domain.EventAssistantStatus,
+		UserID:      userID,
+		AssistantID: assistantID,
+		Data: map[string]any{
+			"status": status,
+			"detail": detail,
+		},
+	})
+}
+
+// GetAssistantStatus returns the current ephemeral assistant status, defaulting to idle.
+func (c *Client) GetAssistantStatus(ctx context.Context, assistantID uuid.UUID) domain.AssistantStatus {
+	raw, err := c.RDB.Get(ctx, assistantStatusKey(assistantID)).Bytes()
+	if err != nil {
+		return domain.StatusIdle
+	}
+	var parsed struct {
+		Status domain.AssistantStatus `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.Status == "" {
+		return domain.StatusIdle
+	}
+	return parsed.Status
+}
+
+// IncrUserConnections tracks active WebSocket sessions for offline push detection.
+func (c *Client) IncrUserConnections(ctx context.Context, userID uuid.UUID) error {
+	pipe := c.RDB.Pipeline()
+	pipe.Incr(ctx, userConnCountKey(userID))
+	pipe.Expire(ctx, userConnCountKey(userID), 24*time.Hour)
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+// DecrUserConnections decrements active WebSocket sessions safely without going negative.
+func (c *Client) DecrUserConnections(ctx context.Context, userID uuid.UUID) error {
+	val, err := c.RDB.Decr(ctx, userConnCountKey(userID)).Result()
+	if err != nil {
+		return err
+	}
+	if val <= 0 {
+		_ = c.RDB.Del(ctx, userConnCountKey(userID)).Err()
+	}
+	return nil
+}
+
+// HasActiveConnections reports whether the user currently has any live WebSocket session.
+func (c *Client) HasActiveConnections(ctx context.Context, userID uuid.UUID) bool {
+	val, err := c.RDB.Get(ctx, userConnCountKey(userID)).Int64()
+	return err == nil && val > 0
+}
+
+// GetCachedBytes retrieves cached raw bytes (used for Tavily responses and hot RustFS Base64 hydration).
+func (c *Client) GetCachedBytes(ctx context.Context, key string) ([]byte, bool, error) {
+	b, err := c.RDB.Get(ctx, key).Bytes()
+	if errors.Is(err, goredis.Nil) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return b, true, nil
+}
+
+// SetCachedBytes stores bytes in Redis with a TTL.
+func (c *Client) SetCachedBytes(ctx context.Context, key string, data []byte, ttl time.Duration) error {
+	return c.RDB.Set(ctx, key, data, ttl).Err()
+}
