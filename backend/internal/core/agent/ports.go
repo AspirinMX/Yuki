@@ -1,0 +1,143 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/internal/core/memory/working"
+)
+
+// Store persists runs, first-class system_reminders, first-class tool_calls,
+// chronological context_items (with encrypted reasoning), and self-sent compact checkpoints.
+type Store interface {
+	CreateRun(ctx context.Context, run Run) (Run, error)
+	GetRun(ctx context.Context, userID, runID uuid.UUID) (Run, error)
+	AdminGetRun(ctx context.Context, runID uuid.UUID) (Run, error)
+	ListRuns(ctx context.Context, userID, assistantID uuid.UUID, limit, offset int) ([]Run, error)
+	AdminListRuns(ctx context.Context, status string, minSteps int, limit, offset int) ([]Run, error)
+	FinishRun(ctx context.Context, runID uuid.UUID, status string, errInfo json.RawMessage) error
+
+	GetRunTrace(ctx context.Context, userID, runID uuid.UUID) (RunTrace, error)
+	AdminGetRunTrace(ctx context.Context, runID uuid.UUID) (RunTrace, error)
+	AdminListToolCalls(ctx context.Context, reviewDecision string, limit, offset int) ([]ToolCallRecord, error)
+	GetAdminOverview(ctx context.Context) (AdminOverview, error)
+
+	GetLatestCheckpoint(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (*ContextCheckpoint, error)
+	ListContextItems(ctx context.Context, userID, assistantID uuid.UUID, epoch int) ([]ContextItem, error)
+	GetLastInjectedWorkingRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error)
+	GetLatestRunUsage(ctx context.Context, userID, assistantID uuid.UUID) (inputTokens, cachedTokens, outputTokens int, err error)
+
+	// PersistStep atomically stores system_reminders, tool_calls, context_items, and updates agent_runs counters.
+	PersistStep(ctx context.Context, batch PersistStepBatch) error
+
+	// SaveCompactCheckpoint atomically stores context_checkpoints(newEpoch), copies retained items,
+	// and updates assistants.current_epoch.
+	SaveCompactCheckpoint(ctx context.Context, cp ContextCheckpoint, retainedItems []ContextItem) error
+}
+
+// PersistStepBatch bundles all step artifacts written atomically in Step 6.
+type PersistStepBatch struct {
+	RunID        uuid.UUID
+	StepNo       int
+	SoftWarnedAt *int
+	Usage        LLMUsage
+	Reminder     *SystemReminderRecord
+	ToolCalls    []ToolCallRecord
+	ContextItems []ContextItem
+}
+
+// LLMClient communicates exclusively with OpenAI Responses API over HTTP POST + SSE.
+type LLMClient interface {
+	StreamResponse(
+		ctx context.Context,
+		req LLMRequest,
+		onItemDone func(item LLMInputItem),
+		onHeartbeat func(),
+	) (LLMResponse, error)
+}
+
+// MediaHydrator loads bytes from RustFS (with cache) and produces Base64 Data URIs.
+// It must NEVER return remote URLs.
+type MediaHydrator interface {
+	HydrateBase64DataURI(ctx context.Context, userID, assetID uuid.UUID) (mimeType, filename, dataURI string, err error)
+}
+
+// ChatService is the narrow subset of core/chat consumed by the Agent Loop and built-in tools.
+type ChatService interface {
+	GetAssistant(ctx context.Context, userID, assistantID uuid.UUID) (chat.Assistant, error)
+	CreateAssistantMessage(ctx context.Context, userID, assistantID uuid.UUID, runID, toolCallID *uuid.UUID, content string, parts []chat.MessagePart, replyToSeq *int64) (chat.Message, error)
+	CreateSystemMessage(ctx context.Context, userID, assistantID uuid.UUID, content string, parts []chat.MessagePart) (chat.Message, error)
+	ListMessagesRange(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]chat.Message, error)
+	CreateSchedule(ctx context.Context, userID, assistantID uuid.UUID, in chat.CreateScheduleInput) (chat.AssistantSchedule, error)
+	ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]chat.AssistantSchedule, error)
+	DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error
+	MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error
+}
+
+// UserMetaReader resolves user timezone/push tokens for reminders and offline notifications.
+type UserMetaReader interface {
+	GetUserTimezone(ctx context.Context, userID uuid.UUID) string
+	ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error)
+}
+
+// WorkingMemoryService is the narrow interface to core/memory/working consumed by Agent Loop & Curator.
+type WorkingMemoryService interface {
+	GetTree(ctx context.Context, userID, assistantID uuid.UUID) (working.Tree, error)
+	ListUnseenDeltas(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, excludeRunID *uuid.UUID, excludeStep int) ([]working.ChangelogEntry, int64, error)
+	RenderDeltaReminder(entries []working.ChangelogEntry, revFrom, revTo int64) string
+	RenderBaselineSnapshot(tree working.Tree) string
+	CreateSection(ctx context.Context, in working.CreateSectionInput) (working.Section, error)
+	AddEntry(ctx context.Context, in working.AddEntryInput) (working.Entry, error)
+	UpdateEntry(ctx context.Context, in working.UpdateEntryInput) (working.Entry, error)
+	DeleteEntry(ctx context.Context, in working.DeleteEntryInput) error
+}
+
+// RealtimeBus broadcasts agent lifecycle events and updates typing/tool status indicators.
+type RealtimeBus interface {
+	PublishEvent(ctx context.Context, evt domain.Event) error
+	SetAssistantStatus(ctx context.Context, userID, assistantID uuid.UUID, status domain.AssistantStatus, detail string) error
+	HasActiveConnections(ctx context.Context, userID uuid.UUID) bool
+}
+
+// PushNotifier sends mobile push notifications (Expo Push) when a user is offline.
+type PushNotifier interface {
+	SendMessagePush(ctx context.Context, tokens []string, title, body string, data map[string]any) error
+}
+
+// Reviewer evaluates high-risk tool invocations inline (replacing human-in-the-loop approval).
+type Reviewer interface {
+	ReviewToolCall(ctx context.Context, req ReviewRequest) (ReviewDecision, error)
+}
+
+// ToolExecContext carries execution scope into every tool handler.
+type ToolExecContext struct {
+	UserID      uuid.UUID
+	AssistantID uuid.UUID
+	RunID       uuid.UUID
+	Epoch       int
+	StepNo      int
+	ToolCallID  uuid.UUID
+	Assistant   chat.Assistant
+}
+
+// ToolResult is returned by a tool execution.
+type ToolResult struct {
+	Output        string
+	IsError       bool
+	SentMessageID *uuid.UUID
+}
+
+// Tool is a runnable tool callable by the Agent Loop.
+type Tool interface {
+	Spec() ToolSpec
+	Execute(ctx context.Context, execCtx ToolExecContext, rawArgs json.RawMessage) (ToolResult, error)
+}
+
+// DynamicToolProvider exposes per-user dynamic tools (e.g. MCP servers) at runtime.
+type DynamicToolProvider interface {
+	ListUserTools(ctx context.Context, userID uuid.UUID, allowedServerIDs []uuid.UUID) ([]Tool, error)
+}

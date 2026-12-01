@@ -1,0 +1,210 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/pkg/tokens"
+)
+
+// baseMessagingDirective enforces platform invariant #6:
+// User-facing messages MUST be delivered exclusively via the non-streaming atomic send_message tool,
+// using multiple short human-like bubbles rather than a single giant wall of text.
+const baseMessagingDirective = `
+## Communication Protocol (Strict)
+1. You communicate with the user EXCLUSIVELY by calling the "send_message" tool.
+2. Any plain assistant output text is strictly INTERNAL and NEVER visible to the user.
+3. Chat like a real human on Telegram: send multiple short, natural, atomic messages via "send_message" as you work (e.g., a quick acknowledgement or update, followed by concise findings), rather than accumulating one massive essay at the end.
+4. If you were woken up by a scheduled check and nothing requires the user's attention, you may finish silently without calling "send_message".
+5. When you are completely finished with the current turn, stop calling tools and conclude internally.
+`
+
+// AssembledContext holds the complete Step 1 payload ready for Step 2 reminder injection and Step 3 compact check.
+type AssembledContext struct {
+	Assistant       chat.Assistant
+	Epoch           int
+	Instructions    string
+	Checkpoint      *ContextCheckpoint
+	StoredItems     []ContextItem
+	InputItems      []LLMInputItem
+	EstimatedTokens int
+	LastWorkingRev  int64
+}
+
+// AssembleContext executes Step 1 of the Codex-style 6-step Agent Loop:
+//   - Builds immutable instructions (persona + send_message multi-short-bubble directive)
+//   - Loads current epoch checkpoint (if any) and ordered context_items
+//   - Replays ALL reasoning items (including encrypted_content) verbatim even across model switches
+//   - Hydrates image/file media asset refs from RustFS into Base64 Data URIs (never URLs)
+func (e *Engine) AssembleContext(ctx context.Context, userID, assistantID uuid.UUID) (AssembledContext, error) {
+	asst, err := e.chat.GetAssistant(ctx, userID, assistantID)
+	if err != nil {
+		return AssembledContext{}, err
+	}
+	epoch := asst.CurrentEpoch
+	if epoch <= 0 {
+		epoch = 1
+	}
+
+	instructions := strings.TrimSpace(asst.SystemPrompt) + "\n" + strings.TrimSpace(baseMessagingDirective)
+
+	cp, err := e.store.GetLatestCheckpoint(ctx, userID, assistantID, epoch)
+	if err != nil {
+		return AssembledContext{}, err
+	}
+	items, err := e.store.ListContextItems(ctx, userID, assistantID, epoch)
+	if err != nil {
+		return AssembledContext{}, err
+	}
+
+	input := make([]LLMInputItem, 0, len(items)+2)
+	estTokens := tokens.EstimateText(instructions)
+
+	var lastWorkingRev int64
+	if cp != nil {
+		lastWorkingRev = cp.BaselineWorkingRev
+		var sb strings.Builder
+		sb.WriteString("[Compacted Conversation Summary]\n")
+		sb.WriteString(cp.SummaryText)
+		if strings.TrimSpace(cp.WorkingBaselineSnapshot) != "" {
+			sb.WriteString("\n\n[Working Memory Baseline]\n")
+			sb.WriteString(cp.WorkingBaselineSnapshot)
+		}
+		summaryText := sb.String()
+		input = append(input, LLMInputItem{
+			Type: "message",
+			Role: "user",
+			Content: []ContentPart{
+				{Type: "input_text", Text: summaryText},
+			},
+		})
+		estTokens += tokens.EstimateText(summaryText)
+	}
+
+	for _, ci := range items {
+		if ci.WorkingRevInjected != nil && *ci.WorkingRevInjected > lastWorkingRev {
+			lastWorkingRev = *ci.WorkingRevInjected
+		}
+		var item LLMInputItem
+		if err := json.Unmarshal(ci.Payload, &item); err != nil {
+			return AssembledContext{}, fmt.Errorf("unmarshal context item %d: %w", ci.ID, err)
+		}
+
+		// Platform Invariant #5: ALWAYS replay reasoning items with encrypted_content verbatim,
+		// regardless of whether the assistant switched models mid-epoch.
+		if ci.ItemType == "reasoning" || item.Type == "reasoning" {
+			item.Type = "reasoning"
+			input = append(input, item)
+			estTokens += max(ci.TokenCount, 128)
+			continue
+		}
+
+		// Platform Invariant #3: Hydrate stored media asset references to Base64 Data URIs (never URLs).
+		if item.Type == "message" && len(item.Content) > 0 {
+			hydrated, extraToks, err := e.hydrateContentParts(ctx, userID, item.Content)
+			if err != nil {
+				return AssembledContext{}, err
+			}
+			item.Content = hydrated
+			estTokens += extraToks
+		}
+
+		input = append(input, item)
+		if ci.TokenCount > 0 {
+			estTokens += ci.TokenCount
+		} else {
+			estTokens += estimateItemTokens(item)
+		}
+	}
+
+	// If provider-reported last input+output usage is higher than heuristic, trust provider telemetry as lower bound.
+	if lastIn, _, lastOut, err := e.store.GetLatestRunUsage(ctx, userID, assistantID); err == nil {
+		if cp == nil || len(items) > 0 {
+			// Only use lastIn+lastOut when still on same non-compacted growth; heuristic catches new items after compact.
+			if lastIn+lastOut > estTokens && len(items) > 0 && cp == nil {
+				estTokens = lastIn + lastOut
+			}
+		}
+	}
+
+	return AssembledContext{
+		Assistant:       asst,
+		Epoch:           epoch,
+		Instructions:    instructions,
+		Checkpoint:      cp,
+		StoredItems:     items,
+		InputItems:      input,
+		EstimatedTokens: estTokens,
+		LastWorkingRev:  lastWorkingRev,
+	}, nil
+}
+
+func (e *Engine) hydrateContentParts(ctx context.Context, userID uuid.UUID, parts []ContentPart) ([]ContentPart, int, error) {
+	out := make([]ContentPart, 0, len(parts))
+	extraTokens := 0
+	for _, p := range parts {
+		switch p.Type {
+		case "input_image":
+			if p.AssetID != nil {
+				if e.media == nil {
+					return nil, 0, fmt.Errorf("media hydrator is not configured for asset %s", p.AssetID.String())
+				}
+				_, _, dataURI, err := e.media.HydrateBase64DataURI(ctx, userID, *p.AssetID)
+				if err != nil {
+					return nil, 0, fmt.Errorf("hydrate image asset %s: %w", p.AssetID.String(), err)
+				}
+				p.ImageURL = dataURI
+				p.AssetID = nil
+				if p.Detail == "" {
+					p.Detail = "auto"
+				}
+				extraTokens += 1500
+			} else if !strings.HasPrefix(p.ImageURL, "data:") {
+				return nil, 0, fmt.Errorf("multimodal invariant violation: input_image must be Base64 data URI, got URL")
+			}
+			out = append(out, p)
+
+		case "input_file":
+			if p.AssetID != nil {
+				if e.media == nil {
+					return nil, 0, fmt.Errorf("media hydrator is not configured for asset %s", p.AssetID.String())
+				}
+				_, filename, dataURI, err := e.media.HydrateBase64DataURI(ctx, userID, *p.AssetID)
+				if err != nil {
+					return nil, 0, fmt.Errorf("hydrate file asset %s: %w", p.AssetID.String(), err)
+				}
+				p.FileData = dataURI
+				if p.Filename == "" {
+					p.Filename = filename
+				}
+				p.AssetID = nil
+				extraTokens += max(500, len(dataURI)/8)
+			} else if !strings.HasPrefix(p.FileData, "data:") {
+				return nil, 0, fmt.Errorf("multimodal invariant violation: input_file must be Base64 data URI")
+			}
+			out = append(out, p)
+
+		default:
+			out = append(out, p)
+		}
+	}
+	return out, extraTokens, nil
+}
+
+func estimateItemTokens(item LLMInputItem) int {
+	sum := 8
+	for _, p := range item.Content {
+		sum += tokens.EstimateText(p.Text)
+	}
+	sum += tokens.EstimateText(item.Arguments)
+	sum += tokens.EstimateText(item.Output)
+	for _, s := range item.Summary {
+		sum += tokens.EstimateText(s.Text)
+	}
+	return sum
+}

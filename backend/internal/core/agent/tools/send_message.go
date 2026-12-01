@@ -1,0 +1,131 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/pkg/id"
+)
+
+// SendMessageTool is the ONLY channel for delivering user-visible messages (Platform Invariant #6).
+// It executes atomically and non-streaming upon output_item.done so failed calls never leave half-typed bubbles.
+type SendMessageTool struct {
+	chat     agent.ChatService
+	userMeta agent.UserMetaReader
+	realtime agent.RealtimeBus
+	push     agent.PushNotifier
+}
+
+// NewSendMessageTool constructs the atomic send_message tool.
+func NewSendMessageTool(chatSvc agent.ChatService, userMeta agent.UserMetaReader, rt agent.RealtimeBus, push agent.PushNotifier) *SendMessageTool {
+	return &SendMessageTool{
+		chat:     chatSvc,
+		userMeta: userMeta,
+		realtime: rt,
+		push:     push,
+	}
+}
+
+func (t *SendMessageTool) Spec() agent.ToolSpec {
+	return agent.ToolSpec{
+		Name:   "send_message",
+		Risk:   agent.RiskSafe,
+		Source: "builtin",
+		Description: "Send a complete, concise message bubble to the user in the Telegram-style chat. " +
+			"Prefer sending multiple short, natural human-like messages over one huge block of text.",
+		Parameters: json.RawMessage(`{
+			"type": "object",
+			"properties": {
+				"content": {
+					"type": "string",
+					"description": "Message text in Markdown (concise, natural conversational bubble)."
+				},
+				"reply_to_seq": {
+					"type": "integer",
+					"description": "Optional timeline sequence number to quote/reply to."
+				},
+				"attachment_ids": {
+					"type": "array",
+					"items": {"type": "string"},
+					"description": "Optional list of media_asset UUIDs to attach to this message."
+				}
+			},
+			"required": ["content"],
+			"additionalProperties": false
+		}`),
+	}
+}
+
+func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+	var args struct {
+		Content       string   `json:"content"`
+		ReplyToSeq    *int64   `json:"reply_to_seq"`
+		AttachmentIDs []string `json:"attachment_ids"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid arguments: %v"}`, err)}, nil
+	}
+	content := strings.TrimSpace(args.Content)
+	if content == "" && len(args.AttachmentIDs) == 0 {
+		return agent.ToolResult{IsError: true, Output: `{"error":"content or attachment_ids is required"}`}, nil
+	}
+
+	var parts []chat.MessagePart
+	if content != "" {
+		parts = append(parts, chat.MessagePart{Type: "text", Text: content})
+	}
+	for _, rawID := range args.AttachmentIDs {
+		aid, err := id.Parse(strings.TrimSpace(rawID))
+		if err != nil {
+			return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid attachment_id %q"}`, rawID)}, nil
+		}
+		aidCopy := aid
+		parts = append(parts, chat.MessagePart{
+			Type:    "file",
+			AssetID: &aidCopy,
+		})
+	}
+
+	rID := execCtx.RunID
+	tcID := execCtx.ToolCallID
+	msg, err := t.chat.CreateAssistantMessage(ctx, execCtx.UserID, execCtx.AssistantID, &rID, &tcID, content, parts, args.ReplyToSeq)
+	if err != nil {
+		return agent.ToolResult{}, err
+	}
+
+	// Trigger Expo Push when the user has no active WebSocket connections.
+	if t.push != nil && t.userMeta != nil && (t.realtime == nil || !t.realtime.HasActiveConnections(ctx, execCtx.UserID)) {
+		if tokens, err := t.userMeta.ListActivePushTokens(ctx, execCtx.UserID); err == nil && len(tokens) > 0 {
+			preview := content
+			if len(preview) > 140 {
+				preview = preview[:140] + "..."
+			}
+			_ = t.push.SendMessagePush(ctx, tokens, execCtx.Assistant.Name, preview, map[string]any{
+				"assistant_id": execCtx.AssistantID.String(),
+				"message_id":   msg.ID.String(),
+				"seq":          msg.Seq,
+			})
+		}
+	}
+
+	out, _ := json.Marshal(map[string]any{
+		"ok":         true,
+		"message_id": msg.ID.String(),
+		"seq":        msg.Seq,
+		"sent_at":    msg.CreatedAt,
+	})
+	mID := msg.ID
+	return agent.ToolResult{
+		Output:        string(out),
+		SentMessageID: &mID,
+	}, nil
+}
+
+// Helper ensuring uuid import stays clean across builds.
+var _ = uuid.Nil

@@ -1,0 +1,163 @@
+package temporal
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"go.temporal.io/sdk/client"
+
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/chat"
+)
+
+// Dispatcher implements chat.LoopDispatcher, chat.ScheduleManager, and delivery/temporal.LoopSignaler
+// while depending strictly on core/* packages (never importing delivery/*).
+type Dispatcher struct {
+	client      *Client
+	idleTimeout time.Duration
+}
+
+// NewDispatcher creates a Temporal outbound dispatcher.
+func NewDispatcher(c *Client, idleTimeout time.Duration) *Dispatcher {
+	if idleTimeout <= 0 {
+		idleTimeout = 15 * time.Minute
+	}
+	return &Dispatcher{
+		client:      c,
+		idleTimeout: idleTimeout,
+	}
+}
+
+// SignalUserMessage wakes or signals the per-assistant durable Agent Loop via SignalWithStart.
+func (d *Dispatcher) SignalUserMessage(ctx context.Context, userID, assistantID uuid.UUID, msgSeq int64, coalesceMS int) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	wfID := agent.WorkflowIDForAssistant(userID, assistantID)
+	_, err := d.client.SDK.SignalWithStartWorkflow(
+		ctx,
+		wfID,
+		agent.SigUserMessage,
+		agent.UserMessageSignal{
+			MessageSeq: msgSeq,
+			CoalesceMS: coalesceMS,
+		},
+		client.StartWorkflowOptions{
+			ID:        wfID,
+			TaskQueue: d.client.TaskQueue,
+		},
+		agent.AssistantLoopWorkflowName,
+		agent.LoopWorkflowInput{
+			UserID:      userID,
+			AssistantID: assistantID,
+			IdleTimeout: d.idleTimeout,
+			CoalesceMS:  coalesceMS,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("signal_with_start user_message: %w", err)
+	}
+	return nil
+}
+
+// SignalScheduleDue wakes or signals the assistant loop when a Temporal Schedule fires.
+func (d *Dispatcher) SignalScheduleDue(ctx context.Context, userID, assistantID uuid.UUID, evt agent.DueScheduleEvent) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	wfID := agent.WorkflowIDForAssistant(userID, assistantID)
+	_, err := d.client.SDK.SignalWithStartWorkflow(
+		ctx,
+		wfID,
+		agent.SigScheduleDue,
+		agent.ScheduleDueSignal{Event: evt},
+		client.StartWorkflowOptions{
+			ID:        wfID,
+			TaskQueue: d.client.TaskQueue,
+		},
+		agent.AssistantLoopWorkflowName,
+		agent.LoopWorkflowInput{
+			UserID:      userID,
+			AssistantID: assistantID,
+			IdleTimeout: d.idleTimeout,
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("signal_with_start schedule_due: %w", err)
+	}
+	return nil
+}
+
+// SignalCancel requests cancellation of the active agent run.
+func (d *Dispatcher) SignalCancel(ctx context.Context, userID, assistantID uuid.UUID, runID *uuid.UUID) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	wfID := agent.WorkflowIDForAssistant(userID, assistantID)
+	return d.client.SDK.SignalWorkflow(ctx, wfID, "", agent.SigCancel, agent.CancelSignal{RunID: runID})
+}
+
+// UpsertTemporalSchedule creates or updates a Temporal Schedule backing an assistant_schedules row.
+func (d *Dispatcher) UpsertTemporalSchedule(ctx context.Context, sched chat.AssistantSchedule) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	spec := client.ScheduleSpec{
+		TimeZoneName: sched.Timezone,
+	}
+	if sched.ScheduleType == chat.ScheduleTypeCron {
+		spec.CronExpressions = []string{sched.CronExpr}
+	} else if sched.RunAt != nil {
+		runAt := sched.RunAt.UTC()
+		spec.Calendars = []client.ScheduleCalendarSpec{
+			{
+				Second:     []client.ScheduleRange{{Start: runAt.Second(), End: runAt.Second()}},
+				Minute:     []client.ScheduleRange{{Start: runAt.Minute(), End: runAt.Minute()}},
+				Hour:       []client.ScheduleRange{{Start: runAt.Hour(), End: runAt.Hour()}},
+				DayOfMonth: []client.ScheduleRange{{Start: runAt.Day(), End: runAt.Day()}},
+				Month:      []client.ScheduleRange{{Start: int(runAt.Month()), End: int(runAt.Month())}},
+				Year:       []client.ScheduleRange{{Start: runAt.Year(), End: runAt.Year()}},
+			},
+		}
+		spec.TimeZoneName = "UTC"
+	}
+
+	action := &client.ScheduleWorkflowAction{
+		ID:        "sched-trigger:" + sched.ID.String(),
+		Workflow:  agent.ScheduleTriggerWorkflowName,
+		TaskQueue: d.client.TaskQueue,
+		Args: []any{agent.ScheduleTriggerInput{
+			UserID:        sched.UserID,
+			AssistantID:   sched.AssistantID,
+			ScheduleID:    sched.ID,
+			Name:          sched.Name,
+			PromptPayload: sched.PromptPayload,
+		}},
+	}
+
+	sc := d.client.SDK.ScheduleClient()
+	handle := sc.GetHandle(ctx, sched.TemporalScheduleID)
+	_ = handle.Delete(ctx)
+
+	opts := client.ScheduleOptions{
+		ID:     sched.TemporalScheduleID,
+		Spec:   spec,
+		Action: action,
+		Paused: !sched.Enabled,
+	}
+	if sched.ScheduleType == chat.ScheduleTypeOnce {
+		opts.RemainingActions = 1
+	}
+	_, err := sc.Create(ctx, opts)
+	return err
+}
+
+// DeleteTemporalSchedule removes a Temporal Schedule.
+func (d *Dispatcher) DeleteTemporalSchedule(ctx context.Context, temporalScheduleID string) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	return d.client.SDK.ScheduleClient().GetHandle(ctx, temporalScheduleID).Delete(ctx)
+}
