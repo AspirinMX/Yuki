@@ -9,10 +9,11 @@ import (
 	"testing"
 )
 
-// TestCoreLayerHasNoForbiddenImports statically enforces AGENTS.md:
-// internal/core must never import internal/adapter, internal/delivery, or infrastructure SDKs.
-func TestCoreLayerHasNoForbiddenImports(t *testing.T) {
-	forbidden := []string{
+// TestArchitectureLayerBoundaries statically enforces AGENTS.md:
+//   - internal/core must never import internal/adapter, internal/delivery, internal/app, or infrastructure SDKs.
+//   - internal/adapter must never import internal/delivery.
+func TestArchitectureLayerBoundaries(t *testing.T) {
+	coreForbidden := []string{
 		"github.com/AspirinMX/dot/internal/adapter",
 		"github.com/AspirinMX/dot/internal/delivery",
 		"github.com/AspirinMX/dot/internal/app",
@@ -23,8 +24,17 @@ func TestCoreLayerHasNoForbiddenImports(t *testing.T) {
 		"github.com/aws/aws-sdk-go-v2",
 		"github.com/coder/websocket",
 	}
+	checkImports(t, ".", coreForbidden)
 
-	root := "."
+	adapterForbidden := []string{
+		"github.com/AspirinMX/dot/internal/delivery",
+		"github.com/AspirinMX/dot/internal/app",
+	}
+	checkImports(t, "../adapter", adapterForbidden)
+}
+
+func checkImports(t *testing.T, root string, forbidden []string) {
+	t.Helper()
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -48,6 +58,6 @@ func TestCoreLayerHasNoForbiddenImports(t *testing.T) {
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("walk core dir: %v", err)
+		t.Fatalf("walk %s: %v", root, err)
 	}
 }

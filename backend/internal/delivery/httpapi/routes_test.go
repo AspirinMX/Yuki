@@ -1,0 +1,87 @@
+package httpapi_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/delivery/httpapi"
+	"github.com/AspirinMX/dot/pkg/id"
+)
+
+var ginParamRe = regexp.MustCompile(`:([a-zA-Z0-9_]+)`)
+
+func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	r := httpapi.NewEngine(httpapi.ServerOptions{AppEnv: "test"})
+	accSvc := account.NewService(nil, nil, account.Config{JWTSecret: "test-secret-must-be-at-least-16"})
+	httpapi.RegisterV1Routes(r, httpapi.RoutesDeps{
+		Accounts:      accSvc,
+		Chat:          &chat.Service{},
+		Agent:         &agent.Engine{},
+		WorkingMemory: &working.Service{},
+		Media:         &media.Service{},
+		MCP:           &agent.MCPService{},
+		WSHandler:     func(c *gin.Context) {},
+	})
+
+	specPath := filepath.Join("..", "..", "..", "..", "docs", "api", "openapi.yaml")
+	rawSpec, err := os.ReadFile(specPath)
+	require.NoError(t, err, "docs/api/openapi.yaml must exist")
+	specText := string(rawSpec)
+
+	routes := r.Routes()
+	require.Greater(t, len(routes), 40)
+
+	for _, rt := range routes {
+		openAPIPath := ginParamRe.ReplaceAllString(rt.Path, `{$1}`)
+		require.Contains(t, specText, "  "+openAPIPath+":",
+			"Gin route %s %s is missing from docs/api/openapi.yaml", rt.Method, rt.Path)
+	}
+}
+
+func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	const secret = "test-secret-must-be-at-least-16"
+	accSvc := account.NewService(nil, nil, account.Config{JWTSecret: secret})
+	r := httpapi.NewEngine(httpapi.ServerOptions{AppEnv: "test"})
+	httpapi.RegisterV1Routes(r, httpapi.RoutesDeps{
+		Accounts: accSvc,
+		Chat:     &chat.Service{},
+		Agent:    &agent.Engine{},
+	})
+
+	// 1. No Authorization header -> 401 Unauthorized.
+	w1 := httptest.NewRecorder()
+	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/api/v1/admin/overview", nil))
+	require.Equal(t, http.StatusUnauthorized, w1.Code)
+
+	// 2. Valid JWT with role="user" -> 403 Forbidden.
+	userTok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub":  id.New().String(),
+		"sid":  id.New().String(),
+		"role": account.RoleUser,
+	}).SignedString([]byte(secret))
+	require.NoError(t, err)
+
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/admin/overview", nil)
+	req2.Header.Set("Authorization", "Bearer "+strings.TrimSpace(userTok))
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	require.Equal(t, http.StatusForbidden, w2.Code)
+}
