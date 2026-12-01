@@ -1,0 +1,126 @@
+package agent_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/pkg/id"
+)
+
+type fakeHydrator struct {
+	assets map[uuid.UUID]struct {
+		mime     string
+		filename string
+		dataURI  string
+	}
+}
+
+func (f *fakeHydrator) HydrateBase64DataURI(ctx context.Context, userID, assetID uuid.UUID) (string, string, string, error) {
+	a, ok := f.assets[assetID]
+	if !ok {
+		return "", "", "", domain.ErrNotFound
+	}
+	return a.mime, a.filename, a.dataURI, nil
+}
+
+func TestMultimodalImageAndFileHydratedToBase64NeverURL(t *testing.T) {
+	ctx := context.Background()
+	userID := id.New()
+	asstID := id.New()
+	imgAssetID := id.New()
+	pdfAssetID := id.New()
+
+	hydrator := &fakeHydrator{
+		assets: map[uuid.UUID]struct {
+			mime     string
+			filename string
+			dataURI  string
+		}{
+			imgAssetID: {mime: "image/png", filename: "err.png", dataURI: "data:image/png;base64,iVBORw0KGgo="},
+			pdfAssetID: {mime: "application/pdf", filename: "spec.pdf", dataURI: "data:application/pdf;base64,JVBERi0xLjQ="},
+		},
+	}
+
+	chatStub := &memChatStub{
+		asst: chat.Assistant{
+			ID:           asstID,
+			UserID:       userID,
+			Name:         "Dot",
+			SystemPrompt: "Helper",
+			ModelName:    domain.DefaultModelName,
+			ModelConfig:  chat.DefaultModelConfig(),
+			CurrentEpoch: 1,
+			LastSeq:      1,
+		},
+		messages: []chat.Message{
+			{
+				ID:          id.New(),
+				UserID:      userID,
+				AssistantID: asstID,
+				Seq:         1,
+				Role:        chat.RoleUser,
+				ContentText: "Check screenshot and PDF",
+				Parts: []chat.MessagePart{
+					{Type: "text", Text: "Check screenshot and PDF"},
+					{Type: "image", AssetID: &imgAssetID, MimeType: "image/png", Filename: "err.png"},
+					{Type: "file", AssetID: &pdfAssetID, MimeType: "application/pdf", Filename: "spec.pdf"},
+				},
+			},
+		},
+	}
+	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
+
+	var seenImageURI, seenFileData, seenFilename string
+	llm := &scriptedLLM{
+		handler: func(callIdx int, req agent.LLMRequest, onItemDone func(agent.LLMInputItem)) (agent.LLMResponse, error) {
+			for _, it := range req.Input {
+				if it.Type == "message" && it.Role == "user" {
+					for _, p := range it.Content {
+						if p.Type == "input_image" {
+							seenImageURI = p.ImageURL
+						}
+						if p.Type == "input_file" {
+							seenFileData = p.FileData
+							seenFilename = p.Filename
+						}
+					}
+				}
+			}
+			return agent.LLMResponse{
+				ID:          "resp_mm",
+				OutputItems: []agent.LLMInputItem{{Type: "message", Role: "assistant", Content: []agent.ContentPart{{Type: "output_text", Text: "ok"}}}},
+			}, nil
+		},
+	}
+
+	engine := agent.NewEngine(agent.EngineDeps{
+		Store: store,
+		LLM:   llm,
+		Chat:  chatStub,
+		Media: hydrator,
+	})
+
+	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-mm", "user_message", agent.StepInbox{
+		NewUserMsgSeqs: []int64{1},
+	}, nil)
+	require.NoError(t, err)
+	require.Equal(t, "completed", run.Status)
+
+	// Verify OpenAI received strict Base64 Data URIs (never URLs!).
+	require.Equal(t, "data:image/png;base64,iVBORw0KGgo=", seenImageURI)
+	require.Equal(t, "data:application/pdf;base64,JVBERi0xLjQ=", seenFileData)
+	require.Equal(t, "spec.pdf", seenFilename)
+
+	// Verify PostgreSQL context_items kept ONLY lightweight asset_id refs (not giant Base64 payloads!).
+	require.NotEmpty(t, store.items)
+	userCtxPayload := string(store.items[0].Payload)
+	require.Contains(t, userCtxPayload, imgAssetID.String())
+	require.False(t, strings.Contains(userCtxPayload, "iVBORw0KGgo="))
+}
