@@ -103,3 +103,39 @@
 3. **后台空闲沙箱自动休眠与 Outbox 过期清理定时调度器待挂载**：`sandbox.Service.PauseIdleSandboxes` 方法与 `memory_outbox_events(created_at)` 索引已就绪，但尚未在 `cmd/worker` 中注册定期触发 `PauseIdleSandboxes` 和清理已消费 `memory_outbox_events` 的系统级 Temporal Schedule / 定时协程。
 4. **ES 向量量化进一步压缩与大规模压测待补齐**：当前 ES Mapping 采用 ES 8.17 原生 `int8_hnsw`（512 维，已较 float32 1536d 省约 12x 内存）；如未来达到十亿级切片可切换 `bbq_hnsw`（1-bit 二值量化 + oversampling rescore）并补齐 10 万租户模拟压测与 PG 按 `user_id` 哈希分区迁移脚本。
 5. **数据库仓储代码生成（`sqlc`）与 WebP 缩略图**：沿用 V1 现状（手写强类型 `pgx/v5` 仓储、纯 Go JPEG 缩略图），且前端 `frontend/app` 与 `frontend/admin` 尚未对接 Phase 2 新增的记忆与沙箱管理界面。
+
+---
+
+### Round 2 — 2026-12-02
+
+#### 本轮计划（Plan）
+依据确认后的 [docs/phase2/design.md](design.md) 第四部分，落地全链路日志审计数据湖（Outbox → Debezium → Kafka → ClickHouse / RustFS）与基于 Kafka 的风控策略下发体系：
+
+1. **基础设施、DDL 与数据库迁移**：
+   - 更新 `docker-compose.yaml`（新增 ClickHouse 服务挂载初始化 DDL，宿主机 `xray-egress` 暴露 gRPC API `:10085`）、`.env.example` 与 `backend/internal/app/config.go`；
+   - 升级 `infra/xray/sandbox-egress.json` 开启 `api`（`StatsService`/`RoutingService`/`HandlerService`）与 `stats`；
+   - 新增 `infra/clickhouse/init.sql`（ZSTD MergeTree 表 `audit_logs`、`llm_request_logs`，按月分区 + 90 天 TTL）与 `infra/debezium/register-audit-outbox.json`；
+   - 新增迁移 `backend/migrations/00003_phase2_audit_and_risk.sql`（防篡改哈希链 `audit_events`、`audit_outbox_events`、`risk_policies`）。
+2. **核心脱敏、审计与风控领域层（零外部 SDK）**：
+   - 扩展 `backend/pkg/redact/`：新增 `StripBase64DataURIs`（剥离模型请求 JSON 中全部内联 Base64）与 `RedactJSONSecrets`；
+   - 新增 `backend/internal/core/audit/`（统一 `Event`、哈希链控制面审计、Claim-Check 模型原始 JSON 落 RustFS + Outbox、SELinux `avc: denied` 解析器）；
+   - 新增 `backend/internal/core/risk/`（版本化 `Policy`/`PolicySpec`、单调版本热刷新 `PolicyCache`、`EvaluateToolAVC` 拦截器、`Service.DispatchPolicy` 原子落库 + Outbox 下发）；
+   - 更新 `backend/internal/core/arch_test.go` 禁止 `core` 引入 `clickhouse-go` 与 `grpc`。
+3. **ClickHouse / RustFS / Kafka / Xray API 适配器与 `cmd/audit-sink`**：
+   - 新增 `backend/internal/adapter/clickhouse/`（官方 `github.com/ClickHouse/clickhouse-go/v2` 批量入库）；
+   - 新增 `backend/internal/adapter/rustfs/audit_archive.go`（gzipped JSONL 冷归档 + Claim-Check 原始模型 JSON 归档）；
+   - 新增 `backend/internal/adapter/xray/`（基于 `google.golang.org/grpc` 的轻量 Xray `StatsService` 采集 + `RoutingService` 动态黑名单下发客户端）；
+   - 新增 `backend/internal/adapter/kafka/{audit_consumer,policy_consumer}.go`（`dot.audit.events.v1` 攒批消费双写 ClickHouse + RustFS、`dot.risk.policy.v1` 多端热更新与 Xray 同步）；
+   - 新增 `backend/internal/adapter/postgres/{audit_repo,risk_repo}.go` 与 `backend/cmd/audit-sink/main.go`。
+4. **埋点接入、Admin 接口、OpenAPI 与验证**：
+   - `adapter/openai/client.go` 挂载模型原始请求/响应 JSON 脱敏去 Base64 审计 Hook；
+   - `core/agent` Step 5 接入 `ToolAVC` 拦截与 `tool_call_avc` 审计事件；
+   - `core/sandbox` 与 `internal/sandboxd` 接入沙箱调用审计与 SELinux AVC 采集/自动熔断；
+   - `delivery/httpapi/` 新增 `GET /api/v1/admin/audit-logs`（仅查低频 PG 审计）、`GET /api/v1/admin/risk-policies`、`POST /api/v1/admin/risk-policies/dispatch`，同步更新 `docs/api/openapi.yaml`、`wire_api.go`、`wire_worker.go`；
+   - 全量执行 `docker compose config --quiet`、`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 并原子化提交。
+
+#### 本轮改动
+<!-- 编码与验证完成后填写 -->
+
+#### 距离架构设计提案的差距
+<!-- 编码与验证完成后填写 -->

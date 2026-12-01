@@ -148,3 +148,41 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
   - `sandbox/images/base/Dockerfile`
   - `sandbox/network/{tun-setup.sh,guest-xray-tun.json}`
   - `sandbox/selinux/{dot_sandbox.te,dot_sandbox.fc,README.md}`
+
+---
+
+## 第四部分：日志审计数据湖（Outbox + Kafka + ClickHouse / RustFS）与风控策略下发
+
+### 4.1 分层审计存储职责（不污染 Elasticsearch、不打爆 PG 主库）
+
+- **Elasticsearch**：专注 L2/L3 记忆检索，不写入巨型原始模型 JSON 或海量访问日志。
+- **PostgreSQL 17（低频强安全控制面审计 + 版本化风控策略）**：
+  - `audit_events`：只追加、带哈希链（`prev_hash` + `event_hash = sha256(...)`）记录登录/封禁/改配置/邀请码变更/管理员查阅 Run Trace/风控策略下发，专供 Admin 后台做低频精确检索（`GET /api/v1/admin/audit-logs`）。
+  - `risk_policies`：版本化风控策略权威表（单调递增 `version`）。
+  - `audit_outbox_events`：Debezium 专用 Outbox 表，路由至 Kafka `dot.audit.events.v1` 与 `dot.risk.policy.v1`（compacted）。
+- **ClickHouse（`github.com/ClickHouse/clickhouse-go/v2`，列式 OLAP 热分析，ZSTD 压缩 + 90 天 TTL）+ RustFS（365 天不可变冷归档）**：
+  - 全量高频原始日志统一经 `Outbox → Debezium → Kafka (dot.audit.events.v1) → cmd/audit-sink` 攒批双写至 ClickHouse（`audit_logs`、`llm_request_logs`）与 RustFS（`audit/archive/yyyy/mm/dd/part-*.jsonl.gz`）。
+
+### 4.2 五类核心日志采集规范
+
+1. **模型原始请求/响应 JSON（`llm_raw_request`，Claim-Check 模式）**：
+   - 在 `adapter/openai` 捕获发往 `/v1/responses` 的原始请求 JSON 与响应摘要，**入库前强制剥离所有内联 `data:<mime>;base64,...`**（替换为轻量摘要 `[base64_redacted mime=... sha256=... bytes=...]`，避免巨型图片/PDF 重复膨胀与突破 Kafka 1MB 上限），脱敏凭证后 gzip 存入 RustFS（`audit/llm-raw/...json.gz`），仅将指针 `payload_rustfs_key` 与 Token/耗时元数据经 Outbox/Kafka 写入 ClickHouse `llm_request_logs`。
+2. **Xray API 出站统计与拦截审计（`xray_egress`）**：
+   - 宿主机 `infra/xray/sandbox-egress.json` 开启内置 gRPC API（`127.0.0.1:10085`，含 `StatsService`、`RoutingService`、`HandlerService`）与 `stats` 计数器；
+   - `adapter/xray` 通过轻量 gRPC 客户端定时拉取 Xray `StatsService/QueryStats` 出站与 `block` 命中指标写入 `dot.audit.events.v1`。
+3. **沙箱调用审计（`sandbox_call`）**：
+   - 每次 `sandbox_shell_*` / `sandbox_file_*` / `import` / `export` 记录结构化审计事件入 Outbox/Kafka。
+4. **SELinux AVC 审计（`selinux_avc`）**：
+   - 解析 Linux SELinux `avc: denied` 拒绝日志（提取 `scontext`、`tcontext`、`tclass`、`perm`、`comm`、`path`），记为 `severity=critical` 入审计流；风控策略开启 `auto_kill_on_avc` 时自动联动销毁/重置该沙箱。
+5. **Tool Call AVC（`tool_call_avc`）**：
+   - Agent Loop Step 5 接入可热更新的静态风控 `ToolAVC` 层（全局禁用工具、危险参数正则拦截、单轮调用上限、强制转 Review Agent），连同 Review Agent 的 `allow`/`deny` 决策全部输出 `tool_call_avc` 审计事件。
+
+### 4.3 基于 Kafka 的风控策略下发（取代 Redis Pub/Sub）
+
+- Redis Pub/Sub 仅保留给瞬态在线客户端 WebSocket 推送；风控策略下发严格走 **PG `risk_policies` + `audit_outbox_events` → Debezium → Kafka `dot.risk.policy.v1`（单分区 compacted Topic）**：
+  - `api` / `worker` 启动时读取 PG 权威活跃策略快照，随后独立订阅 `dot.risk.policy.v1`，按 `version > localVersion` 幂等热更新内存策略，断线重连自动追平不丢单；
+  - `cmd/audit-sink` 内独立消费组 `dot-risk-xray-sync` 订阅 `dot.risk.policy.v1`，将 `sandbox_egress` 黑名单规则幂等推送至宿主机 Xray `RoutingService` gRPC API。
+- 管理后台新增接口（同步更新 `docs/api/openapi.yaml`）：
+  - `GET /api/v1/admin/audit-logs`（仅查 PG 低频控制面安全审计）
+  - `GET /api/v1/admin/risk-policies`（查当前生效策略与版本历史）
+  - `POST /api/v1/admin/risk-policies/dispatch`（发布并经 Kafka 下发新版本风控策略）
