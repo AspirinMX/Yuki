@@ -224,6 +224,66 @@ func (s *Service) GetClientDownloadURL(ctx context.Context, userID, assetID uuid
 	}, nil
 }
 
+// GetAsset returns metadata for a user-owned RustFS media asset.
+func (s *Service) GetAsset(ctx context.Context, userID, assetID uuid.UUID) (Asset, error) {
+	return s.repo.GetAsset(ctx, userID, assetID)
+}
+
+// PrepareSandboxImport issues a short-lived (3m) read-only Presigned GET URL for importing a
+// user-owned RustFS asset into an isolated sandbox (zero RustFS credentials ever enter the VM).
+func (s *Service) PrepareSandboxImport(ctx context.Context, userID, assetID uuid.UUID) (downloadURL, expectedSHA256, filename string, sizeBytes int64, err error) {
+	asset, err := s.repo.GetAsset(ctx, userID, assetID)
+	if err != nil {
+		return "", "", "", 0, err
+	}
+	if asset.UploadStatus != UploadStatusUploaded {
+		return "", "", "", 0, domain.ValidationError("media asset %s is not uploaded", assetID.String())
+	}
+	u, err := s.store.PresignGet(ctx, asset.StorageKey, 3*time.Minute)
+	if err != nil {
+		return "", "", "", 0, fmt.Errorf("presign sandbox import url: %w", err)
+	}
+	sha := asset.SHA256
+	if strings.HasPrefix(sha, "pending:") {
+		sha = ""
+	}
+	return u, sha, asset.Filename, asset.SizeBytes, nil
+}
+
+// PrepareSandboxExport creates a pending media_assets row and issues a short-lived (3m) single-object
+// Presigned PUT URL for dot-sandboxd to stream a workspace artifact into RustFS.
+func (s *Service) PrepareSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string) (Asset, string, error) {
+	cleanName := sanitizeFilename(filename)
+	ct := strings.TrimSpace(mimeType)
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	now := time.Now().UTC()
+	assetID := id.New()
+	storageKey := fmt.Sprintf("users/%s/sandbox-exports/%s/%s", userID.String(), assetID.String(), cleanName)
+
+	asset, err := s.repo.CreateAsset(ctx, Asset{
+		ID:           assetID,
+		UserID:       userID,
+		SHA256:       "pending:" + assetID.String(),
+		MimeType:     ct,
+		Filename:     cleanName,
+		SizeBytes:    0,
+		Bucket:       s.store.Bucket(),
+		StorageKey:   storageKey,
+		UploadStatus: UploadStatusPending,
+		CreatedAt:    now,
+	})
+	if err != nil {
+		return Asset{}, "", err
+	}
+	putURL, err := s.store.PresignPut(ctx, storageKey, ct, 3*time.Minute)
+	if err != nil {
+		return Asset{}, "", fmt.Errorf("presign sandbox export url: %w", err)
+	}
+	return asset, putURL, nil
+}
+
 // HydrateBase64DataURI implements agent.MediaHydrator (Platform Invariant #3):
 // reads raw media bytes from hot Redis cache or RustFS and returns a strict Base64 Data URI
 // (`data:<mime>;base64,...`). NEVER returns remote URLs!

@@ -1,0 +1,56 @@
+package sandbox
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/core/media"
+)
+
+// Repository persists per-assistant sandbox metadata in PostgreSQL.
+type Repository interface {
+	GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error)
+	Upsert(ctx context.Context, inst Instance) (Instance, error)
+	TouchActivity(ctx context.Context, id uuid.UUID, activeAt time.Time) error
+	ListIdleRunning(ctx context.Context, now time.Time, limit int) ([]Instance, error)
+}
+
+// CreateVMRequest instructs CubeSandbox to launch a KVM/PagetableVM microVM from an OCI template.
+type CreateVMRequest struct {
+	TemplateID     string
+	Metadata       map[string]string
+	EnvVars        map[string]string // Contains SANDBOX_AUTH_TOKEN injected strictly for dot-sandboxd
+	IdleTimeoutSec int
+}
+
+// Provider abstracts the CubeSandbox control plane (Create / Pause / Resume / Delete).
+type Provider interface {
+	CreateSandbox(ctx context.Context, req CreateVMRequest) (externalSandboxID string, err error)
+	PauseSandbox(ctx context.Context, externalSandboxID string) (snapshotID string, err error)
+	ResumeSandbox(ctx context.Context, externalSandboxID, snapshotID string, timeoutSec int) (resumedSandboxID string, err error)
+	DeleteSandbox(ctx context.Context, externalSandboxID string) error
+}
+
+// GuestClient communicates with dot-sandboxd (:49990) inside a running microVM via CubeProxy.
+type GuestClient interface {
+	OpenShell(ctx context.Context, target GuestTarget, cwd string, env map[string]string) (ShellOpenResult, error)
+	ExecShell(ctx context.Context, target GuestTarget, sessionID, command, mode string, timeoutMS int) (ShellExecResult, error)
+	PollShell(ctx context.Context, target GuestTarget, sessionID string, offset int64, waitMS, maxBytes int) (ShellPollResult, error)
+	InteractShell(ctx context.Context, target GuestTarget, sessionID, input, signal string, closeSession bool) error
+
+	ReadFile(ctx context.Context, target GuestTarget, path string, startLine, endLine, maxBytes int) (FileReadResult, error)
+	ListFiles(ctx context.Context, target GuestTarget, path, glob string, maxEntries int) (FileListResult, error)
+	WriteFile(ctx context.Context, target GuestTarget, path, content string) (FileWriteResult, error)
+	EditFile(ctx context.Context, target GuestTarget, path string, edits []TextEdit, expectedSHA256 string) (FileEditResult, error)
+	ImportFile(ctx context.Context, target GuestTarget, downloadURL, targetPath, expectedSHA256 string, maxBytes int64) (sizeBytes int64, sha256 string, resolvedPath string, err error)
+	ExportFile(ctx context.Context, target GuestTarget, sourcePath, uploadURL, contentType string, maxBytes int64) (sizeBytes int64, sha256 string, detectedCT string, err error)
+}
+
+// MediaPort connects core/sandbox to core/media for zero-secret short-lived Presigned URL transfers.
+type MediaPort interface {
+	PrepareSandboxImport(ctx context.Context, userID, assetID uuid.UUID) (downloadURL, expectedSHA256, filename string, sizeBytes int64, err error)
+	PrepareSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string) (media.Asset, string, error)
+	CompletePresignedUpload(ctx context.Context, userID, assetID uuid.UUID) (media.Asset, error)
+}
