@@ -1,0 +1,54 @@
+{
+  "log": {
+    "loglevel": "warning"
+  },
+  "inbounds": [
+    {
+      "tag": "guest-tun-in",
+      "protocol": "tun",
+      "settings": {
+        "name": "tun0",
+        "MTU": 1500,
+        "userLevel": 0
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": ["http", "tls", "quic"]
+      }
+    }
+  ],
+  "outbounds": [
+    {
+      "tag": "host-xray-gateway",
+      "protocol": "socks",
+      "settings": {
+        "servers": [
+          {
+            "address": "__HOST_XRAY_IP__",
+            "port": 10808
+          }
+        ]
+      }
+    },
+    {
+      "tag": "block",
+      "protocol": "blackhole",
+      "settings": {}
+    }
+  ],
+  "routing": {
+    "domainStrategy": "AsIs",
+    "rules": [
+      {
+        "type": "field",
+        "protocol": ["bittorrent"],
+        "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "network": "tcp,udp",
+        "outboundTag": "host-xray-gateway"
+      }
+    ]
+  }
+}

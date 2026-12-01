@@ -1,0 +1,74 @@
+{
+  "settings": {
+    "number_of_shards": 12,
+    "number_of_replicas": 0,
+    "refresh_interval": "2s",
+    "analysis": {
+      "analyzer": {
+        "dot_index_analyzer": {
+          "type": "custom",
+          "tokenizer": "ik_max_word",
+          "filter": ["lowercase"]
+        },
+        "dot_search_analyzer": {
+          "type": "custom",
+          "tokenizer": "ik_smart",
+          "filter": ["lowercase"]
+        },
+        "dot_code_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_routing": {
+      "required": true
+    },
+    "dynamic": "strict",
+    "properties": {
+      "id": { "type": "keyword" },
+      "user_id": { "type": "keyword" },
+      "assistant_id": { "type": "keyword" },
+      "doc_id": { "type": "keyword" },
+      "scope": { "type": "keyword" },
+      "source_type": { "type": "keyword" },
+      "asset_id": { "type": "keyword" },
+      "title": {
+        "type": "text",
+        "analyzer": "dot_index_analyzer",
+        "search_analyzer": "dot_search_analyzer"
+      },
+      "source_url": { "type": "keyword" },
+      "chunk_index": { "type": "integer" },
+      "seq_start": { "type": "long" },
+      "seq_end": { "type": "long" },
+      "content": {
+        "type": "text",
+        "analyzer": "dot_index_analyzer",
+        "search_analyzer": "dot_search_analyzer",
+        "fields": {
+          "code": {
+            "type": "text",
+            "analyzer": "dot_code_analyzer"
+          }
+        }
+      },
+      "token_count": { "type": "integer" },
+      "created_at": { "type": "date" },
+      "embedding": {
+        "type": "dense_vector",
+        "dims": 512,
+        "index": true,
+        "similarity": "cosine",
+        "index_options": {
+          "type": "int8_hnsw",
+          "m": 16,
+          "ef_construction": 128
+        }
+      }
+    }
+  }
+}

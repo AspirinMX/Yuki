@@ -1,0 +1,77 @@
+{
+  "settings": {
+    "number_of_shards": 6,
+    "number_of_replicas": 0,
+    "refresh_interval": "1s",
+    "analysis": {
+      "analyzer": {
+        "dot_index_analyzer": {
+          "type": "custom",
+          "tokenizer": "ik_max_word",
+          "filter": ["lowercase"]
+        },
+        "dot_search_analyzer": {
+          "type": "custom",
+          "tokenizer": "ik_smart",
+          "filter": ["lowercase"]
+        },
+        "dot_code_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": ["lowercase", "asciifolding"]
+        }
+      }
+    }
+  },
+  "mappings": {
+    "_routing": {
+      "required": true
+    },
+    "dynamic": "strict",
+    "properties": {
+      "id": { "type": "keyword" },
+      "user_id": { "type": "keyword" },
+      "assistant_id": { "type": "keyword" },
+      "scope": { "type": "keyword" },
+      "content": {
+        "type": "text",
+        "analyzer": "dot_index_analyzer",
+        "search_analyzer": "dot_search_analyzer",
+        "fields": {
+          "code": {
+            "type": "text",
+            "analyzer": "dot_code_analyzer"
+          }
+        }
+      },
+      "tags": {
+        "type": "text",
+        "analyzer": "dot_index_analyzer",
+        "search_analyzer": "dot_search_analyzer",
+        "fields": {
+          "keyword": { "type": "keyword" }
+        }
+      },
+      "is_active": { "type": "boolean" },
+      "event_at": { "type": "date" },
+      "valid_from": { "type": "date" },
+      "valid_to": { "type": "date" },
+      "superseded_by": { "type": "keyword" },
+      "source_seq_start": { "type": "long" },
+      "source_seq_end": { "type": "long" },
+      "created_at": { "type": "date" },
+      "updated_at": { "type": "date" },
+      "embedding": {
+        "type": "dense_vector",
+        "dims": 512,
+        "index": true,
+        "similarity": "cosine",
+        "index_options": {
+          "type": "int8_hnsw",
+          "m": 16,
+          "ef_construction": 128
+        }
+      }
+    }
+  }
+}
