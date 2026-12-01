@@ -17,6 +17,7 @@ type RoutesDeps struct {
 	Agent         *agent.Engine
 	WorkingMemory *working.Service
 	Media         *media.Service
+	MCP           *agent.MCPService
 	Dispatcher    chat.LoopDispatcher
 	WSHandler     gin.HandlerFunc
 }
@@ -30,6 +31,8 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
 	mh := &mediaHandler{svc: deps.Media}
+	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
+	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent}
 
 	// Public auth endpoints
 	authGroup := v1.Group("/auth")
@@ -99,12 +102,23 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			authed.POST("/media/uploads/:id/complete", mh.completeUpload)
 			authed.GET("/media/:id/url", mh.getURL)
 		}
+
+		// Tool catalog & per-user MCP server management
+		authed.GET("/tools", tmh.listTools)
+		if deps.MCP != nil {
+			authed.GET("/mcp-servers", tmh.listMCPServers)
+			authed.POST("/mcp-servers", tmh.createMCPServer)
+			authed.PATCH("/mcp-servers/:id", tmh.updateMCPServer)
+			authed.DELETE("/mcp-servers/:id", tmh.deleteMCPServer)
+		}
 	}
 
-	// Admin routes (RBAC role == admin)
+	// Admin routes (RBAC role == admin, backing frontend/admin)
 	adminGroup := authed.Group("/admin")
 	adminGroup.Use(RequireAdmin())
 	{
+		adminGroup.GET("/overview", adm.overview)
+
 		adminGroup.GET("/invite-codes", ah.adminListInvites)
 		adminGroup.POST("/invite-codes", ah.adminCreateInvites)
 		adminGroup.GET("/invite-codes/:id", ah.adminGetInvite)
@@ -113,5 +127,17 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		adminGroup.GET("/users", ah.adminListUsers)
 		adminGroup.PATCH("/users/:id", ah.adminUpdateUser)
+
+		adminGroup.GET("/assistant-templates", adm.listTemplates)
+		adminGroup.POST("/assistant-templates", adm.createTemplate)
+		adminGroup.PATCH("/assistant-templates/:id", adm.updateTemplate)
+		adminGroup.DELETE("/assistant-templates/:id", adm.deleteTemplate)
+
+		adminGroup.GET("/runs", adm.listRuns)
+		adminGroup.GET("/runs/:id/trace", adm.getRunTrace)
+		adminGroup.GET("/tool-calls", adm.listToolCalls)
+
+		adminGroup.GET("/settings", adm.getSettings)
+		adminGroup.PATCH("/settings", adm.updateSettings)
 	}
 }

@@ -241,6 +241,34 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Issue short-lived presigned RustFS GET URL for client display (never sent to OpenAI)
       responses: { "200": { description: Download and thumbnail URLs } }
+  /api/v1/tools:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List all available built-in, Tavily, and user MCP tools with risk policies
+      responses: { "200": { description: Tool catalog } }
+  /api/v1/mcp-servers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List user MCP servers
+      responses: { "200": { description: MCP server list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Register an MCP server with AES-GCM encrypted auth headers
+      responses: { "201": { description: Created MCP server } }
+  /api/v1/mcp-servers/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update an MCP server
+      responses: { "200": { description: Updated MCP server } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete an MCP server
+      responses: { "204": { description: Deleted } }
+  /api/v1/admin/overview:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Platform operational overview metrics (admin)
+      responses: { "200": { description: Admin overview } }
   /api/v1/admin/invite-codes:
     get:
       security: [{ bearerAuth: [] }]
@@ -273,3 +301,45 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update user role or active/suspended status (admin)
       responses: { "200": { description: Updated user } }
+  /api/v1/admin/assistant-templates:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List assistant templates (admin)
+      responses: { "200": { description: Template list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create an assistant template (admin)
+      responses: { "201": { description: Created template } }
+  /api/v1/admin/assistant-templates/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update an assistant template (admin)
+      responses: { "200": { description: Updated template } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete an assistant template (admin)
+      responses: { "204": { description: Deleted } }
+  /api/v1/admin/runs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List cross-user agent runs filtered by status or min_steps (admin)
+      responses: { "200": { description: Run list } }
+  /api/v1/admin/runs/{id}/trace:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect full run trace including system_reminders and tool_calls (admin)
+      responses: { "200": { description: Run trace } }
+  /api/v1/admin/tool-calls:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Audit tool calls and Review Agent allow/deny decisions (admin)
+      responses: { "200": { description: Tool call list } }
+  /api/v1/admin/settings:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get global system settings (admin)
+      responses: { "200": { description: System settings } }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update global system settings with reasoning_effort validation (admin)
+      responses: { "200": { description: Updated settings } }

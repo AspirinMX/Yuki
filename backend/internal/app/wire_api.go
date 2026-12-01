@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/dot/internal/adapter/mcp"
 	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/push"
@@ -109,6 +110,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	agentRepo := postgres.NewAgentRepository(db)
 	workingRepo := postgres.NewWorkingMemoryRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
+	mcpRepo := postgres.NewMCPRepository(db)
 
 	// Core services
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
@@ -118,6 +120,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	})
 	workingSvc := working.NewService(workingRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb)
+	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
 		APIKey:  cfg.OpenAIAPIKey,
@@ -159,8 +162,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		UserMeta: userMeta,
 		Realtime: rdb,
 		Push:     pushClient,
-		Reviewer: reviewer,
-		Tools:    agentTools,
+		Reviewer:     reviewer,
+		Tools:        agentTools,
+		DynamicTools: mcpSvc,
 	})
 
 	wsHub := ws.NewHub(accountSvc, chatSvc, rdb, logger, cfg.CORSAllowedOrigins)
@@ -183,6 +187,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Agent:         agentEngine,
 		WorkingMemory: workingSvc,
 		Media:         mediaSvc,
+		MCP:           mcpSvc,
 		Dispatcher:    dispatcher,
 		WSHandler:     wsHub.HandleWS,
 	})
