@@ -64,6 +64,27 @@ type Config struct {
 	CuratorReasoningEffort  domain.ReasoningEffort
 	CompactModel            string
 	CompactReasoningEffort  domain.ReasoningEffort
+	OpenAIEmbeddingModel    string
+	OpenAIEmbeddingDims     int
+
+	// Phase 2: Elasticsearch + Kafka KRaft
+	ElasticsearchURLs     []string
+	ElasticsearchUsername string
+	ElasticsearchPassword string
+	ESEpisodicIndex       string
+	ESArchiveIndex        string
+	KafkaBrokers          []string
+	KafkaMemoryTopic      string
+	KafkaMemoryDLQTopic   string
+	KafkaConsumerGroup    string
+
+	// Phase 2: CubeSandbox (KVM / PagetableVM)
+	CubeSandboxAPIURL     string
+	CubeSandboxProxyURL   string
+	CubeSandboxAPIKey     string
+	CubeSandboxTemplateID string
+	SandboxDaemonPort     int
+	SandboxIdleTimeout    time.Duration
 
 	// Agent Loop Policy
 	AgentSoftStepWarn  int
@@ -134,6 +155,25 @@ func LoadConfig() (Config, error) {
 		CuratorReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_CURATOR_REASONING_EFFORT", string(domain.ReasoningLow))),
 		CompactModel:            envString("OPENAI_COMPACT_MODEL", domain.DefaultModelName),
 		CompactReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_COMPACT_REASONING_EFFORT", string(domain.ReasoningLow))),
+		OpenAIEmbeddingModel:    envString("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+		OpenAIEmbeddingDims:     envInt("OPENAI_EMBEDDING_DIMENSIONS", 512),
+
+		ElasticsearchURLs:     envCSV("ELASTICSEARCH_URLS", []string{"http://localhost:9200"}),
+		ElasticsearchUsername: envString("ELASTICSEARCH_USERNAME", ""),
+		ElasticsearchPassword: envString("ELASTICSEARCH_PASSWORD", ""),
+		ESEpisodicIndex:       envString("ELASTICSEARCH_EPISODIC_INDEX", "dot_episodic_v1"),
+		ESArchiveIndex:        envString("ELASTICSEARCH_ARCHIVE_INDEX", "dot_archive_v1"),
+		KafkaBrokers:          envCSV("KAFKA_BROKERS", []string{"localhost:19092"}),
+		KafkaMemoryTopic:      envString("KAFKA_MEMORY_TOPIC", "dot.memory.index.v1"),
+		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "dot.memory.index.dlq"),
+		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "dot-memory-indexer"),
+
+		CubeSandboxAPIURL:     strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
+		CubeSandboxProxyURL:   strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
+		CubeSandboxAPIKey:     envString("CUBESANDBOX_API_KEY", ""),
+		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "dot-sandbox-base-v1"),
+		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
+		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
 
 		AgentSoftStepWarn:  envInt("AGENT_SOFT_STEP_WARN", domain.DefaultSoftStepWarn),
 		AgentHardStepGrace: envInt("AGENT_HARD_STEP_GRACE", domain.DefaultHardStepGrace),
@@ -187,6 +227,12 @@ func (c Config) Validate() error {
 	}
 	if c.AgentCoalesceMS < 0 {
 		return fmt.Errorf("AGENT_COALESCE_MS must be non-negative, got %d", c.AgentCoalesceMS)
+	}
+	if c.OpenAIEmbeddingDims <= 0 {
+		return fmt.Errorf("OPENAI_EMBEDDING_DIMENSIONS must be positive, got %d", c.OpenAIEmbeddingDims)
+	}
+	if c.SandboxDaemonPort <= 0 || c.SandboxDaemonPort > 65535 {
+		return fmt.Errorf("SANDBOX_DAEMON_PORT must be valid port, got %d", c.SandboxDaemonPort)
 	}
 	return nil
 }
