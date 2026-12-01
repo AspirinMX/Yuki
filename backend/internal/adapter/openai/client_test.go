@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -114,4 +116,87 @@ func TestStreamResponseRejectsRawURLMultimodalInput(t *testing.T) {
 	}, nil, nil)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Base64")
+}
+
+type memEmbedCache struct {
+	mu   sync.Mutex
+	data map[string][]byte
+}
+
+func (m *memEmbedCache) GetCachedBytes(_ context.Context, key string) ([]byte, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, ok := m.data[key]
+	return b, ok, nil
+}
+
+func (m *memEmbedCache) SetCachedBytes(_ context.Context, key string, data []byte, _ time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.data == nil {
+		m.data = make(map[string][]byte)
+	}
+	m.data[key] = append([]byte(nil), data...)
+	return nil
+}
+
+func TestEmbeddingClientBatchesAndCachesQueries(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/v1/embeddings", r.URL.Path)
+		hits.Add(1)
+
+		var req struct {
+			Model      string   `json:"model"`
+			Dimensions int      `json:"dimensions"`
+			Input      []string `json:"input"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		require.Equal(t, "text-embedding-3-small", req.Model)
+		require.Equal(t, 4, req.Dimensions)
+
+		data := make([]map[string]any, 0, len(req.Input))
+		for i := range req.Input {
+			data = append(data, map[string]any{
+				"object":    "embedding",
+				"index":     i,
+				"embedding": []float64{float64(i) + 0.1, 0.2, 0.3, 0.4},
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"object": "list",
+			"model":  req.Model,
+			"data":   data,
+		})
+	}))
+	defer srv.Close()
+
+	base := openai.NewClient(openai.Config{APIKey: "sk-test", BaseURL: srv.URL + "/v1"})
+	cache := &memEmbedCache{}
+	ec := openai.NewEmbeddingClient(base, openai.EmbeddingConfig{
+		Model:      "text-embedding-3-small",
+		Dimensions: 4,
+	}, cache)
+
+	// First EmbedQuery hits upstream; second hits cache.
+	v1, err := ec.EmbedQuery(context.Background(), "golang gin preferences")
+	require.NoError(t, err)
+	require.Len(t, v1, 4)
+	require.Equal(t, int32(1), hits.Load())
+
+	v2, err := ec.EmbedQuery(context.Background(), "golang gin preferences")
+	require.NoError(t, err)
+	require.Equal(t, v1, v2)
+	require.Equal(t, int32(1), hits.Load(), "second identical query must hit cache")
+
+	// Batch larger than 64 splits into 2 upstream calls cleanly.
+	inputs := make([]string, 70)
+	for i := range inputs {
+		inputs[i] = fmt.Sprintf("chunk %d", i)
+	}
+	vecs, err := ec.EmbedBatch(context.Background(), inputs)
+	require.NoError(t, err)
+	require.Len(t, vecs, 70)
+	require.Equal(t, int32(3), hits.Load(), "70 texts should split into 64 + 6 batches")
 }

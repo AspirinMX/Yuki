@@ -1,79 +1,76 @@
 package openai
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	sdk "github.com/openai/openai-go/v3"
+	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/responses"
+	"github.com/openai/openai-go/v3/shared"
 
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/domain"
 )
 
-// Client communicates with OpenAI's Responses API strictly over HTTP POST + SSE.
-// Hard platform invariants enforced by this client:
+// Client communicates with OpenAI's Responses API and Embeddings API via the official
+// github.com/openai/openai-go/v3 SDK while strictly enforcing Dot's platform invariants:
 //   - HTTP POST /responses with stream=true, store=false (NEVER WebSocket, NEVER previous_response_id, NEVER compact endpoint)
-//   - ALWAYS includes ["reasoning.encrypted_content"] and preserves reasoning items verbatim
+//   - ALWAYS includes ["reasoning.encrypted_content"] and replays reasoning items verbatim across model switches
 //   - Validates 6-level reasoning.effort enum (none|low|medium|high|xhigh|max)
 //   - Rejects raw HTTP/S3 URLs in input_image and input_file (requires Base64 data:<mime>;base64,... URIs)
 type Client struct {
-	apiKey     string
-	baseURL    string
-	httpClient *http.Client
+	sdk sdk.Client
 }
 
-// Config configures the OpenAI Responses API HTTP SSE adapter.
+// Config configures the OpenAI official SDK adapter.
 type Config struct {
-	APIKey  string
-	BaseURL string
-	Timeout time.Duration
+	APIKey     string
+	BaseURL    string
+	Timeout    time.Duration
+	HTTPClient *http.Client
 }
 
-// NewClient constructs an OpenAI Responses API HTTP SSE client.
+// NewClient constructs an OpenAI adapter backed by github.com/openai/openai-go/v3.
 func NewClient(cfg Config) *Client {
 	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	if base == "" {
 		base = "https://api.openai.com/v1"
 	}
-	timeout := cfg.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Minute
+	// Ensure trailing slash so openai-go joins relative paths cleanly (e.g. /v1/ + responses).
+	baseWithSlash := base + "/"
+
+	hc := cfg.HTTPClient
+	if hc == nil {
+		timeout := cfg.Timeout
+		if timeout <= 0 {
+			timeout = 10 * time.Minute
+		}
+		hc = &http.Client{Timeout: timeout}
 	}
+
+	opts := []option.RequestOption{
+		option.WithBaseURL(baseWithSlash),
+		option.WithHTTPClient(hc),
+		option.WithMaxRetries(2),
+	}
+	if key := strings.TrimSpace(cfg.APIKey); key != "" {
+		opts = append(opts, option.WithAPIKey(key))
+	} else {
+		opts = append(opts, option.WithAPIKey("sk-unconfigured"))
+	}
+
 	return &Client{
-		apiKey:  strings.TrimSpace(cfg.APIKey),
-		baseURL: base,
-		httpClient: &http.Client{
-			Timeout: timeout,
-		},
+		sdk: sdk.NewClient(opts...),
 	}
 }
 
-type responsesAPIRequest struct {
-	Model             string           `json:"model"`
-	Instructions      string           `json:"instructions,omitempty"`
-	Input             []map[string]any `json:"input"`
-	Tools             []map[string]any `json:"tools,omitempty"`
-	MaxOutputTokens   int              `json:"max_output_tokens,omitempty"`
-	Reasoning         *reasoningConfig `json:"reasoning,omitempty"`
-	Include           []string         `json:"include"`
-	PromptCacheKey    string           `json:"prompt_cache_key,omitempty"`
-	ParallelToolCalls bool             `json:"parallel_tool_calls"`
-	Stream            bool             `json:"stream"`
-	Store             bool             `json:"store"`
-}
-
-type reasoningConfig struct {
-	Effort  string `json:"effort"`
-	Summary string `json:"summary,omitempty"`
-}
-
-// StreamResponse executes POST /v1/responses with stream=true and invokes onItemDone immediately
-// when each response.output_item.done SSE event arrives (enabling concurrent streaming tool execution).
+// StreamResponse executes POST /v1/responses via NewStreaming (HTTP POST + SSE) and invokes
+// onItemDone immediately upon each response.output_item.done event.
 func (c *Client) StreamResponse(
 	ctx context.Context,
 	req agent.LLMRequest,
@@ -97,230 +94,103 @@ func (c *Client) StreamResponse(
 		return agent.LLMResponse{}, err
 	}
 
-	var encodedTools []map[string]any
-	for _, t := range req.Tools {
-		encodedTools = append(encodedTools, map[string]any{
-			"type":        "function",
-			"name":        t.Name,
-			"description": t.Description,
-			"parameters":  t.Parameters,
-		})
+	params := responses.ResponseNewParams{
+		Model: shared.ResponsesModel(req.Model),
+		Input: responses.ResponseNewParamsInputUnion{
+			OfInputItemList: encodedInput,
+		},
+		Include: []responses.ResponseIncludable{
+			responses.ResponseIncludableReasoningEncryptedContent, // Platform Invariant #5
+		},
+		ParallelToolCalls: sdk.Bool(req.ParallelToolCalls),
+		Store:             sdk.Bool(false), // Platform Invariant #4: stateless, no previous_response_id
 	}
-
-	var rc *reasoningConfig
+	if strings.TrimSpace(req.Instructions) != "" {
+		params.Instructions = sdk.String(req.Instructions)
+	}
+	if req.MaxOutputTokens > 0 {
+		params.MaxOutputTokens = sdk.Int(int64(req.MaxOutputTokens))
+	}
+	if strings.TrimSpace(req.PromptCacheKey) != "" {
+		params.PromptCacheKey = sdk.String(req.PromptCacheKey)
+	}
 	if req.ReasoningEffort != "" {
-		rc = &reasoningConfig{Effort: string(req.ReasoningEffort)}
-		if req.ReasoningEffort != domain.ReasoningNone {
-			rc.Summary = "auto"
+		rp := shared.ReasoningParam{
+			Effort: shared.ReasoningEffort(req.ReasoningEffort),
 		}
+		if req.ReasoningEffort != domain.ReasoningNone {
+			rp.Summary = shared.ReasoningSummaryAuto
+		}
+		params.Reasoning = rp
 	}
 
-	payload := responsesAPIRequest{
-		Model:             req.Model,
-		Instructions:      req.Instructions,
-		Input:             encodedInput,
-		Tools:             encodedTools,
-		MaxOutputTokens:   req.MaxOutputTokens,
-		Reasoning:         rc,
-		Include:           []string{"reasoning.encrypted_content"}, // Invariant #5
-		PromptCacheKey:    req.PromptCacheKey,
-		ParallelToolCalls: req.ParallelToolCalls,
-		Stream:            true,  // Invariant #4: standard HTTP POST + SSE
-		Store:             false, // Invariant #4: stateless, no previous_response_id
-	}
-
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return agent.LLMResponse{}, fmt.Errorf("marshal responses request: %w", err)
-	}
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/responses", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return agent.LLMResponse{}, fmt.Errorf("build responses request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream")
-	if c.apiKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
-	}
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return agent.LLMResponse{}, fmt.Errorf("execute responses request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return agent.LLMResponse{}, fmt.Errorf("openai responses api status %d: %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
-	}
-
-	return parseSSEStream(resp.Body, onItemDone, onHeartbeat)
-}
-
-func encodeInputItems(items []agent.LLMInputItem) ([]map[string]any, error) {
-	out := make([]map[string]any, 0, len(items))
-	for _, it := range items {
-		switch it.Type {
-		case "message":
-			parts := make([]map[string]any, 0, len(it.Content))
-			for _, p := range it.Content {
-				switch p.Type {
-				case "input_text", "output_text":
-					parts = append(parts, map[string]any{
-						"type": p.Type,
-						"text": p.Text,
-					})
-				case "input_image":
-					if !isBase64DataURI(p.ImageURL) {
-						return nil, domain.ValidationError("input_image must be a Base64 data URI (data:<mime>;base64,...), never a raw URL")
-					}
-					part := map[string]any{
-						"type":      "input_image",
-						"image_url": p.ImageURL,
-					}
-					if p.Detail != "" {
-						part["detail"] = p.Detail
-					}
-					parts = append(parts, part)
-				case "input_file":
-					if !isBase64DataURI(p.FileData) {
-						return nil, domain.ValidationError("input_file must be a Base64 data URI (data:<mime>;base64,...), never a raw URL")
-					}
-					part := map[string]any{
-						"type":      "input_file",
-						"file_data": p.FileData,
-					}
-					if p.Filename != "" {
-						part["filename"] = p.Filename
-					}
-					parts = append(parts, part)
-				default:
-					return nil, domain.ValidationError("unsupported content part type %q", p.Type)
+	if len(req.Tools) > 0 {
+		params.Tools = make([]responses.ToolUnionParam, 0, len(req.Tools))
+		for _, t := range req.Tools {
+			var schemaMap map[string]any
+			if len(t.Parameters) > 0 {
+				if err := json.Unmarshal(t.Parameters, &schemaMap); err != nil {
+					return agent.LLMResponse{}, fmt.Errorf("decode tool %q parameters schema: %w", t.Name, err)
 				}
 			}
-			out = append(out, map[string]any{
-				"type":    "message",
-				"role":    it.Role,
-				"content": parts,
-			})
-
-		case "reasoning":
-			// Invariant #5: Always replay full reasoning item including encrypted_content verbatim.
-			m := map[string]any{
-				"type": "reasoning",
+			if schemaMap == nil {
+				schemaMap = map[string]any{"type": "object", "properties": map[string]any{}}
 			}
-			if it.ID != "" {
-				m["id"] = it.ID
+			fn := responses.ToolParamOfFunction(t.Name, schemaMap, false)
+			if fn.OfFunction != nil && strings.TrimSpace(t.Description) != "" {
+				fn.OfFunction.Description = sdk.String(t.Description)
 			}
-			if it.Summary != nil {
-				m["summary"] = it.Summary
-			} else {
-				m["summary"] = []agent.SummaryText{}
-			}
-			if it.EncryptedContent != "" {
-				m["encrypted_content"] = it.EncryptedContent
-			}
-			out = append(out, m)
-
-		case "function_call":
-			m := map[string]any{
-				"type":      "function_call",
-				"call_id":   it.CallID,
-				"name":      it.Name,
-				"arguments": it.Arguments,
-			}
-			if it.ID != "" {
-				m["id"] = it.ID
-			}
-			out = append(out, m)
-
-		case "function_call_output":
-			out = append(out, map[string]any{
-				"type":    "function_call_output",
-				"call_id": it.CallID,
-				"output":  it.Output,
-			})
-
-		default:
-			return nil, domain.ValidationError("unsupported input item type %q", it.Type)
+			params.Tools = append(params.Tools, fn)
 		}
 	}
-	return out, nil
-}
 
-func isBase64DataURI(s string) bool {
-	return strings.HasPrefix(s, "data:") && strings.Contains(s, ";base64,")
-}
-
-func parseSSEStream(
-	r io.Reader,
-	onItemDone func(item agent.LLMInputItem),
-	onHeartbeat func(),
-) (agent.LLMResponse, error) {
-	scanner := bufio.NewScanner(r)
-	// Support large encrypted_content reasoning blobs or large tool arguments (up to 16 MB per SSE line).
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	stream := c.sdk.Responses.NewStreaming(ctx, params)
+	defer stream.Close()
 
 	var (
 		res           agent.LLMResponse
-		eventType     string
-		dataLines     []string
 		lastHeartbeat = time.Now()
 		seenItemKeys  = make(map[string]struct{})
 	)
 
-	flushEvent := func() error {
-		if len(dataLines) == 0 {
-			eventType = ""
-			return nil
-		}
-		rawData := strings.Join(dataLines, "\n")
-		dataLines = dataLines[:0]
-		evtName := eventType
-		eventType = ""
-
-		if rawData == "[DONE]" {
-			return nil
-		}
-
+	for stream.Next() {
 		if onHeartbeat != nil && time.Since(lastHeartbeat) >= 2*time.Second {
 			onHeartbeat()
 			lastHeartbeat = time.Now()
 		}
 
-		var envelope struct {
-			Type     string          `json:"type"`
-			Item     json.RawMessage `json:"item"`
-			Response json.RawMessage `json:"response"`
-			Error    *struct {
-				Message string `json:"message"`
-				Code    string `json:"code"`
-			} `json:"error"`
-		}
-		if err := json.Unmarshal([]byte(rawData), &envelope); err != nil {
-			return nil // ignore non-JSON keepalive comments
-		}
-		if evtName == "" {
-			evtName = envelope.Type
-		}
-
-		switch evtName {
+		evt := stream.Current()
+		switch evt.Type {
 		case "response.created":
-			var meta struct {
-				ID string `json:"id"`
-			}
-			if json.Unmarshal(envelope.Response, &meta) == nil && meta.ID != "" {
-				res.ID = meta.ID
+			if evt.Response.ID != "" {
+				res.ID = evt.Response.ID
 			}
 
 		case "response.output_item.done":
-			if len(envelope.Item) > 0 {
-				item, ok := decodeOutputItem(envelope.Item)
-				if ok {
-					key := itemDedupKey(item, len(res.OutputItems))
-					if _, dup := seenItemKeys[key]; !dup {
-						seenItemKeys[key] = struct{}{}
+			if item, ok := decodeOutputItem(evt.Item); ok {
+				key := itemDedupKey(item, len(res.OutputItems))
+				if _, dup := seenItemKeys[key]; !dup {
+					seenItemKeys[key] = struct{}{}
+					res.OutputItems = append(res.OutputItems, item)
+					if onItemDone != nil {
+						onItemDone(item)
+					}
+				}
+			}
+
+		case "response.completed":
+			if evt.Response.ID != "" {
+				res.ID = evt.Response.ID
+			}
+			res.Usage = agent.LLMUsage{
+				InputTokens:     int(evt.Response.Usage.InputTokens),
+				CachedTokens:    int(evt.Response.Usage.InputTokensDetails.CachedTokens),
+				OutputTokens:    int(evt.Response.Usage.OutputTokens),
+				ReasoningTokens: int(evt.Response.Usage.OutputTokensDetails.ReasoningTokens),
+			}
+			if len(res.OutputItems) == 0 && len(evt.Response.Output) > 0 {
+				for _, out := range evt.Response.Output {
+					if item, ok := decodeOutputItem(out); ok {
 						res.OutputItems = append(res.OutputItems, item)
 						if onItemDone != nil {
 							onItemDone(item)
@@ -329,103 +199,189 @@ func parseSSEStream(
 				}
 			}
 
-		case "response.completed":
-			var completed struct {
-				ID     string            `json:"id"`
-				Output []json.RawMessage `json:"output"`
-				Usage  struct {
-					InputTokens        int `json:"input_tokens"`
-					OutputTokens       int `json:"output_tokens"`
-					InputTokensDetails struct {
-						CachedTokens int `json:"cached_tokens"`
-					} `json:"input_tokens_details"`
-					OutputTokensDetails struct {
-						ReasoningTokens int `json:"reasoning_tokens"`
-					} `json:"output_tokens_details"`
-				} `json:"usage"`
-			}
-			if err := json.Unmarshal(envelope.Response, &completed); err == nil {
-				if completed.ID != "" {
-					res.ID = completed.ID
-				}
-				res.Usage = agent.LLMUsage{
-					InputTokens:     completed.Usage.InputTokens,
-					CachedTokens:    completed.Usage.InputTokensDetails.CachedTokens,
-					OutputTokens:    completed.Usage.OutputTokens,
-					ReasoningTokens: completed.Usage.OutputTokensDetails.ReasoningTokens,
-				}
-				// Backfill any output item if server sent it only in response.completed.
-				if len(res.OutputItems) == 0 && len(completed.Output) > 0 {
-					for _, rawIt := range completed.Output {
-						if item, ok := decodeOutputItem(rawIt); ok {
-							res.OutputItems = append(res.OutputItems, item)
-							if onItemDone != nil {
-								onItemDone(item)
-							}
-						}
-					}
-				}
-			}
-
 		case "response.failed":
-			var failed struct {
-				Error *struct {
-					Message string `json:"message"`
-					Code    string `json:"code"`
-				} `json:"error"`
+			if evt.Response.Error.Message != "" {
+				return agent.LLMResponse{}, fmt.Errorf("openai response failed (%s): %s", evt.Response.Error.Code, evt.Response.Error.Message)
 			}
-			_ = json.Unmarshal(envelope.Response, &failed)
-			if failed.Error != nil {
-				return fmt.Errorf("openai response failed (%s): %s", failed.Error.Code, failed.Error.Message)
-			}
-			return fmt.Errorf("openai response failed")
+			return agent.LLMResponse{}, fmt.Errorf("openai response failed")
 
 		case "error":
-			if envelope.Error != nil {
-				return fmt.Errorf("openai stream error (%s): %s", envelope.Error.Code, envelope.Error.Message)
-			}
-			return fmt.Errorf("openai stream error: %s", rawData)
+			return agent.LLMResponse{}, fmt.Errorf("openai stream error (%s): %s", evt.Code, evt.Message)
 		}
-		return nil
 	}
 
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
-			if err := flushEvent(); err != nil {
-				return agent.LLMResponse{}, err
-			}
-			continue
-		}
-		if strings.HasPrefix(line, ":") {
-			continue
-		}
-		if strings.HasPrefix(line, "event:") {
-			eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
-		} else if strings.HasPrefix(line, "data:") {
-			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return agent.LLMResponse{}, fmt.Errorf("read openai sse stream: %w", err)
-	}
-	if err := flushEvent(); err != nil {
-		return agent.LLMResponse{}, err
+	if err := stream.Err(); err != nil {
+		return agent.LLMResponse{}, fmt.Errorf("openai responses stream: %w", err)
 	}
 	return res, nil
 }
 
-func decodeOutputItem(raw json.RawMessage) (agent.LLMInputItem, bool) {
-	var item agent.LLMInputItem
-	if err := json.Unmarshal(raw, &item); err != nil {
-		return agent.LLMInputItem{}, false
+func encodeInputItems(items []agent.LLMInputItem) (responses.ResponseInputParam, error) {
+	out := make(responses.ResponseInputParam, 0, len(items))
+	for _, it := range items {
+		switch it.Type {
+		case "message":
+			if it.Role == "assistant" {
+				outParts := make([]responses.ResponseOutputMessageContentUnionParam, 0, len(it.Content))
+				for _, p := range it.Content {
+					if p.Type == "output_text" || p.Type == "input_text" {
+						outParts = append(outParts, responses.ResponseOutputMessageContentUnionParam{
+							OfOutputText: &responses.ResponseOutputTextParam{
+								Text: p.Text,
+							},
+						})
+					}
+				}
+				msgID := it.ID
+				if msgID == "" {
+					msgID = "msg_replayed"
+				}
+				out = append(out, responses.ResponseInputItemUnionParam{
+					OfOutputMessage: &responses.ResponseOutputMessageParam{
+						ID:      msgID,
+						Content: outParts,
+						Status:  responses.ResponseOutputMessageStatusCompleted,
+					},
+				})
+				continue
+			}
+
+			parts := make(responses.ResponseInputMessageContentListParam, 0, len(it.Content))
+			for _, p := range it.Content {
+				switch p.Type {
+				case "input_text", "output_text":
+					parts = append(parts, responses.ResponseInputContentParamOfInputText(p.Text))
+
+				case "input_image":
+					if !isBase64DataURI(p.ImageURL) {
+						return nil, domain.ValidationError("input_image must be a Base64 data URI (data:<mime>;base64,...), never a raw URL")
+					}
+					detail := responses.ResponseInputImageDetailAuto
+					if p.Detail != "" {
+						detail = responses.ResponseInputImageDetail(p.Detail)
+					}
+					imgPart := responses.ResponseInputContentParamOfInputImage(detail)
+					imgPart.OfInputImage.ImageURL = sdk.String(p.ImageURL)
+					parts = append(parts, imgPart)
+
+				case "input_file":
+					if !isBase64DataURI(p.FileData) {
+						return nil, domain.ValidationError("input_file must be a Base64 data URI (data:<mime>;base64,...), never a raw URL")
+					}
+					fp := &responses.ResponseInputFileParam{
+						FileData: sdk.String(p.FileData),
+					}
+					if p.Filename != "" {
+						fp.Filename = sdk.String(p.Filename)
+					}
+					parts = append(parts, responses.ResponseInputContentUnionParam{OfInputFile: fp})
+
+				default:
+					return nil, domain.ValidationError("unsupported content part type %q", p.Type)
+				}
+			}
+
+			role := responses.EasyInputMessageRoleUser
+			if it.Role != "" {
+				role = responses.EasyInputMessageRole(it.Role)
+			}
+			out = append(out, responses.ResponseInputItemParamOfMessage(parts, role))
+
+		case "reasoning":
+			// Platform Invariant #5: ALWAYS replay full reasoning item including encrypted_content verbatim.
+			summaries := make([]responses.ResponseReasoningItemSummaryParam, 0, len(it.Summary))
+			for _, s := range it.Summary {
+				summaries = append(summaries, responses.ResponseReasoningItemSummaryParam{
+					Text: s.Text,
+				})
+			}
+			rp := &responses.ResponseReasoningItemParam{
+				ID:      it.ID,
+				Summary: summaries,
+			}
+			if it.EncryptedContent != "" {
+				rp.EncryptedContent = sdk.String(it.EncryptedContent)
+			}
+			out = append(out, responses.ResponseInputItemUnionParam{OfReasoning: rp})
+
+		case "function_call":
+			fc := &responses.ResponseFunctionToolCallParam{
+				CallID:    it.CallID,
+				Name:      it.Name,
+				Arguments: it.Arguments,
+			}
+			if it.ID != "" {
+				fc.ID = sdk.String(it.ID)
+			}
+			out = append(out, responses.ResponseInputItemUnionParam{OfFunctionCall: fc})
+
+		case "function_call_output":
+			fco := responses.ResponseInputItemParamOfFunctionCallOutput(it.Output)
+			if fco.OfFunctionCallOutput != nil {
+				fco.OfFunctionCallOutput.CallID = sdk.String(it.CallID)
+			}
+			out = append(out, fco)
+
+		default:
+			return nil, domain.ValidationError("unsupported input item type %q", it.Type)
+		}
 	}
-	switch item.Type {
-	case "reasoning", "message", "function_call":
-		return item, true
+	return out, nil
+}
+
+func decodeOutputItem(out responses.ResponseOutputItemUnion) (agent.LLMInputItem, bool) {
+	switch out.Type {
+	case "reasoning":
+		r := out.AsReasoning()
+		summaries := make([]agent.SummaryText, 0, len(r.Summary))
+		for _, s := range r.Summary {
+			summaries = append(summaries, agent.SummaryText{
+				Type: string(s.Type),
+				Text: s.Text,
+			})
+		}
+		return agent.LLMInputItem{
+			Type:             "reasoning",
+			ID:               r.ID,
+			Summary:          summaries,
+			EncryptedContent: r.EncryptedContent,
+		}, true
+
+	case "message":
+		m := out.AsMessage()
+		parts := make([]agent.ContentPart, 0, len(m.Content))
+		for _, c := range m.Content {
+			if c.Type == "output_text" {
+				parts = append(parts, agent.ContentPart{
+					Type: "output_text",
+					Text: c.Text,
+				})
+			}
+		}
+		return agent.LLMInputItem{
+			Type:    "message",
+			ID:      m.ID,
+			Role:    "assistant",
+			Content: parts,
+		}, true
+
+	case "function_call":
+		fc := out.AsFunctionCall()
+		return agent.LLMInputItem{
+			Type:      "function_call",
+			ID:        fc.ID,
+			CallID:    fc.CallID,
+			Name:      fc.Name,
+			Arguments: fc.Arguments,
+		}, true
+
 	default:
 		return agent.LLMInputItem{}, false
 	}
+}
+
+func isBase64DataURI(s string) bool {
+	return strings.HasPrefix(s, "data:") && strings.Contains(s, ";base64,")
 }
 
 func itemDedupKey(item agent.LLMInputItem, idx int) string {

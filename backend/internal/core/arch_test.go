@@ -23,6 +23,11 @@ func TestArchitectureLayerBoundaries(t *testing.T) {
 		"go.temporal.io/sdk",
 		"github.com/aws/aws-sdk-go-v2",
 		"github.com/coder/websocket",
+		"github.com/openai/openai-go",
+		"github.com/elastic/go-elasticsearch",
+		"github.com/twmb/franz-go",
+		"github.com/modelcontextprotocol/go-sdk",
+		"github.com/creack/pty",
 	}
 	checkImports(t, ".", coreForbidden)
 

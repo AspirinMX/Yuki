@@ -1,83 +1,118 @@
 package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"os/exec"
 	"strings"
-	"sync/atomic"
 	"time"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/AspirinMX/dot/internal/core/agent"
 )
 
-// Client implements agent.MCPTransport over JSON-RPC 2.0 Streamable HTTP MCP servers.
+// Client implements agent.MCPTransport using the official github.com/modelcontextprotocol/go-sdk/mcp SDK.
+// Supports both Streamable HTTP (2025-03-26 spec) and stdio command MCP servers.
 type Client struct {
-	httpClient *http.Client
-	reqSeq     atomic.Int64
+	timeout time.Duration
 }
 
-// NewClient creates an MCP JSON-RPC 2.0 HTTP client.
+// NewClient constructs an official MCP Go SDK client adapter.
 func NewClient(timeout time.Duration) *Client {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	return &Client{
-		httpClient: &http.Client{Timeout: timeout},
+	return &Client{timeout: timeout}
+}
+
+type headerRoundTripper struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	for k, v := range h.headers {
+		cloned.Header.Set(k, v)
 	}
+	base := h.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(cloned)
 }
 
-type rpcRequest struct {
-	JSONRPC string `json:"jsonrpc"`
-	ID      int64  `json:"id"`
-	Method  string `json:"method"`
-	Params  any    `json:"params,omitempty"`
-}
+func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[string]string) (*mcpsdk.ClientSession, error) {
+	sdkClient := mcpsdk.NewClient(&mcpsdk.Implementation{
+		Name:    "dot-agent-mcp-client",
+		Version: "2.0.0",
+	}, nil)
 
-type rpcResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      int64           `json:"id"`
-	Result  json.RawMessage `json:"result"`
-	Error   *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"error,omitempty"`
+	switch strings.ToLower(strings.TrimSpace(srv.Transport)) {
+	case "http", "":
+		hc := &http.Client{
+			Timeout: c.timeout,
+			Transport: &headerRoundTripper{
+				base:    http.DefaultTransport,
+				headers: headers,
+			},
+		}
+		transport := &mcpsdk.StreamableClientTransport{
+			Endpoint:             srv.EndpointOrCmd,
+			HTTPClient:           hc,
+			DisableStandaloneSSE: true,
+			MaxRetries:           1,
+		}
+		return sdkClient.Connect(ctx, transport, nil)
+
+	case "stdio":
+		fields := strings.Fields(strings.TrimSpace(srv.EndpointOrCmd))
+		if len(fields) == 0 {
+			return nil, fmt.Errorf("empty stdio command for mcp server %q", srv.Name)
+		}
+		cmd := exec.CommandContext(ctx, fields[0], fields[1:]...)
+		transport := &mcpsdk.CommandTransport{Command: cmd}
+		return sdkClient.Connect(ctx, transport, nil)
+
+	default:
+		return nil, fmt.Errorf("unsupported mcp transport %q", srv.Transport)
+	}
 }
 
 func (c *Client) ListTools(ctx context.Context, srv agent.MCPServer, headers map[string]string) ([]agent.MCPToolDescriptor, error) {
-	if srv.Transport != "http" {
-		return nil, fmt.Errorf("mcp transport %q not supported in stateless http client", srv.Transport)
-	}
-	raw, err := c.callRPC(ctx, srv.EndpointOrCmd, headers, "tools/list", map[string]any{})
+	callCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	session, err := c.connect(callCtx, srv, headers)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connect mcp server %q: %w", srv.Name, err)
 	}
-	var parsed struct {
-		Tools []struct {
-			Name        string          `json:"name"`
-			Description string          `json:"description"`
-			InputSchema json.RawMessage `json:"inputSchema"`
-			Annotations *struct {
-				ReadOnlyHint bool `json:"readOnlyHint"`
-			} `json:"annotations,omitempty"`
-		} `json:"tools"`
+	defer session.Close()
+
+	res, err := session.ListTools(callCtx, &mcpsdk.ListToolsParams{})
+	if err != nil {
+		return nil, fmt.Errorf("mcp tools/list on %q: %w", srv.Name, err)
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("decode mcp tools/list: %w", err)
-	}
-	out := make([]agent.MCPToolDescriptor, 0, len(parsed.Tools))
-	for _, t := range parsed.Tools {
+
+	out := make([]agent.MCPToolDescriptor, 0, len(res.Tools))
+	for _, t := range res.Tools {
 		ro := false
 		if t.Annotations != nil {
 			ro = t.Annotations.ReadOnlyHint
 		}
+		var schemaBytes json.RawMessage
+		if t.InputSchema != nil {
+			if b, err := json.Marshal(t.InputSchema); err == nil {
+				schemaBytes = b
+			}
+		}
 		out = append(out, agent.MCPToolDescriptor{
 			Name:        t.Name,
 			Description: t.Description,
-			InputSchema: t.InputSchema,
+			InputSchema: schemaBytes,
 			ReadOnly:    ro,
 		})
 	}
@@ -85,9 +120,15 @@ func (c *Client) ListTools(ctx context.Context, srv agent.MCPServer, headers map
 }
 
 func (c *Client) CallTool(ctx context.Context, srv agent.MCPServer, headers map[string]string, toolName string, arguments json.RawMessage) (string, bool, error) {
-	if srv.Transport != "http" {
-		return "", true, fmt.Errorf("mcp transport %q not supported in stateless http client", srv.Transport)
+	callCtx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	session, err := c.connect(callCtx, srv, headers)
+	if err != nil {
+		return "", true, fmt.Errorf("connect mcp server %q: %w", srv.Name, err)
 	}
+	defer session.Close()
+
 	var argsObj any
 	if len(arguments) > 0 {
 		_ = json.Unmarshal(arguments, &argsObj)
@@ -95,72 +136,27 @@ func (c *Client) CallTool(ctx context.Context, srv agent.MCPServer, headers map[
 	if argsObj == nil {
 		argsObj = map[string]any{}
 	}
-	raw, err := c.callRPC(ctx, srv.EndpointOrCmd, headers, "tools/call", map[string]any{
-		"name":      toolName,
-		"arguments": argsObj,
+
+	res, err := session.CallTool(callCtx, &mcpsdk.CallToolParams{
+		Name:      toolName,
+		Arguments: argsObj,
 	})
 	if err != nil {
-		return "", true, err
+		return "", true, fmt.Errorf("mcp tools/call %q on %q: %w", toolName, srv.Name, err)
 	}
-	var parsed struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		IsError bool `json:"isError"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return string(raw), false, nil
-	}
+
 	var texts []string
-	for _, c := range parsed.Content {
-		if c.Text != "" {
-			texts = append(texts, c.Text)
+	for _, item := range res.Content {
+		if tc, ok := item.(*mcpsdk.TextContent); ok && tc.Text != "" {
+			texts = append(texts, tc.Text)
+		} else if b, err := json.Marshal(item); err == nil && len(b) > 0 {
+			texts = append(texts, string(b))
 		}
 	}
-	if len(texts) == 0 {
-		return string(raw), parsed.IsError, nil
+	if len(texts) == 0 && res.StructuredContent != nil {
+		if b, err := json.Marshal(res.StructuredContent); err == nil {
+			return string(b), res.IsError, nil
+		}
 	}
-	return strings.Join(texts, "\n"), parsed.IsError, nil
-}
-
-func (c *Client) callRPC(ctx context.Context, endpoint string, headers map[string]string, method string, params any) (json.RawMessage, error) {
-	payload, err := json.Marshal(rpcRequest{
-		JSONRPC: "2.0",
-		ID:      c.reqSeq.Add(1),
-		Method:  method,
-		Params:  params,
-	})
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("mcp %s failed: %w", method, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("mcp %s status %d: %s", method, resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	var rpcResp rpcResponse
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return nil, fmt.Errorf("decode mcp json-rpc response: %w", err)
-	}
-	if rpcResp.Error != nil {
-		return nil, fmt.Errorf("mcp error (%d): %s", rpcResp.Error.Code, rpcResp.Error.Message)
-	}
-	return rpcResp.Result, nil
+	return strings.Join(texts, "\n"), res.IsError, nil
 }

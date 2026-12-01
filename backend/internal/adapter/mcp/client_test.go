@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	adaptermcp "github.com/AspirinMX/dot/internal/adapter/mcp"
@@ -15,48 +17,49 @@ import (
 )
 
 func TestMCPClientListAndCallTools(t *testing.T) {
-	var seenAuth string
+	server := mcpsdk.NewServer(&mcpsdk.Implementation{
+		Name:    "test-github-mcp",
+		Version: "1.0.0",
+	}, nil)
+
+	server.AddTool(&mcpsdk.Tool{
+		Name:        "list_issues",
+		Description: "List GitHub issues",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		Annotations: &mcpsdk.ToolAnnotations{ReadOnlyHint: true},
+	}, func(_ context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+		return &mcpsdk.CallToolResult{
+			Content: []mcpsdk.Content{
+				&mcpsdk.TextContent{Text: "issue #1: hello"},
+			},
+		}, nil
+	})
+
+	server.AddTool(&mcpsdk.Tool{
+		Name:        "delete_repo",
+		Description: "Delete a repository",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}, func(_ context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+		return &mcpsdk.CallToolResult{
+			Content: []mcpsdk.Content{
+				&mcpsdk.TextContent{Text: "deleted"},
+			},
+		}, nil
+	})
+
+	handler := mcpsdk.NewStreamableHTTPHandler(func(_ *http.Request) *mcpsdk.Server {
+		return server
+	}, &mcpsdk.StreamableHTTPOptions{Stateless: true})
+
+	var (
+		mu       sync.Mutex
+		seenAuth string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		seenAuth = r.Header.Get("Authorization")
-		var req struct {
-			ID     int64           `json:"id"`
-			Method string          `json:"method"`
-			Params json.RawMessage `json:"params"`
-		}
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-		switch req.Method {
-		case "tools/list":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result": map[string]any{
-					"tools": []map[string]any{
-						{
-							"name":        "list_issues",
-							"description": "List GitHub issues",
-							"inputSchema": map[string]any{"type": "object"},
-							"annotations": map[string]any{"readOnlyHint": true},
-						},
-						{
-							"name":        "delete_repo",
-							"description": "Delete a repository",
-							"inputSchema": map[string]any{"type": "object"},
-						},
-					},
-				},
-			})
-		case "tools/call":
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"jsonrpc": "2.0",
-				"id":      req.ID,
-				"result": map[string]any{
-					"content": []map[string]any{
-						{"type": "text", "text": "issue #1: hello"},
-					},
-					"isError": false,
-				},
-			})
-		}
+		mu.Unlock()
+		handler.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
 
@@ -66,10 +69,17 @@ func TestMCPClientListAndCallTools(t *testing.T) {
 
 	tools, err := client.ListTools(context.Background(), mcpSrv, headers)
 	require.NoError(t, err)
+	mu.Lock()
 	require.Equal(t, "Bearer gh_tok", seenAuth)
+	mu.Unlock()
 	require.Len(t, tools, 2)
-	require.True(t, tools[0].ReadOnly)
-	require.False(t, tools[1].ReadOnly)
+
+	byName := make(map[string]agent.MCPToolDescriptor, len(tools))
+	for _, td := range tools {
+		byName[td.Name] = td
+	}
+	require.True(t, byName["list_issues"].ReadOnly)
+	require.False(t, byName["delete_repo"].ReadOnly)
 
 	out, isErr, err := client.CallTool(context.Background(), mcpSrv, headers, "list_issues", json.RawMessage(`{}`))
 	require.NoError(t, err)
