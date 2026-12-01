@@ -6,6 +6,7 @@ import (
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
 )
 
@@ -15,6 +16,7 @@ type RoutesDeps struct {
 	Chat          *chat.Service
 	Agent         *agent.Engine
 	WorkingMemory *working.Service
+	Media         *media.Service
 	Dispatcher    chat.LoopDispatcher
 	WSHandler     gin.HandlerFunc
 }
@@ -27,6 +29,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
+	mh := &mediaHandler{svc: deps.Media}
 
 	// Public auth endpoints
 	authGroup := v1.Group("/auth")
@@ -82,6 +85,20 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.GET("/runs/:run_id", agh.getRun)
 		authed.GET("/runs/:run_id/trace", agh.getRunTrace)
 		authed.POST("/runs/:run_id/cancel", agh.cancelRun)
+
+		// Proactive schedules
+		authed.GET("/assistants/:id/schedules", ch.listSchedules)
+		authed.POST("/assistants/:id/schedules", ch.createSchedule)
+		authed.PATCH("/schedules/:schedule_id", ch.updateSchedule)
+		authed.DELETE("/schedules/:schedule_id", ch.deleteSchedule)
+
+		// RustFS Media upload / presign / download
+		if deps.Media != nil {
+			authed.POST("/media/upload", mh.uploadDirect)
+			authed.POST("/media/uploads/init", mh.initUpload)
+			authed.POST("/media/uploads/:id/complete", mh.completeUpload)
+			authed.GET("/media/:id/url", mh.getURL)
+		}
 	}
 
 	// Admin routes (RBAC role == admin)

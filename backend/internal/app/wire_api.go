@@ -10,6 +10,7 @@ import (
 
 	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
+	"github.com/AspirinMX/dot/internal/adapter/push"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
 	"github.com/AspirinMX/dot/internal/adapter/tavily"
@@ -19,6 +20,7 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/internal/delivery/ws"
@@ -106,6 +108,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
 	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	mediaRepo := postgres.NewMediaRepository(db)
 
 	// Core services
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
@@ -114,6 +117,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
 	workingSvc := working.NewService(workingRepo, rdb)
+	mediaSvc := media.NewService(mediaRepo, rfs, rdb)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
 		APIKey:  cfg.OpenAIAPIKey,
@@ -124,15 +128,21 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		BaseURL:  cfg.TavilyBaseURL,
 		CacheTTL: cfg.TavilyCacheTTL,
 	}, rdb)
+	pushClient := push.NewExpoClient(push.ExpoConfig{
+		Endpoint:    cfg.ExpoPushEndpoint,
+		AccessToken: cfg.ExpoPushAccessToken,
+		Enabled:     cfg.ExpoPushEnabled,
+	})
 	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort)
 	userMeta := userMetaBridge{accounts: accountSvc}
 
 	agentTools := []agent.Tool{
-		tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient),
 		tools.NewTimelineReadTool(chatSvc),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
 		Config: agent.EngineConfig{
@@ -144,9 +154,11 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Store:    agentRepo,
 		LLM:      llmClient,
 		Chat:     chatSvc,
+		Media:    mediaSvc,
 		Working:  workingSvc,
 		UserMeta: userMeta,
 		Realtime: rdb,
+		Push:     pushClient,
 		Reviewer: reviewer,
 		Tools:    agentTools,
 	})
@@ -170,6 +182,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Chat:          chatSvc,
 		Agent:         agentEngine,
 		WorkingMemory: workingSvc,
+		Media:         mediaSvc,
 		Dispatcher:    dispatcher,
 		WSHandler:     wsHub.HandleWS,
 	})

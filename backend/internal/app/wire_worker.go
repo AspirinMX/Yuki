@@ -9,6 +9,7 @@ import (
 
 	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
+	"github.com/AspirinMX/dot/internal/adapter/push"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
 	"github.com/AspirinMX/dot/internal/adapter/tavily"
@@ -18,6 +19,7 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
 	delivtemporal "github.com/AspirinMX/dot/internal/delivery/temporal"
 )
@@ -83,6 +85,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
 	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	mediaRepo := postgres.NewMediaRepository(db)
 
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:  cfg.JWTSecret,
@@ -90,6 +93,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
 	workingSvc := working.NewService(workingRepo, rdb)
+	mediaSvc := media.NewService(mediaRepo, rfs, rdb)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
 		APIKey:  cfg.OpenAIAPIKey,
@@ -100,6 +104,11 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		BaseURL:  cfg.TavilyBaseURL,
 		CacheTTL: cfg.TavilyCacheTTL,
 	}, rdb)
+	pushClient := push.NewExpoClient(push.ExpoConfig{
+		Endpoint:    cfg.ExpoPushEndpoint,
+		AccessToken: cfg.ExpoPushAccessToken,
+		Enabled:     cfg.ExpoPushEnabled,
+	})
 	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort)
 	curator := agent.NewMemoryCurator(
 		llmClient,
@@ -112,11 +121,12 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 
 	userMeta := userMetaBridge{accounts: accountSvc}
 	agentTools := []agent.Tool{
-		tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient),
 		tools.NewTimelineReadTool(chatSvc),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
 		Config: agent.EngineConfig{
@@ -128,9 +138,11 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Store:    agentRepo,
 		LLM:      llmClient,
 		Chat:     chatSvc,
+		Media:    mediaSvc,
 		Working:  workingSvc,
 		UserMeta: userMeta,
 		Realtime: rdb,
+		Push:     pushClient,
 		Reviewer: reviewer,
 		Tools:    agentTools,
 	})

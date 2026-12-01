@@ -203,6 +203,44 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Request cancellation of an active agent run
       responses: { "202": { description: Cancel requested } }
+  /api/v1/assistants/{id}/schedules:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List proactive schedules for an assistant
+      responses: { "200": { description: Schedule list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a cron or one-shot proactive schedule (synced with Temporal Schedules)
+      responses: { "201": { description: Created schedule } }
+  /api/v1/schedules/{schedule_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update a proactive schedule
+      responses: { "200": { description: Updated schedule } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete a proactive schedule
+      responses: { "204": { description: Deleted } }
+  /api/v1/media/upload:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Direct multipart upload to RustFS (per-user SHA-256 dedup & image thumbnails)
+      responses: { "201": { description: Uploaded media asset } }
+  /api/v1/media/uploads/init:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Initialize 3-step presigned RustFS PUT upload for large files
+      responses: { "201": { description: Presigned upload target } }
+  /api/v1/media/uploads/{id}/complete:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Verify completed RustFS presigned upload and finalize asset
+      responses: { "200": { description: Finalized media asset } }
+  /api/v1/media/{id}/url:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Issue short-lived presigned RustFS GET URL for client display (never sent to OpenAI)
+      responses: { "200": { description: Download and thumbnail URLs } }
   /api/v1/admin/invite-codes:
     get:
       security: [{ bearerAuth: [] }]
