@@ -150,6 +150,44 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: List agent runs for an assistant
       responses: { "200": { description: Run list } }
+  /api/v1/assistants/{id}/working-memory:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get sectioned working memory tree and latest rev
+      responses: { "200": { description: Working memory tree } }
+  /api/v1/assistants/{id}/working-memory/sections:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a working memory section
+      responses: { "201": { description: Created section } }
+  /api/v1/assistants/{id}/working-memory/sections/{section_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update a working memory section
+      responses: { "200": { description: Updated section } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete a working memory section
+      responses: { "204": { description: Deleted section } }
+  /api/v1/assistants/{id}/working-memory/entries:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Add an entry under a working memory section
+      responses: { "201": { description: Created entry } }
+  /api/v1/assistants/{id}/working-memory/entries/{entry_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update a working memory entry
+      responses: { "200": { description: Updated entry } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Soft-delete a working memory entry
+      responses: { "204": { description: Deleted entry } }
+  /api/v1/assistants/{id}/working-memory/changelog:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect incremental working memory revision changelog
+      responses: { "200": { description: Changelog entries } }
   /api/v1/runs/{run_id}:
     get:
       security: [{ bearerAuth: [] }]

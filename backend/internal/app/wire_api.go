@@ -12,12 +12,14 @@ import (
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
+	"github.com/AspirinMX/dot/internal/adapter/tavily"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
 	"github.com/AspirinMX/dot/internal/adapter/temporal"
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/memory/working"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/internal/delivery/ws"
 )
@@ -103,6 +105,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
+	workingRepo := postgres.NewWorkingMemoryRepository(db)
 
 	// Core services
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
@@ -110,12 +113,27 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		AccessTTL:  cfg.JWTAccessTTL,
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, nil)
+	workingSvc := working.NewService(workingRepo, rdb)
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
 		APIKey:  cfg.OpenAIAPIKey,
 		BaseURL: cfg.OpenAIBaseURL,
 	})
+	tavilyClient := tavily.NewClient(tavily.Config{
+		APIKey:   cfg.TavilyAPIKey,
+		BaseURL:  cfg.TavilyBaseURL,
+		CacheTTL: cfg.TavilyCacheTTL,
+	}, rdb)
+	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort)
 	userMeta := userMetaBridge{accounts: accountSvc}
+
+	agentTools := []agent.Tool{
+		tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+		tools.NewTimelineReadTool(chatSvc),
+	}
+	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
+	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+
 	agentEngine := agent.NewEngine(agent.EngineDeps{
 		Config: agent.EngineConfig{
 			CompactModel:           cfg.CompactModel,
@@ -126,12 +144,11 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Store:    agentRepo,
 		LLM:      llmClient,
 		Chat:     chatSvc,
+		Working:  workingSvc,
 		UserMeta: userMeta,
 		Realtime: rdb,
-		Tools: []agent.Tool{
-			tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
-			tools.NewTimelineReadTool(chatSvc),
-		},
+		Reviewer: reviewer,
+		Tools:    agentTools,
 	})
 
 	wsHub := ws.NewHub(accountSvc, chatSvc, rdb, logger, cfg.CORSAllowedOrigins)
@@ -149,11 +166,12 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	})
 
 	httpapi.RegisterV1Routes(engine, httpapi.RoutesDeps{
-		Accounts:   accountSvc,
-		Chat:       chatSvc,
-		Agent:      agentEngine,
-		Dispatcher: dispatcher,
-		WSHandler:  wsHub.HandleWS,
+		Accounts:      accountSvc,
+		Chat:          chatSvc,
+		Agent:         agentEngine,
+		WorkingMemory: workingSvc,
+		Dispatcher:    dispatcher,
+		WSHandler:     wsHub.HandleWS,
 	})
 
 	srv := &http.Server{

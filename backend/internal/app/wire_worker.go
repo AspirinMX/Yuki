@@ -11,12 +11,14 @@ import (
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
+	"github.com/AspirinMX/dot/internal/adapter/tavily"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
 	"github.com/AspirinMX/dot/internal/adapter/temporal"
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/memory/working"
 	delivtemporal "github.com/AspirinMX/dot/internal/delivery/temporal"
 )
 
@@ -80,18 +82,42 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
+	workingRepo := postgres.NewWorkingMemoryRepository(db)
 
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:  cfg.JWTSecret,
 		AccessTTL:  cfg.JWTAccessTTL,
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, nil)
+	workingSvc := working.NewService(workingRepo, rdb)
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
 		APIKey:  cfg.OpenAIAPIKey,
 		BaseURL: cfg.OpenAIBaseURL,
 	})
+	tavilyClient := tavily.NewClient(tavily.Config{
+		APIKey:   cfg.TavilyAPIKey,
+		BaseURL:  cfg.TavilyBaseURL,
+		CacheTTL: cfg.TavilyCacheTTL,
+	}, rdb)
+	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort)
+	curator := agent.NewMemoryCurator(
+		llmClient,
+		chatSvc,
+		workingSvc,
+		tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMemoryCurator),
+		cfg.CuratorModel,
+		cfg.CuratorReasoningEffort,
+	)
+
 	userMeta := userMetaBridge{accounts: accountSvc}
+	agentTools := []agent.Tool{
+		tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+		tools.NewTimelineReadTool(chatSvc),
+	}
+	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
+	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+
 	agentEngine := agent.NewEngine(agent.EngineDeps{
 		Config: agent.EngineConfig{
 			CompactModel:           cfg.CompactModel,
@@ -102,17 +128,17 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Store:    agentRepo,
 		LLM:      llmClient,
 		Chat:     chatSvc,
+		Working:  workingSvc,
 		UserMeta: userMeta,
 		Realtime: rdb,
-		Tools: []agent.Tool{
-			tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
-			tools.NewTimelineReadTool(chatSvc),
-		},
+		Reviewer: reviewer,
+		Tools:    agentTools,
 	})
 
 	w := sdkworker.New(tc.SDK, cfg.TemporalTaskQueue, sdkworker.Options{})
 	delivtemporal.Register(w, &delivtemporal.Activities{
 		Engine:   agentEngine,
+		Curator:  curator,
 		Signaler: dispatcher,
 	})
 

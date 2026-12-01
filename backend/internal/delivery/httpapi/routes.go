@@ -6,15 +6,17 @@ import (
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/memory/working"
 )
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
 type RoutesDeps struct {
-	Accounts   *account.Service
-	Chat       *chat.Service
-	Agent      *agent.Engine
-	Dispatcher chat.LoopDispatcher
-	WSHandler  gin.HandlerFunc
+	Accounts      *account.Service
+	Chat          *chat.Service
+	Agent         *agent.Engine
+	WorkingMemory *working.Service
+	Dispatcher    chat.LoopDispatcher
+	WSHandler     gin.HandlerFunc
 }
 
 // RegisterV1Routes mounts all User and Admin /api/v1 endpoints onto the Gin engine.
@@ -24,6 +26,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	ah := &accountHandler{svc: deps.Accounts}
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
+	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
 
 	// Public auth endpoints
 	authGroup := v1.Group("/auth")
@@ -64,6 +67,17 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.POST("/assistants/:id/messages", ch.sendMessage)
 		authed.POST("/assistants/:id/read", ch.markRead)
 		authed.GET("/assistants/:id/runs", agh.listRuns)
+
+		if deps.WorkingMemory != nil {
+			authed.GET("/assistants/:id/working-memory", wmh.getTree)
+			authed.POST("/assistants/:id/working-memory/sections", wmh.createSection)
+			authed.PATCH("/assistants/:id/working-memory/sections/:section_id", wmh.updateSection)
+			authed.DELETE("/assistants/:id/working-memory/sections/:section_id", wmh.deleteSection)
+			authed.POST("/assistants/:id/working-memory/entries", wmh.addEntry)
+			authed.PATCH("/assistants/:id/working-memory/entries/:entry_id", wmh.updateEntry)
+			authed.DELETE("/assistants/:id/working-memory/entries/:entry_id", wmh.deleteEntry)
+			authed.GET("/assistants/:id/working-memory/changelog", wmh.listChangelog)
+		}
 
 		authed.GET("/runs/:run_id", agh.getRun)
 		authed.GET("/runs/:run_id/trace", agh.getRunTrace)
