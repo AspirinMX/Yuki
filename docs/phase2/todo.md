@@ -1,7 +1,7 @@
 # Phase 2 阶段 Todo：混合检索记忆（ES + Debezium + Kafka）与云端沙箱（CubeSandbox + `dot-sandboxd`）
 
 > **架构设计文档**：[docs/phase2/design.md](design.md) · **V1 基线总纲**：[docs/backend-architecture.md](../backend-architecture.md) · **协作与提交规范**：[CONTRIBUTING.md](../../CONTRIBUTING.md)  
-> **状态**：**Round 1 后端与基础设施代码全部完成并通过 `-race` 验证**（按约定本地暂不启动外部中间件联调）。
+> **状态**：**Round 1 + Round 2 后端与基础设施代码全部完成并通过 `-race` 验证**（28 个测试包 + 6 个可执行程序全绿；按约定本地暂不启动外部中间件联调）。
 
 ---
 
@@ -33,8 +33,15 @@
 - [x] 注册 10 个沙箱内置工具（`sandbox_shell_*`、`sandbox_file_*`），挂载用户端 L2/L3 与沙箱管理 REST API 并全量同步 `docs/api/openapi.yaml`
 
 ### D. 验证与提交
-- [x] 更新 `internal/core/arch_test.go`（严禁 `core` 引入 `openai-go`、`go-elasticsearch`、`franz-go`、`modelcontextprotocol`、`creack/pty`）
-- [x] 补齐全量单元测试并通过 `docker compose config --quiet`、`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...`（22 个测试包全绿）
+- [x] 更新 `internal/core/arch_test.go`（严禁 `core` 引入 `openai-go`、`go-elasticsearch`、`franz-go`、`modelcontextprotocol`、`creack/pty`、`clickhouse-go`、`google.golang.org/grpc`）
+- [x] 补齐全量单元测试并通过 `docker compose config --quiet`、`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...`（28 个测试包全绿）
+
+### E. 日志审计数据湖与风控策略下发（Round 2）
+- [x] 新增 ClickHouse 24.8 服务与初始化 DDL `infra/clickhouse/init.sql`（ZSTD MergeTree `dot_audit.audit_logs` & `dot_audit.llm_request_logs`，90 天 TTL）、`infra/debezium/register-audit-outbox.json`，宿主机 `infra/xray/sandbox-egress.json` 开启 gRPC API `:10085`（`StatsService`/`RoutingService`/`HandlerService`）与 `stats`
+- [x] 新增迁移 `backend/migrations/00003_phase2_audit_and_risk.sql`（防篡改哈希链 `audit_events`、`audit_outbox_events`、版本化 `risk_policies` 及默认基线策略种子）
+- [x] 实现 `pkg/redact`（`StripBase64DataURIs` & `SanitizeAuditJSON`）、`core/audit`（控制面哈希链、高频 Outbox、Claim-Check 原始 LLM JSON 去 Base64 落 RustFS、SELinux AVC 解析器）与 `core/risk`（单调版本 `PolicyCache`、Tool AVC 预检引擎、双 Topic 原子下发）
+- [x] 实现官方 `adapter/clickhouse`（`clickhouse-go/v2` ZSTD 批量入库）、`adapter/rustfs/audit_archive.go`（Claim-Check gzip + JSONL 冷归档）、`adapter/xray`（原生 gRPC `StatsService`/`RoutingService` 客户端）、`adapter/kafka/{audit_consumer,policy_consumer}.go`、`adapter/postgres/{audit_repo,risk_repo}.go` 与独立守护进程 `backend/cmd/audit-sink`
+- [x] 全链路埋点与 Admin 接口：`adapter/openai` 原始请求去 Base64 审计 Hook（上游 OpenAI 仍发真实 Base64）、`core/agent` Step 5 Tool AVC 拦截与 `tool_call_avc` 审计、`core/sandbox` + `sandboxd` 沙箱调用审计与 SELinux AVC 自动熔断、Admin 低频审计查询与风控策略下发 REST API（100% 同步 `docs/api/openapi.yaml`）及 `wire_api`/`wire_worker` Kafka 实时策略热刷新
 
 ---
 
@@ -135,7 +142,37 @@
    - 全量执行 `docker compose config --quiet`、`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 并原子化提交。
 
 #### 本轮改动
-<!-- 编码与验证完成后填写 -->
+1. **架构设计与计划落盘（commit `d865504`）**：在 `docs/phase2/design.md` 补充第四部分（分层审计数据湖、Base64 剥离 Claim-Check、Xray gRPC 采集与同步、Kafka 风控策略下发 vs Redis Pub/Sub 职责边界）并在 `docs/phase2/todo.md` 登记 Round 2 计划。
+2. **基础设施、DDL、Xray API 与迁移（commit `2f09158`）**：
+   - 更新 `docker-compose.yaml`（新增 ClickHouse 24.8 服务、宿主机 `xray-egress` 暴露 `127.0.0.1:10085` gRPC API）、`.env.example`、`backend/internal/app/config.go`；
+   - 升级 `infra/xray/sandbox-egress.json`（开启 `api` `StatsService`/`RoutingService`/`HandlerService`、`stats` 与 `policy` 流量统计）；
+   - 新增 `infra/clickhouse/init.sql`（`dot_audit.audit_logs` 与 `dot_audit.llm_request_logs`，ZSTD MergeTree 按月分区 90 天 TTL）、`infra/debezium/register-audit-outbox.json`、`backend/migrations/00003_phase2_audit_and_risk.sql`（防篡改哈希链 `audit_events`、`audit_outbox_events`、`risk_policies` + v1 默认基线策略）。
+3. **核心脱敏、审计与风控领域层（commit `0616c20`）**：
+   - `backend/pkg/redact/{redact,redact_test}.go`：新增 `StripBase64DataURIs`（把任意 `data:<mime>;base64,...` 替换为 `[base64_stripped mime=<m> sha256=<prefix> b64_bytes=<n>]`）与 `SanitizeAuditJSON`（递归脱敏密钥字段 + 剥离内联 Base64）；
+   - `backend/internal/core/audit/{types,selinux,ports,service,service_test}.go`：实现统一 `Event`、SHA-256 防篡改哈希链 `ComputeEventHash`、低频 PG 控制面审计、高频 Outbox 遥测、Claim-Check 原始 LLM JSON 压缩归档与 Linux SELinux `avc: denied` 解析器；
+   - `backend/internal/core/risk/{types,avc,ports,service,service_test}.go`：实现版本化 `PolicySpec`、线程安全单调版本 `PolicyCache`（预编译正则）、确定性 Tool AVC 评估（租户覆写、精确/通配禁用、单轮调用上限、参数正则拦截、动态升级至 Review Agent）与原子双 Topic 下发；
+   - `backend/internal/core/arch_test.go`：追加禁用 `github.com/ClickHouse/clickhouse-go` 与 `google.golang.org/grpc`。
+4. **ClickHouse v2、RustFS、Kafka、Xray gRPC 适配器与 `cmd/audit-sink`（commit `d4d2fe5`）**：
+   - `backend/internal/adapter/clickhouse/{sink,sink_test}.go`：基于官方 `github.com/ClickHouse/clickhouse-go/v2` 实现 ZSTD 原生批量写入 `audit_logs` & `llm_request_logs` 及 `MultiSink` 扇出；
+   - `backend/internal/adapter/rustfs/audit_archive{,_test}.go`：实现 `PutGzipJSON`（Claim-Check 原始模型 JSON）与 `AuditArchiveSink`（按日分区 gzipped JSONL 冷归档）；
+   - `backend/internal/adapter/xray/{client,client_test}.go`：基于 `google.golang.org/grpc` + `protowire` 实现轻量原生 gRPC 客户端（零 `xray-core` 依赖膨胀），支持 `StatsService/QueryStats` 与 `RoutingService/RemoveRule+AddRule`（限定 `sandbox-socks-in`/`sandbox-http-in` 防误伤管理端口），并在本地真实 `grpc.NewServer()` 下完成单测闭环；
+   - `backend/internal/adapter/kafka/{audit_consumer,policy_consumer,audit_consumer_test}.go`：实现 `dot.audit.events.v1` 攒批双写消费者 + DLQ + 主动发布，以及 `dot.risk.policy.v1` 多端广播/共享组 `PolicyWatcher`；
+   - `backend/internal/adapter/postgres/{audit_repo,risk_repo}.go`：通过 PG 事务级 Advisory Lock 保障 `audit_events` 哈希链与 `risk_policies` 版本号严格单调并同事务写 `audit_outbox_events`；
+   - `backend/cmd/audit-sink/main.go`：统一编排 Kafka → ClickHouse+RustFS 消费入湖、30s 定时 Xray gRPC 流量采集入 Kafka、Kafka → Xray 动态黑名单实时同步。
+5. **全链路埋点、Admin 接口、OpenAPI 与装配（commit `b5905ed`）**：
+   - `backend/internal/adapter/openai/{client,audit_hook_test}.go`：新增 `LLMAuditHook` 捕获原始请求/响应 JSON 与耗时用量（单测验证：发往 OpenAI 上游仍保留完整真实 Base64 Data URI 严守平台红线 #3，而落入 RustFS 审计归档的副本已 100% 剥离 Base64）；
+   - `backend/internal/core/agent/{types,ports,loop,runner,audit_risk_test}.go`：Step 5 接入 Tool AVC 预检（在 Review Agent 之前静态阻断或动态升级）并全量发射 `tool_call_avc` 遥测；
+   - `backend/internal/core/sandbox/{service,audit_selinux_test}.go` & `backend/internal/sandboxd/{selinux,selinux_test,server}.go`：接入 `sandbox_call` 审计、`HandleSELinuxAVC`（高危告警 + 按策略 `auto_kill_on_avc` 自动销毁重置沙箱）与 `GET /v1/security/avc`；
+   - `backend/internal/delivery/httpapi/{audit_risk,admin,account,routes,routes_test}.go` & `docs/api/openapi.yaml`：新增 Admin 专属 `GET /api/v1/admin/audit-logs`（仅查低频 PG 控制面审计，不扫全量日志）、`GET /api/v1/admin/risk-policies`、`POST /api/v1/admin/risk-policies/dispatch`，并为关键管理动作补齐控制面审计；
+   - `backend/internal/app/{bridges,wire_api,wire_worker}.go`：`cmd/api` 与 `cmd/worker` 均装配启动期 PG 快照加载 + 后台 Kafka `dot.risk.policy.v1` 热刷新协程、去 Base64 模型原始审计 Hook、Tool AVC 与沙箱 SELinux 联动。
+6. **验证结果**：
+   - `docker compose config --quiet`：PASS
+   - `go -C backend build ./...`（含 `cmd/{api,worker,migrate,indexer,sandboxd,audit-sink}` 全部 6 个可执行程序）：PASS
+   - `go -C backend vet ./...`：PASS
+   - `go -C backend test -race -count=1 ./...`：全部 **28 个测试包** PASS（含 `arch_test.go` 四层边界检查、`routes_test.go` OpenAPI 100% 路由对齐与 Admin RBAC 校验、真实本地 Xray gRPC 服务端测试、OpenAI 上游保留 Base64 vs 审计剥离 Base64 双重验证、Tool AVC 拦截与动态升级测试、SELinux AVC 自动熔断重置测试）。
 
 #### 距离架构设计提案的差距
-<!-- 编码与验证完成后填写 -->
+1. **真实外部中间件全链路联调待执行**：按约定本地暂未启动 Docker 栈，尚未针对真实运行的 PostgreSQL 17 逻辑复制槽 + Debezium `dot-audit-outbox-connector` + Kafka KRaft（含 `dot.risk.policy.v1` `cleanup.policy=compact` topic 参数初始化）+ ClickHouse 24.8 + RustFS + 宿主机 Xray-core gRPC API `:10085` 进行端到端联调与延迟压测。
+2. **宿主机/Guest SELinux AVC 实时采集守护回传待部署对接**：`core/sandbox.HandleSELinuxAVC` 与 `dot-sandboxd` 的 `GET /v1/security/avc` 已就绪，但在开启 SELinux Enforcing 的宿主机/microVM 上，仍需在生产部署阶段配齐宿主机 `auditd` 日志采集器（或 `cmd/audit-sink` / CubeSandbox 宿主机 agent 周期轮询/推送）将真实内核 `avc: denied` 日志路由至 `HandleSELinuxAVC` 或 `dot.audit.events.v1`。
+3. **ClickHouse 生产高可用与 RustFS 生命周期策略自动化**：当前 `docker-compose.yaml` 与 `infra/clickhouse/init.sql` 面向单节点开发/中小规模部署（`MergeTree` + 90 天 TTL）；生产多副本集群需切换为 `ReplicatedMergeTree` + ClickHouse Keeper，并在 RustFS Bucket 侧配置 `audit/llm-raw/` 与 `audit/archive/` 前缀的 365 天自动过期 Lifecycle Rule，同时补充 `audit_outbox_events` 周期性历史清理任务（如保留 7 天后批量 `DELETE`）。
+4. **管理后台前端 UI 与审计哈希链离线巡检 CLI 待对接**：后端已完整交付 `GET /api/v1/admin/audit-logs`、`GET /api/v1/admin/risk-policies`、`POST /api/v1/admin/risk-policies/dispatch`，但 `frontend/admin`（Next.js 管理后台）尚未新增对应的低频安全审计列表页与风控策略编辑/下发表单；同时离线校验 `audit_events` 全链 `prev_hash`/`event_hash` 完整性的独立巡检子命令可在后续迭代补充。
