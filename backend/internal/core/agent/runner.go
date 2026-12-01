@@ -20,6 +20,7 @@ type stepExecutionResult struct {
 	ToolCalls     []ToolCallRecord
 	ToolOutputs   []LLMInputItem // Ordered identically to original function_call items
 	ToolCallByID  map[string]uuid.UUID
+	InspectAssets []InspectAssetRef // Queued by media_inspect for next-step Base64 hydration
 }
 
 // runStreamAndTools executes Step 4 (HTTP POST SSE request to OpenAI Responses API) and
@@ -56,8 +57,9 @@ func (e *Engine) runStreamAndTools(
 	}
 
 	type toolOutcome struct {
-		record ToolCallRecord
-		output LLMInputItem
+		record        ToolCallRecord
+		output        LLMInputItem
+		inspectAssets []InspectAssetRef
 	}
 
 	var (
@@ -231,8 +233,9 @@ func (e *Engine) runStreamAndTools(
 
 			mu.Lock()
 			outcomes[cid] = toolOutcome{
-				record: rec,
-				output: LLMInputItem{Type: "function_call_output", CallID: cid, Output: rec.OutputContent},
+				record:        rec,
+				output:        LLMInputItem{Type: "function_call_output", CallID: cid, Output: rec.OutputContent},
+				inspectAssets: execRes.InspectAssets,
 			}
 			mu.Unlock()
 		}(fc, callID)
@@ -278,6 +281,9 @@ func (e *Engine) runStreamAndTools(
 			result.ToolCalls = append(result.ToolCalls, out.record)
 			result.ToolOutputs = append(result.ToolOutputs, out.output)
 			result.ToolCallByID[cid] = out.record.ID
+			if len(out.inspectAssets) > 0 {
+				result.InspectAssets = append(result.InspectAssets, out.inspectAssets...)
+			}
 		}
 	}
 	return result, nil

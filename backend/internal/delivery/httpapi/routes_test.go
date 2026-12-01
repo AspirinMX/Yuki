@@ -17,7 +17,10 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/sandbox"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/pkg/id"
 )
@@ -34,6 +37,9 @@ func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
 		Chat:          &chat.Service{},
 		Agent:         &agent.Engine{},
 		WorkingMemory: &working.Service{},
+		Episodic:      &episodic.Service{},
+		Archive:       &archive.Service{},
+		Sandbox:       &sandbox.Service{},
 		Media:         &media.Service{},
 		MCP:           &agent.MCPService{},
 		WSHandler:     func(c *gin.Context) {},

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -115,6 +116,46 @@ func (e *Engine) persistStep(
 			Payload:       payload,
 			TokenCount:    tokens.EstimateText(outItem.Output),
 			CreatedAt:     now,
+		})
+	}
+
+	// 5. Phase 2 media_inspect assets: store ONLY lightweight asset_id refs in context_items so the
+	//    next Step 1 hydrates them from RustFS into strict Base64 Data URIs (Platform Invariant #3).
+	for _, ref := range execRes.InspectAssets {
+		aID := ref.AssetID
+		part := ContentPart{
+			AssetID:  &aID,
+			MimeType: ref.MimeType,
+			Filename: ref.Filename,
+		}
+		if strings.HasPrefix(strings.ToLower(ref.MimeType), "image/") {
+			part.Type = "input_image"
+			part.Detail = "auto"
+		} else {
+			part.Type = "input_file"
+		}
+		msgItem := LLMInputItem{
+			Type: "message",
+			Role: "user",
+			Content: []ContentPart{
+				{Type: "input_text", Text: fmt.Sprintf("[Requested Media Inspection: %s (%s)]", ref.Filename, ref.MimeType)},
+				part,
+			},
+		}
+		payload, err := mustMarshalJSON(msgItem)
+		if err != nil {
+			return fmt.Errorf("marshal media_inspect item: %w", err)
+		}
+		contextItems = append(contextItems, ContextItem{
+			UserID:      userID,
+			AssistantID: assistantID,
+			RunID:       &rID,
+			Epoch:       assembled.Epoch,
+			StepNo:      stepNo,
+			ItemType:    "user_message",
+			Payload:     payload,
+			TokenCount:  1500,
+			CreatedAt:   now,
 		})
 	}
 

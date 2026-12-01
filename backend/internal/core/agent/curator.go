@@ -9,28 +9,37 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
 	"github.com/AspirinMX/dot/pkg/id"
 )
 
-const curatorSystemPrompt = `You are the dedicated Working Memory Curator Agent for a personal assistant.
-Review the latest conversation messages alongside the assistant's current sectioned working memory.
-Only call working memory tools when there are genuinely durable user facts, preferences, active goals, or constraints worth adding, updating, or deleting.
-If nothing durable changed, make NO tool calls and conclude briefly.
-Keep entries concise, factual, and non-duplicated.`
+const curatorSystemPrompt = `You are the dedicated Memory Curator Agent for a personal assistant.
+Review the latest conversation messages alongside:
+1. Current sectioned Working Memory (L1 hot notepad for active tasks, preferences, constraints),
+2. Existing Episodic Memory tags & closely related active Episodic Memories (L2 long-term facts, decisions, experiences).
 
-// MemoryCurator inspects completed turns asynchronously and updates sectioned working memory
-// via the standard working_memory_* tools (attributed to updated_by="memory_curator").
+Guidelines:
+- Use working_memory_* tools ONLY for durable hot state that should stay active in the assistant's notepad.
+- Use episodic_memory_record / episodic_memory_invalidate (when available) to distill concise, self-contained long-term facts, preferences, decisions, or lessons learned.
+- Prefer reusing existing tags from the provided tag vocabulary rather than inventing synonyms.
+- If a newly established fact contradicts or replaces an existing episodic memory shown in the candidate list, pass supersedes_id to replace it cleanly.
+- If nothing durable changed, make NO tool calls and conclude briefly.`
+
+// MemoryCurator inspects completed turns asynchronously, triggers deterministic L3 timeline archival,
+// and coordinates updates to L1 sectioned working memory and L2 episodic memory.
 type MemoryCurator struct {
-	llm     LLMClient
-	chat    ChatService
-	working WorkingMemoryService
-	tools   []Tool
-	model   string
-	effort  domain.ReasoningEffort
+	llm      LLMClient
+	chat     ChatService
+	working  WorkingMemoryService
+	episodic EpisodicMemoryService
+	archive  ArchiveMemoryService
+	tools    []Tool
+	model    string
+	effort   domain.ReasoningEffort
 }
 
-// NewMemoryCurator constructs the asynchronous Working Memory Curator Agent.
+// NewMemoryCurator constructs the asynchronous Memory Curator Agent.
 func NewMemoryCurator(
 	llm LLMClient,
 	chatSvc ChatService,
@@ -55,7 +64,16 @@ func NewMemoryCurator(
 	}
 }
 
-// CurateAfterRun runs one lightweight curation pass after a main Agent Loop turn completes.
+// WithPhase2Memory enables unified L2 episodic curation + deterministic L3 timeline archival.
+func (c *MemoryCurator) WithPhase2Memory(ep EpisodicMemoryService, ar ArchiveMemoryService, extraTools ...Tool) *MemoryCurator {
+	c.episodic = ep
+	c.archive = ar
+	c.tools = append(c.tools, extraTools...)
+	return c
+}
+
+// CurateAfterRun runs deterministic timeline archival plus one lightweight LLM curation pass
+// after a main Agent Loop turn completes.
 func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID, runID uuid.UUID) error {
 	if c == nil || c.llm == nil || c.working == nil || c.chat == nil {
 		return nil
@@ -66,6 +84,11 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 	}
 	if asst.LastSeq == 0 {
 		return nil
+	}
+
+	// 1. Deterministic post-turn L3 timeline archival (zero LLM cost, watermark-idempotent).
+	if c.archive != nil {
+		_, _ = c.archive.ArchiveTimelineRange(ctx, userID, assistantID, asst.LastSeq, 4)
 	}
 
 	fromSeq := max(int64(1), asst.LastSeq-12)
@@ -94,6 +117,42 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		sb.WriteString(baseline)
 		sb.WriteString("\n")
 	}
+
+	// 2. Phase 2 L2 episodic context: inject Top-30 existing tags for convergence + Top-5 similar memories.
+	if c.episodic != nil {
+		if topTags, err := c.episodic.ListTopTags(ctx, userID, assistantID, 30); err == nil && len(topTags) > 0 {
+			sb.WriteString("\n=== Existing Episodic Tags (Prefer Reusing) ===\n")
+			parts := make([]string, 0, len(topTags))
+			for _, tc := range topTags {
+				parts = append(parts, fmt.Sprintf("%s(%d)", tc.Tag, tc.Count))
+			}
+			sb.WriteString(strings.Join(parts, ", "))
+			sb.WriteString("\n")
+		}
+
+		var recentSummary strings.Builder
+		for _, m := range recentMsgs {
+			if strings.TrimSpace(m.ContentText) != "" {
+				recentSummary.WriteString(m.ContentText)
+				recentSummary.WriteByte('\n')
+			}
+		}
+		if q := strings.TrimSpace(truncate(recentSummary.String(), 600)); q != "" {
+			if hits, err := c.episodic.Search(ctx, episodic.SearchInput{
+				UserID:      userID,
+				AssistantID: assistantID,
+				Query:       q,
+				TopK:        5,
+			}); err == nil && len(hits) > 0 {
+				sb.WriteString("\n=== Related Active Episodic Memories (Supersede if Outdated) ===\n")
+				for _, h := range hits {
+					sb.WriteString(fmt.Sprintf("- [id=%s tags=%s] %s\n",
+						h.Memory.ID.String(), strings.Join(h.Memory.Tags, ","), h.Memory.Content))
+				}
+			}
+		}
+	}
+
 	sb.WriteString("\n=== Recent Messages ===\n")
 	for _, m := range recentMsgs {
 		sb.WriteString(fmt.Sprintf("[seq=%d role=%s]: %s\n", m.Seq, m.Role, m.ContentText))
@@ -103,8 +162,10 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 	specs := make([]ToolSpec, 0, len(c.tools))
 	for _, t := range c.tools {
 		spec := t.Spec()
-		toolMap[spec.Name] = t
-		specs = append(specs, spec)
+		if _, dup := toolMap[spec.Name]; !dup {
+			toolMap[spec.Name] = t
+			specs = append(specs, spec)
+		}
 	}
 
 	resp, err := c.llm.StreamResponse(ctx, LLMRequest{
@@ -129,7 +190,6 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		return fmt.Errorf("curator llm call: %w", err)
 	}
 
-	// Execute all working_memory_* mutations requested by the Curator Agent.
 	for _, item := range resp.OutputItems {
 		if item.Type != "function_call" {
 			continue

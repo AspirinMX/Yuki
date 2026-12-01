@@ -8,7 +8,11 @@ import (
 
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/sandbox"
 )
 
 // Store persists runs, first-class system_reminders, first-class tool_calls,
@@ -64,6 +68,40 @@ type LLMClient interface {
 // It must NEVER return remote URLs.
 type MediaHydrator interface {
 	HydrateBase64DataURI(ctx context.Context, userID, assetID uuid.UUID) (mimeType, filename, dataURI string, err error)
+}
+
+// MediaAssetReader resolves user-owned RustFS asset metadata for media_inspect validation.
+type MediaAssetReader interface {
+	GetAsset(ctx context.Context, userID, assetID uuid.UUID) (media.Asset, error)
+}
+
+// EpisodicMemoryService is the narrow L2 episodic memory interface used by tools and unified Curator.
+type EpisodicMemoryService interface {
+	Record(ctx context.Context, in episodic.RecordInput) (episodic.Memory, error)
+	Update(ctx context.Context, in episodic.UpdateInput) (episodic.Memory, error)
+	Search(ctx context.Context, in episodic.SearchInput) ([]episodic.SearchHit, error)
+	ListTopTags(ctx context.Context, userID, assistantID uuid.UUID, limit int) ([]episodic.TagCount, error)
+}
+
+// ArchiveMemoryService is the narrow L3 archive interface used by tools, Compact pre-flush, and Curator.
+type ArchiveMemoryService interface {
+	IngestTextDocument(ctx context.Context, in archive.IngestTextInput) (archive.Document, error)
+	ArchiveTimelineRange(ctx context.Context, userID, assistantID uuid.UUID, upToSeq int64, minDelta int64) (int, error)
+	Search(ctx context.Context, in archive.SearchInput) ([]archive.SearchHit, error)
+}
+
+// SandboxService is the narrow cloud sandbox interface exposed to built-in sandbox_* agent tools.
+type SandboxService interface {
+	OpenShell(ctx context.Context, userID, assistantID uuid.UUID, cwd string, env map[string]string) (sandbox.ShellOpenResult, error)
+	ExecShell(ctx context.Context, userID, assistantID uuid.UUID, in sandbox.ShellExecInput) (sandbox.ShellExecResult, error)
+	PollShell(ctx context.Context, userID, assistantID uuid.UUID, sessionID string, offset int64, waitMS int) (sandbox.ShellPollResult, error)
+	InteractShell(ctx context.Context, userID, assistantID uuid.UUID, sessionID, input, signal string, closeSession bool) error
+	ReadFile(ctx context.Context, userID, assistantID uuid.UUID, path string, startLine, endLine int) (sandbox.FileReadResult, error)
+	ListFiles(ctx context.Context, userID, assistantID uuid.UUID, path, glob string) (sandbox.FileListResult, error)
+	WriteFile(ctx context.Context, userID, assistantID uuid.UUID, path, content string) (sandbox.FileWriteResult, error)
+	EditFile(ctx context.Context, userID, assistantID uuid.UUID, path string, edits []sandbox.TextEdit, expectedSHA256 string) (sandbox.FileEditResult, error)
+	ImportAssetToSandbox(ctx context.Context, userID, assistantID, assetID uuid.UUID, targetPath string) (sandbox.FileImportResult, error)
+	ExportFileFromSandbox(ctx context.Context, userID, assistantID uuid.UUID, sourcePath, filename string) (sandbox.FileExportResult, error)
 }
 
 // ChatService is the narrow subset of core/chat consumed by the Agent Loop and built-in tools.
@@ -124,11 +162,20 @@ type ToolExecContext struct {
 	Assistant   chat.Assistant
 }
 
+// InspectAssetRef queues an archived image or PDF asset_id returned by media_inspect
+// for lightweight context_items persistence in Step 6 and Base64 hydration on the next Step 1.
+type InspectAssetRef struct {
+	AssetID  uuid.UUID
+	MimeType string
+	Filename string
+}
+
 // ToolResult is returned by a tool execution.
 type ToolResult struct {
 	Output        string
 	IsError       bool
 	SentMessageID *uuid.UUID
+	InspectAssets []InspectAssetRef
 }
 
 // Tool is a runnable tool callable by the Agent Loop.

@@ -343,3 +343,66 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update global system settings with reasoning_effort validation (admin)
       responses: { "200": { description: Updated settings } }
+  # ===== Phase 2: L2 Episodic Memory, L3 Archive & Cloud Sandbox =====
+  /api/v1/assistants/{id}/episodic-memories:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List L2 episodic memories for an assistant (optional scope/tag/include_historical filters)
+      responses: { "200": { description: Episodic memory list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Record a new L2 episodic memory (or supersede an older one)
+      responses: { "201": { description: Created episodic memory } }
+  /api/v1/assistants/{id}/episodic-memories/tags:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List top converging free tags for an assistant's L2 episodic memories
+      responses: { "200": { description: Top tag counts } }
+  /api/v1/assistants/{id}/episodic-memories/search:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Execute hybrid BM25 + 512d kNN + RRF search across L2 episodic memories
+      responses: { "200": { description: Ranked episodic memory hits } }
+  /api/v1/assistants/{id}/episodic-memories/{memory_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update content/tags or invalidate an L2 episodic memory
+      responses: { "200": { description: Updated episodic memory } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete an L2 episodic memory and emit outbox delete event
+      responses: { "204": { description: Deleted } }
+  /api/v1/assistants/{id}/archive/documents:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List L3 archive documents for an assistant
+      responses: { "200": { description: Archive document list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Ingest text/note/file content or a RustFS image/PDF asset_id into L3 archive
+      responses: { "201": { description: Ingested archive document } }
+  /api/v1/assistants/{id}/archive/documents/{doc_id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete an L3 archive document and cascade chunk deletion
+      responses: { "204": { description: Deleted } }
+  /api/v1/assistants/{id}/archive/search:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Execute hybrid BM25 + 512d kNN + RRF search across L3 archive with optional neighbor expansion
+      responses: { "200": { description: Ranked archive chunk hits } }
+  /api/v1/assistants/{id}/sandbox:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect per-assistant CubeSandbox lifecycle status (cold/running/paused)
+      responses: { "200": { description: Sandbox instance status } }
+  /api/v1/assistants/{id}/sandbox/pause:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Pause and snapshot a running assistant sandbox to free CPU/RAM
+      responses: { "200": { description: Paused sandbox instance } }
+  /api/v1/assistants/{id}/sandbox/reset:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Destroy and reset an assistant sandbox back to cold state
+      responses: { "200": { description: Reset sandbox instance } }

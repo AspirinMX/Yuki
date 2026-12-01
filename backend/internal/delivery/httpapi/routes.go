@@ -7,7 +7,10 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/sandbox"
 )
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
@@ -16,6 +19,9 @@ type RoutesDeps struct {
 	Chat          *chat.Service
 	Agent         *agent.Engine
 	WorkingMemory *working.Service
+	Episodic      *episodic.Service
+	Archive       *archive.Service
+	Sandbox       *sandbox.Service
 	Media         *media.Service
 	MCP           *agent.MCPService
 	Dispatcher    chat.LoopDispatcher
@@ -30,6 +36,8 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
+	memh := &memoryHandler{episodic: deps.Episodic, archive: deps.Archive}
+	sbxh := &sandboxHandler{svc: deps.Sandbox}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
 	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent}
@@ -83,6 +91,29 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			authed.PATCH("/assistants/:id/working-memory/entries/:entry_id", wmh.updateEntry)
 			authed.DELETE("/assistants/:id/working-memory/entries/:entry_id", wmh.deleteEntry)
 			authed.GET("/assistants/:id/working-memory/changelog", wmh.listChangelog)
+		}
+
+		// Phase 2: L2 Episodic Memory & L3 Archive Knowledge Base
+		if deps.Episodic != nil {
+			authed.GET("/assistants/:id/episodic-memories", memh.listEpisodic)
+			authed.POST("/assistants/:id/episodic-memories", memh.createEpisodic)
+			authed.GET("/assistants/:id/episodic-memories/tags", memh.listEpisodicTags)
+			authed.POST("/assistants/:id/episodic-memories/search", memh.searchEpisodic)
+			authed.PATCH("/assistants/:id/episodic-memories/:memory_id", memh.updateEpisodic)
+			authed.DELETE("/assistants/:id/episodic-memories/:memory_id", memh.deleteEpisodic)
+		}
+		if deps.Archive != nil {
+			authed.GET("/assistants/:id/archive/documents", memh.listArchiveDocs)
+			authed.POST("/assistants/:id/archive/documents", memh.ingestArchiveDoc)
+			authed.DELETE("/assistants/:id/archive/documents/:doc_id", memh.deleteArchiveDoc)
+			authed.POST("/assistants/:id/archive/search", memh.searchArchive)
+		}
+
+		// Phase 2: Per-Assistant Cloud Sandbox management
+		if deps.Sandbox != nil {
+			authed.GET("/assistants/:id/sandbox", sbxh.getStatus)
+			authed.POST("/assistants/:id/sandbox/pause", sbxh.pause)
+			authed.POST("/assistants/:id/sandbox/reset", sbxh.reset)
 		}
 
 		authed.GET("/runs/:run_id", agh.getRun)

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
 )
 
 // WebSearchPort decouples core/agent/tools from adapter/tavily (preserving core layer purity).
@@ -16,9 +18,14 @@ type WebSearchPort interface {
 
 // NewTavilyTools builds the web_search and web_extract tools backed by WebSearchPort.
 func NewTavilyTools(port WebSearchPort) []agent.Tool {
+	return NewTavilyToolsWithArchive(port, nil)
+}
+
+// NewTavilyToolsWithArchive enables web_extract(save_to_archive=true) to persist web snapshots into L3 archive.
+func NewTavilyToolsWithArchive(port WebSearchPort, ar agent.ArchiveMemoryService) []agent.Tool {
 	return []agent.Tool{
 		&webSearchTool{port: port},
-		&webExtractTool{port: port},
+		&webExtractTool{port: port, archive: ar},
 	}
 }
 
@@ -62,20 +69,23 @@ func (t *webSearchTool) Execute(ctx context.Context, execCtx agent.ToolExecConte
 }
 
 type webExtractTool struct {
-	port WebSearchPort
+	port    WebSearchPort
+	archive agent.ArchiveMemoryService
 }
 
 func (t *webExtractTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "web_extract",
-		Risk:        agent.RiskSafe,
-		Source:      "tavily",
-		Description: "Extract clean readable content from 1 to 5 specific web page URLs using Tavily Extract.",
+		Name:   "web_extract",
+		Risk:   agent.RiskSafe,
+		Source: "tavily",
+		Description: "Extract clean readable content from 1 to 5 specific web page URLs using Tavily Extract. " +
+			"Set save_to_archive=true to also persist extracted pages into the L3 archive knowledge base.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
 				"urls": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 5},
-				"extract_depth": {"type": "string", "enum": ["basic", "advanced"]}
+				"extract_depth": {"type": "string", "enum": ["basic", "advanced"]},
+				"save_to_archive": {"type": "boolean", "description": "Persist extracted web snapshots into L3 archive"}
 			},
 			"required": ["urls"],
 			"additionalProperties": false
@@ -87,9 +97,56 @@ func (t *webExtractTool) Execute(ctx context.Context, execCtx agent.ToolExecCont
 	if t.port == nil {
 		return agent.ToolResult{IsError: true, Output: `{"error":"tavily web_extract is not configured"}`}, nil
 	}
-	out, err := t.port.ExtractJSON(ctx, rawArgs)
+	var meta struct {
+		URLs          []string `json:"urls"`
+		ExtractDepth  string   `json:"extract_depth"`
+		SaveToArchive bool     `json:"save_to_archive"`
+	}
+	_ = json.Unmarshal(rawArgs, &meta)
+
+	// Strip save_to_archive before forwarding to Tavily upstream API.
+	cleanReq, _ := json.Marshal(map[string]any{
+		"urls":          meta.URLs,
+		"extract_depth": meta.ExtractDepth,
+	})
+	out, err := t.port.ExtractJSON(ctx, cleanReq)
 	if err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":%q}`, err.Error())}, nil
+	}
+
+	if meta.SaveToArchive && t.archive != nil {
+		var parsed struct {
+			Results []struct {
+				URL        string `json:"url"`
+				Title      string `json:"title"`
+				RawContent string `json:"raw_content"`
+				Content    string `json:"content"`
+			} `json:"results"`
+		}
+		if json.Unmarshal([]byte(out), &parsed) == nil {
+			for _, r := range parsed.Results {
+				body := strings.TrimSpace(r.RawContent)
+				if body == "" {
+					body = strings.TrimSpace(r.Content)
+				}
+				if body == "" {
+					continue
+				}
+				title := strings.TrimSpace(r.Title)
+				if title == "" {
+					title = r.URL
+				}
+				_, _ = t.archive.IngestTextDocument(ctx, archive.IngestTextInput{
+					UserID:      execCtx.UserID,
+					AssistantID: execCtx.AssistantID,
+					Scope:       archive.ScopeAssistant,
+					SourceType:  archive.SourceWebSnapshot,
+					Title:       title,
+					SourceURL:   r.URL,
+					Content:     body,
+				})
+			}
+		}
 	}
 	return agent.ToolResult{Output: out}, nil
 }

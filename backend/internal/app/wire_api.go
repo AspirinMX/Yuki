@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/dot/internal/adapter/cubesandbox"
+	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/dot/internal/adapter/mcp"
 	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
@@ -21,8 +23,12 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/domain"
 	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/sandbox"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/internal/delivery/ws"
 )
@@ -104,11 +110,26 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}
 	dispatcher := temporal.NewDispatcher(tc, cfg.AgentIdleTimeout)
 
+	esClient, err := elasticsearch.NewClient(elasticsearch.Config{
+		Addresses:     cfg.ElasticsearchURLs,
+		Username:      cfg.ElasticsearchUsername,
+		Password:      cfg.ElasticsearchPassword,
+		EpisodicIndex: cfg.ESEpisodicIndex,
+		ArchiveIndex:  cfg.ESArchiveIndex,
+		EmbeddingDims: cfg.OpenAIEmbeddingDims,
+	})
+	if err != nil {
+		logger.Warn("elasticsearch client init failed; falling back to PG memory search", "error", err)
+	}
+
 	// Repositories
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
 	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	episodicRepo := postgres.NewEpisodicRepository(db)
+	archiveRepo := postgres.NewArchiveRepository(db)
+	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
 
@@ -126,6 +147,33 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		APIKey:  cfg.OpenAIAPIKey,
 		BaseURL: cfg.OpenAIBaseURL,
 	})
+	embedClient := openai.NewEmbeddingClient(llmClient, openai.EmbeddingConfig{
+		Model:      cfg.OpenAIEmbeddingModel,
+		Dimensions: cfg.OpenAIEmbeddingDims,
+	}, rdb)
+
+	var epIndex episodic.SearchIndex
+	var arIndex archive.SearchIndex
+	if esClient != nil {
+		epIndex = esClient
+		arIndex = esClient
+	}
+	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
+	visualExtractor := archive.NewUnifiedVisualExtractor(mediaSvc, visualLLMBridge{llm: llmClient}, cfg.CuratorModel, domain.ReasoningLow)
+	archiveSvc := archive.NewService(archiveRepo, arIndex, embedClient, chatTimelineBridge{chat: chatSvc}, visualExtractor)
+
+	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
+		APIURL:     cfg.CubeSandboxAPIURL,
+		ProxyURL:   cfg.CubeSandboxProxyURL,
+		APIKey:     cfg.CubeSandboxAPIKey,
+		DaemonPort: cfg.SandboxDaemonPort,
+	})
+	sandboxSvc := sandbox.NewService(sandboxRepo, cubeClient, cubeClient, mediaSvc, sandbox.Config{
+		TemplateID:     cfg.CubeSandboxTemplateID,
+		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
+		EncryptionKey:  cfg.EncryptionKey,
+	})
+
 	tavilyClient := tavily.NewClient(tavily.Config{
 		APIKey:   cfg.TavilyAPIKey,
 		BaseURL:  cfg.TavilyBaseURL,
@@ -144,7 +192,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		tools.NewTimelineReadTool(chatSvc),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
-	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
+	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
+	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
@@ -154,14 +204,15 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 			CuratorModel:           cfg.CuratorModel,
 			CuratorReasoningEffort: cfg.CuratorReasoningEffort,
 		},
-		Store:    agentRepo,
-		LLM:      llmClient,
-		Chat:     chatSvc,
-		Media:    mediaSvc,
-		Working:  workingSvc,
-		UserMeta: userMeta,
-		Realtime: rdb,
-		Push:     pushClient,
+		Store:        agentRepo,
+		LLM:          llmClient,
+		Chat:         chatSvc,
+		Media:        mediaSvc,
+		Working:      workingSvc,
+		Archive:      archiveSvc,
+		UserMeta:     userMeta,
+		Realtime:     rdb,
+		Push:         pushClient,
 		Reviewer:     reviewer,
 		Tools:        agentTools,
 		DynamicTools: mcpSvc,
@@ -169,16 +220,21 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 
 	wsHub := ws.NewHub(accountSvc, chatSvc, rdb, logger, cfg.CORSAllowedOrigins)
 
+	readiness := []httpapi.ReadinessCheck{
+		{Name: "postgres", Check: db.Ping},
+		{Name: "redis", Check: rdb.Ping},
+		{Name: "rustfs", Check: rfs.Ping},
+		{Name: "temporal", Check: tc.Ping},
+	}
+	if esClient != nil {
+		readiness = append(readiness, httpapi.ReadinessCheck{Name: "elasticsearch", Check: esClient.Ping})
+	}
+
 	engine := httpapi.NewEngine(httpapi.ServerOptions{
 		AppEnv:             cfg.AppEnv,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		Logger:             logger,
-		ReadinessChecks: []httpapi.ReadinessCheck{
-			{Name: "postgres", Check: db.Ping},
-			{Name: "redis", Check: rdb.Ping},
-			{Name: "rustfs", Check: rfs.Ping},
-			{Name: "temporal", Check: tc.Ping},
-		},
+		ReadinessChecks:    readiness,
 	})
 
 	httpapi.RegisterV1Routes(engine, httpapi.RoutesDeps{
@@ -186,6 +242,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Chat:          chatSvc,
 		Agent:         agentEngine,
 		WorkingMemory: workingSvc,
+		Episodic:      episodicSvc,
+		Archive:       archiveSvc,
+		Sandbox:       sandboxSvc,
 		Media:         mediaSvc,
 		MCP:           mcpSvc,
 		Dispatcher:    dispatcher,

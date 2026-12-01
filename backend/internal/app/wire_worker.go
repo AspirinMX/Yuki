@@ -7,6 +7,8 @@ import (
 
 	sdkworker "go.temporal.io/sdk/worker"
 
+	"github.com/AspirinMX/dot/internal/adapter/cubesandbox"
+	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/dot/internal/adapter/mcp"
 	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
@@ -20,8 +22,12 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
 	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/domain"
 	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/dot/internal/core/memory/archive"
+	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/sandbox"
 	delivtemporal "github.com/AspirinMX/dot/internal/delivery/temporal"
 )
 
@@ -82,10 +88,25 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}
 	dispatcher := temporal.NewDispatcher(tc, cfg.AgentIdleTimeout)
 
+	esClient, err := elasticsearch.NewClient(elasticsearch.Config{
+		Addresses:     cfg.ElasticsearchURLs,
+		Username:      cfg.ElasticsearchUsername,
+		Password:      cfg.ElasticsearchPassword,
+		EpisodicIndex: cfg.ESEpisodicIndex,
+		ArchiveIndex:  cfg.ESArchiveIndex,
+		EmbeddingDims: cfg.OpenAIEmbeddingDims,
+	})
+	if err != nil {
+		logger.Warn("elasticsearch client init failed on worker; using PG fallback", "error", err)
+	}
+
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
 	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	episodicRepo := postgres.NewEpisodicRepository(db)
+	archiveRepo := postgres.NewArchiveRepository(db)
+	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
 
@@ -102,6 +123,33 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		APIKey:  cfg.OpenAIAPIKey,
 		BaseURL: cfg.OpenAIBaseURL,
 	})
+	embedClient := openai.NewEmbeddingClient(llmClient, openai.EmbeddingConfig{
+		Model:      cfg.OpenAIEmbeddingModel,
+		Dimensions: cfg.OpenAIEmbeddingDims,
+	}, rdb)
+
+	var epIndex episodic.SearchIndex
+	var arIndex archive.SearchIndex
+	if esClient != nil {
+		epIndex = esClient
+		arIndex = esClient
+	}
+	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
+	visualExtractor := archive.NewUnifiedVisualExtractor(mediaSvc, visualLLMBridge{llm: llmClient}, cfg.CuratorModel, domain.ReasoningLow)
+	archiveSvc := archive.NewService(archiveRepo, arIndex, embedClient, chatTimelineBridge{chat: chatSvc}, visualExtractor)
+
+	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
+		APIURL:     cfg.CubeSandboxAPIURL,
+		ProxyURL:   cfg.CubeSandboxProxyURL,
+		APIKey:     cfg.CubeSandboxAPIKey,
+		DaemonPort: cfg.SandboxDaemonPort,
+	})
+	sandboxSvc := sandbox.NewService(sandboxRepo, cubeClient, cubeClient, mediaSvc, sandbox.Config{
+		TemplateID:     cfg.CubeSandboxTemplateID,
+		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
+		EncryptionKey:  cfg.EncryptionKey,
+	})
+
 	tavilyClient := tavily.NewClient(tavily.Config{
 		APIKey:   cfg.TavilyAPIKey,
 		BaseURL:  cfg.TavilyBaseURL,
@@ -120,7 +168,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMemoryCurator),
 		cfg.CuratorModel,
 		cfg.CuratorReasoningEffort,
-	)
+	).WithPhase2Memory(episodicSvc, archiveSvc, tools.NewEpisodicCuratorTools(episodicSvc)...)
 
 	userMeta := userMetaBridge{accounts: accountSvc}
 	agentTools := []agent.Tool{
@@ -128,7 +176,9 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		tools.NewTimelineReadTool(chatSvc),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
-	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
+	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
+	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
@@ -138,14 +188,15 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 			CuratorModel:           cfg.CuratorModel,
 			CuratorReasoningEffort: cfg.CuratorReasoningEffort,
 		},
-		Store:    agentRepo,
-		LLM:      llmClient,
-		Chat:     chatSvc,
-		Media:    mediaSvc,
-		Working:  workingSvc,
-		UserMeta: userMeta,
-		Realtime: rdb,
-		Push:     pushClient,
+		Store:        agentRepo,
+		LLM:          llmClient,
+		Chat:         chatSvc,
+		Media:        mediaSvc,
+		Working:      workingSvc,
+		Archive:      archiveSvc,
+		UserMeta:     userMeta,
+		Realtime:     rdb,
+		Push:         pushClient,
 		Reviewer:     reviewer,
 		Tools:        agentTools,
 		DynamicTools: mcpSvc,

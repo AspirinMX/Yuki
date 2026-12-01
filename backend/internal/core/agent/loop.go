@@ -28,6 +28,7 @@ type Engine struct {
 	chat         ChatService
 	media        MediaHydrator
 	working      WorkingMemoryService
+	archive      ArchiveMemoryService
 	userMeta     UserMetaReader
 	realtime     RealtimeBus
 	push         PushNotifier
@@ -45,6 +46,7 @@ type EngineDeps struct {
 	Chat         ChatService
 	Media        MediaHydrator
 	Working      WorkingMemoryService
+	Archive      ArchiveMemoryService
 	UserMeta     UserMetaReader
 	Realtime     RealtimeBus
 	Push         PushNotifier
@@ -62,6 +64,7 @@ func NewEngine(deps EngineDeps) *Engine {
 		chat:         deps.Chat,
 		media:        deps.Media,
 		working:      deps.Working,
+		archive:      deps.Archive,
 		userMeta:     deps.UserMeta,
 		realtime:     deps.Realtime,
 		push:         deps.Push,
