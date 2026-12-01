@@ -5,11 +5,13 @@ import (
 
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 )
 
@@ -22,6 +24,8 @@ type RoutesDeps struct {
 	Episodic      *episodic.Service
 	Archive       *archive.Service
 	Sandbox       *sandbox.Service
+	Audit         *audit.Service
+	Risk          *risk.Service
 	Media         *media.Service
 	MCP           *agent.MCPService
 	Dispatcher    chat.LoopDispatcher
@@ -32,7 +36,7 @@ type RoutesDeps struct {
 func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	v1 := r.Group("/api/v1")
 
-	ah := &accountHandler{svc: deps.Accounts}
+	ah := &accountHandler{svc: deps.Accounts, audit: deps.Audit}
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
@@ -40,7 +44,8 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	sbxh := &sandboxHandler{svc: deps.Sandbox}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
-	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent}
+	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent, audit: deps.Audit}
+	arh := &auditRiskHandler{audit: deps.Audit, risk: deps.Risk}
 
 	// Public auth endpoints
 	authGroup := v1.Group("/auth")
@@ -170,5 +175,14 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		adminGroup.GET("/settings", adm.getSettings)
 		adminGroup.PATCH("/settings", adm.updateSettings)
+
+		// Phase 2 Round 2: Low-frequency control-plane audit query & Kafka risk policy dispatch
+		if deps.Audit != nil {
+			adminGroup.GET("/audit-logs", arh.listControlPlaneAuditLogs)
+		}
+		if deps.Risk != nil {
+			adminGroup.GET("/risk-policies", arh.listRiskPolicies)
+			adminGroup.POST("/risk-policies/dispatch", arh.dispatchRiskPolicy)
+		}
 	}
 }

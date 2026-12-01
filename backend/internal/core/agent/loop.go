@@ -33,6 +33,8 @@ type Engine struct {
 	realtime     RealtimeBus
 	push         PushNotifier
 	reviewer     Reviewer
+	toolAVC      ToolAVCEvaluator
+	audit        AuditRecorder
 	tools        []Tool
 	dynamicTools DynamicToolProvider
 	nowFunc      func() time.Time
@@ -51,6 +53,8 @@ type EngineDeps struct {
 	Realtime     RealtimeBus
 	Push         PushNotifier
 	Reviewer     Reviewer
+	ToolAVC      ToolAVCEvaluator
+	Audit        AuditRecorder
 	Tools        []Tool
 	DynamicTools DynamicToolProvider
 }
@@ -69,6 +73,8 @@ func NewEngine(deps EngineDeps) *Engine {
 		realtime:     deps.Realtime,
 		push:         deps.Push,
 		reviewer:     deps.Reviewer,
+		toolAVC:      deps.ToolAVC,
+		audit:        deps.Audit,
 		tools:        deps.Tools,
 		dynamicTools: deps.DynamicTools,
 		nowFunc:      time.Now,
@@ -162,12 +168,13 @@ func (e *Engine) FinishRun(ctx context.Context, userID, assistantID, runID uuid.
 
 // StepInput holds parameters for one iteration of the 6-step Codex Agent Loop.
 type StepInput struct {
-	UserID       uuid.UUID
-	AssistantID  uuid.UUID
-	RunID        uuid.UUID
-	StepNo       int
-	SoftWarnedAt *int
-	Inbox        StepInbox
+	UserID         uuid.UUID
+	AssistantID    uuid.UUID
+	RunID          uuid.UUID
+	StepNo         int
+	PriorToolCalls int
+	SoftWarnedAt   *int
+	Inbox          StepInbox
 }
 
 // StepResult reports the outcome of one 6-step iteration back to the loop shell (Temporal or local runner).
@@ -265,7 +272,7 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	}
 
 	// === Step 4 & Step 5: Request Upstream LLM (HTTP SSE) + Concurrent Streaming Tool Execution ===
-	execRes, err := e.runStreamAndTools(ctx, assembled, in.RunID, in.StepNo, finalInput, extractRecentGoal(finalInput), onHeartbeat)
+	execRes, err := e.runStreamAndTools(ctx, assembled, in.RunID, in.StepNo, in.PriorToolCalls, finalInput, extractRecentGoal(finalInput), onHeartbeat)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("step 4-5 run llm & tools: %w", err)
 	}
@@ -302,6 +309,7 @@ func (e *Engine) RunLoopToIdle(
 
 	inbox := initialInbox
 	stepNo := 1
+	priorToolCalls := 0
 	var softWarnedAt *int
 
 	for {
@@ -311,18 +319,20 @@ func (e *Engine) RunLoopToIdle(
 		}
 
 		res, err := e.ExecuteStep(ctx, StepInput{
-			UserID:       userID,
-			AssistantID:  assistantID,
-			RunID:        run.ID,
-			StepNo:       stepNo,
-			SoftWarnedAt: softWarnedAt,
-			Inbox:        inbox,
+			UserID:         userID,
+			AssistantID:    assistantID,
+			RunID:          run.ID,
+			StepNo:         stepNo,
+			PriorToolCalls: priorToolCalls,
+			SoftWarnedAt:   softWarnedAt,
+			Inbox:          inbox,
 		}, nil)
 		if err != nil {
 			_ = e.FinishRun(context.Background(), userID, assistantID, run.ID, "failed", err.Error())
 			return run, err
 		}
 		softWarnedAt = res.SoftWarnedAt
+		priorToolCalls += res.ToolCallCnt
 
 		if res.HardStopped {
 			_ = e.FinishRun(ctx, userID, assistantID, run.ID, "force_stopped", "exceeded post-warning grace steps")

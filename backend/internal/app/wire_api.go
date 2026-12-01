@@ -22,12 +22,14 @@ import (
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/agent/tools"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/domain"
 	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/internal/delivery/ws"
@@ -52,14 +54,15 @@ func (b userMetaBridge) ListActivePushTokens(ctx context.Context, userID uuid.UU
 
 // APIApp holds wired dependencies for cmd/api.
 type APIApp struct {
-	Config     Config
-	Logger     *slog.Logger
-	Server     *http.Server
-	DB         *postgres.DB
-	Redis      *redis.Client
-	RustFS     *rustfs.Store
-	Temporal   *temporal.Client
-	StopTracer func(context.Context) error
+	Config            Config
+	Logger            *slog.Logger
+	Server            *http.Server
+	DB                *postgres.DB
+	Redis             *redis.Client
+	RustFS            *rustfs.Store
+	Temporal          *temporal.Client
+	StopPolicyWatcher func()
+	StopTracer        func(context.Context) error
 }
 
 // BuildAPI constructs and wires the HTTP + Client WebSocket API process.
@@ -132,8 +135,19 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
+	auditRepo := postgres.NewAuditRepository(db)
+	riskRepo := postgres.NewRiskRepository(db)
 
 	// Core services
+	auditSvc := audit.NewService(auditRepo, rfs, cfg.KafkaAuditTopic)
+	riskSvc := risk.NewService(riskRepo, cfg.KafkaAuditTopic, cfg.KafkaRiskPolicyTopic)
+	if pol, err := riskSvc.LoadInitial(ctx); err != nil {
+		logger.Warn("load initial risk policy from postgres failed; using default baseline", "error", err)
+	} else {
+		logger.Info("loaded active risk control policy", "version", pol.Version)
+	}
+	stopPolicyWatcher := startRiskPolicyWatcher(cfg, riskSvc, logger)
+
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:  cfg.JWTSecret,
 		AccessTTL:  cfg.JWTAccessTTL,
@@ -144,8 +158,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
 	llmClient := openai.NewClient(openai.Config{
-		APIKey:  cfg.OpenAIAPIKey,
-		BaseURL: cfg.OpenAIBaseURL,
+		APIKey:    cfg.OpenAIAPIKey,
+		BaseURL:   cfg.OpenAIBaseURL,
+		AuditHook: buildLLMAuditHook(auditSvc, riskSvc, logger),
 	})
 	embedClient := openai.NewEmbeddingClient(llmClient, openai.EmbeddingConfig{
 		Model:      cfg.OpenAIEmbeddingModel,
@@ -172,7 +187,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		TemplateID:     cfg.CubeSandboxTemplateID,
 		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
 		EncryptionKey:  cfg.EncryptionKey,
-	})
+	}).WithAuditAndRisk(auditSvc, riskSvc)
 
 	tavilyClient := tavily.NewClient(tavily.Config{
 		APIKey:   cfg.TavilyAPIKey,
@@ -214,6 +229,8 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Realtime:     rdb,
 		Push:         pushClient,
 		Reviewer:     reviewer,
+		ToolAVC:      riskSvc,
+		Audit:        auditSvc,
 		Tools:        agentTools,
 		DynamicTools: mcpSvc,
 	})
@@ -245,6 +262,8 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Episodic:      episodicSvc,
 		Archive:       archiveSvc,
 		Sandbox:       sandboxSvc,
+		Audit:         auditSvc,
+		Risk:          riskSvc,
 		Media:         mediaSvc,
 		MCP:           mcpSvc,
 		Dispatcher:    dispatcher,
@@ -257,19 +276,23 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}
 
 	return &APIApp{
-		Config:     cfg,
-		Logger:     logger,
-		Server:     srv,
-		DB:         db,
-		Redis:      rdb,
-		RustFS:     rfs,
-		Temporal:   tc,
-		StopTracer: stopTracer,
+		Config:            cfg,
+		Logger:            logger,
+		Server:            srv,
+		DB:                db,
+		Redis:             rdb,
+		RustFS:            rfs,
+		Temporal:          tc,
+		StopPolicyWatcher: stopPolicyWatcher,
+		StopTracer:        stopTracer,
 	}, nil
 }
 
 // Close releases all infrastructure connections gracefully.
 func (a *APIApp) Close(ctx context.Context) {
+	if a.StopPolicyWatcher != nil {
+		a.StopPolicyWatcher()
+	}
 	if a.Temporal != nil {
 		a.Temporal.Close()
 	}

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -8,11 +9,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/domain"
 )
 
 type accountHandler struct {
-	svc *account.Service
+	svc   *account.Service
+	audit *audit.Service
 }
 
 func (h *accountHandler) register(c *gin.Context) {
@@ -147,6 +150,21 @@ func (h *accountHandler) adminCreateInvites(c *gin.Context) {
 		writeError(c, err)
 		return
 	}
+	if h.audit != nil {
+		meta, _ := json.Marshal(map[string]any{"count": len(codes), "note": req.Note, "max_uses": req.MaxUses})
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.invite.created",
+			Severity:     audit.SeverityInfo,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			ResourceType: "invite_code",
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+			Metadata:     meta,
+		})
+	}
 	c.JSON(http.StatusCreated, gin.H{"items": codes})
 }
 
@@ -214,6 +232,7 @@ func (h *accountHandler) adminListUsers(c *gin.Context) {
 }
 
 func (h *accountHandler) adminUpdateUser(c *gin.Context) {
+	claims := mustClaims(c)
 	uid, ok := parseUUIDParam(c, "id")
 	if !ok {
 		return
@@ -230,6 +249,23 @@ func (h *accountHandler) adminUpdateUser(c *gin.Context) {
 	if err != nil {
 		writeError(c, err)
 		return
+	}
+	if h.audit != nil {
+		meta, _ := json.Marshal(map[string]any{"role": req.Role, "status": req.Status})
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.user.updated",
+			Severity:     audit.SeverityHigh,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			TargetUserID: uid.String(),
+			ResourceType: "user",
+			ResourceID:   uid.String(),
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+			Metadata:     meta,
+		})
 	}
 	c.JSON(http.StatusOK, updated)
 }

@@ -68,6 +68,11 @@ type LLMRequest struct {
 	ReasoningEffort   domain.ReasoningEffort
 	PromptCacheKey    string
 	ParallelToolCalls bool
+	// Optional audit correlation metadata (never sent to OpenAI upstream).
+	AuditUserID      string
+	AuditAssistantID string
+	AuditRunID       string
+	AuditStepNo      int
 }
 
 // LLMUsage records provider-reported token counts used for 80% compact thresholding and cache diagnostics.

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -14,10 +15,22 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/domain"
 	"github.com/AspirinMX/dot/pkg/crypto"
 	"github.com/AspirinMX/dot/pkg/id"
 )
+
+// AuditRecorder emits high-volume sandbox_call and selinux_avc audit records via Outbox -> Kafka.
+type AuditRecorder interface {
+	RecordHighVolume(ctx context.Context, ev audit.Event) error
+	RecordSELinuxAVC(ctx context.Context, userID, assistantID, sandboxID, rawLine string) (audit.SELinuxAVC, bool, error)
+}
+
+// SELinuxPolicyReader checks whether active risk policy requires auto-killing a sandbox on SELinux AVC denial.
+type SELinuxPolicyReader interface {
+	ShouldAutoKillOnSELinuxAVC() bool
+}
 
 const (
 	defaultIdleTimeoutSec = 900 // 15 minutes
@@ -34,12 +47,78 @@ type Config struct {
 // Service manages per-assistant 3-state sandbox lifecycle (cold -> running <-> paused)
 // and orchestrates all shell, file, and zero-secret RustFS presigned import/export operations.
 type Service struct {
-	repo     Repository
-	provider Provider
-	guest    GuestClient
-	media    MediaPort
-	cfg      Config
-	nowFunc  func() time.Time
+	repo      Repository
+	provider  Provider
+	guest     GuestClient
+	media     MediaPort
+	auditSink AuditRecorder
+	avcPolicy SELinuxPolicyReader
+	cfg       Config
+	nowFunc   func() time.Time
+}
+
+// WithAuditAndRisk attaches optional high-volume sandbox_call/selinux_avc auditing and SELinux auto-kill policy.
+func (s *Service) WithAuditAndRisk(auditSink AuditRecorder, avcPolicy SELinuxPolicyReader) *Service {
+	s.auditSink = auditSink
+	s.avcPolicy = avcPolicy
+	return s
+}
+
+func (s *Service) recordSandboxAudit(ctx context.Context, userID, assistantID uuid.UUID, sandboxID, action string, err error, meta map[string]any) {
+	if s.auditSink == nil {
+		return
+	}
+	outcome := audit.OutcomeSuccess
+	severity := audit.SeverityInfo
+	if err != nil {
+		outcome = audit.OutcomeFailure
+		severity = audit.SeverityWarn
+		if meta == nil {
+			meta = map[string]any{}
+		}
+		meta["error"] = err.Error()
+	}
+	metaBytes, _ := json.Marshal(meta)
+	_ = s.auditSink.RecordHighVolume(ctx, audit.Event{
+		Category:     audit.CategorySandboxCall,
+		Action:       action,
+		Severity:     severity,
+		Outcome:      outcome,
+		ActorType:    audit.ActorSandbox,
+		ActorID:      userID.String(),
+		TargetUserID: userID.String(),
+		AssistantID:  assistantID.String(),
+		SandboxID:    sandboxID,
+		ResourceType: "sandbox",
+		ResourceID:   sandboxID,
+		Metadata:     metaBytes,
+	})
+}
+
+// HandleSELinuxAVC parses a raw Linux SELinux AVC denial emitted by a sandbox, records a
+// critical selinux_avc audit event, and immediately destroys/resets the sandbox if the active
+// risk policy enables selinux_avc.auto_kill_on_avc.
+func (s *Service) HandleSELinuxAVC(ctx context.Context, userID, assistantID uuid.UUID, sandboxID, rawLine string) (audit.SELinuxAVC, bool, error) {
+	var (
+		parsed audit.SELinuxAVC
+		ok     bool
+		err    error
+	)
+	if s.auditSink != nil {
+		parsed, ok, err = s.auditSink.RecordSELinuxAVC(ctx, userID.String(), assistantID.String(), sandboxID, rawLine)
+	} else {
+		parsed, ok = audit.ParseSELinuxAVC(rawLine)
+	}
+	if !ok {
+		return audit.SELinuxAVC{}, false, err
+	}
+	if s.avcPolicy != nil && s.avcPolicy.ShouldAutoKillOnSELinuxAVC() {
+		_, resetErr := s.Reset(ctx, userID, assistantID)
+		if resetErr != nil && err == nil {
+			err = resetErr
+		}
+	}
+	return parsed, true, err
 }
 
 // NewService constructs a Sandbox lifecycle Service.
@@ -189,7 +268,11 @@ func (s *Service) Pause(ctx context.Context, userID, assistantID uuid.UUID) (Ins
 	inst.Status = StatusPaused
 	inst.SnapshotID = snapID
 	inst.UpdatedAt = s.nowFunc().UTC()
-	return s.repo.Upsert(ctx, inst)
+	saved, err := s.repo.Upsert(ctx, inst)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.lifecycle.pause", err, map[string]any{
+		"snapshot_id": snapID,
+	})
+	return saved, err
 }
 
 // Reset destroys the current sandbox & snapshot so the next tool call boots a clean OCI template.
@@ -201,6 +284,7 @@ func (s *Service) Reset(ctx context.Context, userID, assistantID uuid.UUID) (Ins
 	if err != nil {
 		return Instance{}, err
 	}
+	prevExtID := inst.ExternalSandboxID
 	if inst.ExternalSandboxID != "" && s.provider != nil {
 		_ = s.provider.DeleteSandbox(ctx, inst.ExternalSandboxID)
 	}
@@ -209,7 +293,9 @@ func (s *Service) Reset(ctx context.Context, userID, assistantID uuid.UUID) (Ins
 	inst.SnapshotID = ""
 	inst.AuthTokenEnc = ""
 	inst.UpdatedAt = s.nowFunc().UTC()
-	return s.repo.Upsert(ctx, inst)
+	saved, err := s.repo.Upsert(ctx, inst)
+	s.recordSandboxAudit(ctx, userID, assistantID, prevExtID, "sandbox.lifecycle.reset", err, nil)
+	return saved, err
 }
 
 // PauseIdleSandboxes pauses running sandboxes whose idle deadline has expired (invoked by background reaper).
@@ -233,18 +319,23 @@ func (s *Service) PauseIdleSandboxes(ctx context.Context, limit int) (int, error
 // ===== Shell Operations =====
 
 func (s *Service) OpenShell(ctx context.Context, userID, assistantID uuid.UUID, cwd string, env map[string]string) (ShellOpenResult, error) {
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return ShellOpenResult{}, err
 	}
-	return s.guest.OpenShell(ctx, target, cwd, env)
+	res, err := s.guest.OpenShell(ctx, target, cwd, env)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.shell.open", err, map[string]any{
+		"cwd":        cwd,
+		"session_id": res.SessionID,
+	})
+	return res, err
 }
 
 func (s *Service) ExecShell(ctx context.Context, userID, assistantID uuid.UUID, in ShellExecInput) (ShellExecResult, error) {
 	if strings.TrimSpace(in.Command) == "" {
 		return ShellExecResult{}, domain.ValidationError("command is required")
 	}
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return ShellExecResult{}, err
 	}
@@ -256,7 +347,19 @@ func (s *Service) ExecShell(ctx context.Context, userID, assistantID uuid.UUID, 
 		}
 		sessionID = opened.SessionID
 	}
-	return s.guest.ExecShell(ctx, target, sessionID, in.Command, in.Mode, in.TimeoutMS)
+	res, err := s.guest.ExecShell(ctx, target, sessionID, in.Command, in.Mode, in.TimeoutMS)
+	cmdPreview := in.Command
+	if len(cmdPreview) > 512 {
+		cmdPreview = cmdPreview[:512] + "...[truncated]"
+	}
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.shell.exec", err, map[string]any{
+		"session_id": sessionID,
+		"mode":       in.Mode,
+		"command":    cmdPreview,
+		"status":     res.Status,
+		"exit_code":  res.ExitCode,
+	})
+	return res, err
 }
 
 func (s *Service) PollShell(ctx context.Context, userID, assistantID uuid.UUID, sessionID string, offset int64, waitMS int) (ShellPollResult, error) {
@@ -274,45 +377,70 @@ func (s *Service) InteractShell(ctx context.Context, userID, assistantID uuid.UU
 	if strings.TrimSpace(sessionID) == "" {
 		return domain.ValidationError("session_id is required")
 	}
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return err
 	}
-	return s.guest.InteractShell(ctx, target, sessionID, input, signal, closeSession)
+	err = s.guest.InteractShell(ctx, target, sessionID, input, signal, closeSession)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.shell.interact", err, map[string]any{
+		"session_id": sessionID,
+		"signal":     signal,
+		"close":      closeSession,
+	})
+	return err
 }
 
 // ===== File Operations =====
 
 func (s *Service) ReadFile(ctx context.Context, userID, assistantID uuid.UUID, path string, startLine, endLine int) (FileReadResult, error) {
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileReadResult{}, err
 	}
-	return s.guest.ReadFile(ctx, target, path, startLine, endLine, 0)
+	res, err := s.guest.ReadFile(ctx, target, path, startLine, endLine, 0)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.read", err, map[string]any{
+		"path": path,
+	})
+	return res, err
 }
 
 func (s *Service) ListFiles(ctx context.Context, userID, assistantID uuid.UUID, path, glob string) (FileListResult, error) {
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileListResult{}, err
 	}
-	return s.guest.ListFiles(ctx, target, path, glob, 200)
+	res, err := s.guest.ListFiles(ctx, target, path, glob, 200)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.list", err, map[string]any{
+		"path": path,
+		"glob": glob,
+	})
+	return res, err
 }
 
 func (s *Service) WriteFile(ctx context.Context, userID, assistantID uuid.UUID, path, content string) (FileWriteResult, error) {
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileWriteResult{}, err
 	}
-	return s.guest.WriteFile(ctx, target, path, content)
+	res, err := s.guest.WriteFile(ctx, target, path, content)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.write", err, map[string]any{
+		"path":  path,
+		"bytes": len(content),
+	})
+	return res, err
 }
 
 func (s *Service) EditFile(ctx context.Context, userID, assistantID uuid.UUID, path string, edits []TextEdit, expectedSHA256 string) (FileEditResult, error) {
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileEditResult{}, err
 	}
-	return s.guest.EditFile(ctx, target, path, edits, expectedSHA256)
+	res, err := s.guest.EditFile(ctx, target, path, edits, expectedSHA256)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.edit", err, map[string]any{
+		"path":        path,
+		"edits_count": len(edits),
+	})
+	return res, err
 }
 
 // ImportAssetToSandbox verifies user ownership of assetID, signs a 3m Presigned GET URL,
@@ -328,11 +456,16 @@ func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID,
 	if strings.TrimSpace(targetPath) == "" {
 		targetPath = filepath.Join("imports", filename)
 	}
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileImportResult{}, err
 	}
 	sz, sha, resolved, err := s.guest.ImportFile(ctx, target, downloadURL, targetPath, expectedSHA, maxTransferBytes)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.import", err, map[string]any{
+		"asset_id":   assetID.String(),
+		"path":       resolved,
+		"size_bytes": sz,
+	})
 	if err != nil {
 		return FileImportResult{}, err
 	}
@@ -367,12 +500,17 @@ func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID
 		return FileExportResult{}, err
 	}
 
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
 	if err != nil {
 		return FileExportResult{}, err
 	}
 
 	sz, sha, detectedCT, err := s.guest.ExportFile(ctx, target, sourcePath, putURL, mimeType, maxTransferBytes)
+	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.export", err, map[string]any{
+		"source_path": sourcePath,
+		"filename":    outName,
+		"size_bytes":  sz,
+	})
 	if err != nil {
 		return FileExportResult{}, err
 	}

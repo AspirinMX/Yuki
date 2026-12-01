@@ -6,12 +6,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/domain"
 	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 )
 
@@ -149,6 +151,16 @@ type PushNotifier interface {
 // Reviewer evaluates high-risk tool invocations inline (replacing human-in-the-loop approval).
 type Reviewer interface {
 	ReviewToolCall(ctx context.Context, req ReviewRequest) (ReviewDecision, error)
+}
+
+// ToolAVCEvaluator checks centrally-dispatched risk policies before Review Agent and tool execution.
+type ToolAVCEvaluator interface {
+	EvaluateTool(userID, toolName, argsJSON string, callsInRun int) risk.ToolAVCDecision
+}
+
+// AuditRecorder emits high-volume audit telemetry (e.g., tool_call_avc) into Outbox -> Kafka -> ClickHouse/RustFS.
+type AuditRecorder interface {
+	RecordHighVolume(ctx context.Context, ev audit.Event) error
 }
 
 // ToolExecContext carries execution scope into every tool handler.

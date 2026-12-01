@@ -15,11 +15,13 @@ import (
 
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/media"
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
 	"github.com/AspirinMX/dot/pkg/id"
@@ -40,6 +42,8 @@ func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
 		Episodic:      &episodic.Service{},
 		Archive:       &archive.Service{},
 		Sandbox:       &sandbox.Service{},
+		Audit:         &audit.Service{},
+		Risk:          &risk.Service{},
 		Media:         &media.Service{},
 		MCP:           &agent.MCPService{},
 		WSHandler:     func(c *gin.Context) {},
@@ -70,14 +74,20 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 		Accounts: accSvc,
 		Chat:     &chat.Service{},
 		Agent:    &agent.Engine{},
+		Audit:    &audit.Service{},
+		Risk:     &risk.Service{},
 	})
 
-	// 1. No Authorization header -> 401 Unauthorized.
-	w1 := httptest.NewRecorder()
-	r.ServeHTTP(w1, httptest.NewRequest(http.MethodGet, "/api/v1/admin/overview", nil))
-	require.Equal(t, http.StatusUnauthorized, w1.Code)
+	protected := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/v1/admin/overview"},
+		{http.MethodGet, "/api/v1/admin/audit-logs"},
+		{http.MethodGet, "/api/v1/admin/risk-policies"},
+		{http.MethodPost, "/api/v1/admin/risk-policies/dispatch"},
+	}
 
-	// 2. Valid JWT with role="user" -> 403 Forbidden.
 	userTok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":  id.New().String(),
 		"sid":  id.New().String(),
@@ -85,9 +95,17 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 	}).SignedString([]byte(secret))
 	require.NoError(t, err)
 
-	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/admin/overview", nil)
-	req2.Header.Set("Authorization", "Bearer "+strings.TrimSpace(userTok))
-	w2 := httptest.NewRecorder()
-	r.ServeHTTP(w2, req2)
-	require.Equal(t, http.StatusForbidden, w2.Code)
+	for _, ep := range protected {
+		// 1. No Authorization header -> 401 Unauthorized.
+		w1 := httptest.NewRecorder()
+		r.ServeHTTP(w1, httptest.NewRequest(ep.method, ep.path, nil))
+		require.Equal(t, http.StatusUnauthorized, w1.Code, "unauthed %s %s", ep.method, ep.path)
+
+		// 2. Valid JWT with role="user" -> 403 Forbidden.
+		req2 := httptest.NewRequest(ep.method, ep.path, nil)
+		req2.Header.Set("Authorization", "Bearer "+strings.TrimSpace(userTok))
+		w2 := httptest.NewRecorder()
+		r.ServeHTTP(w2, req2)
+		require.Equal(t, http.StatusForbidden, w2.Code, "non-admin %s %s", ep.method, ep.path)
+	}
 }

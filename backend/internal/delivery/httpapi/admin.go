@@ -8,6 +8,7 @@ import (
 
 	"github.com/AspirinMX/dot/internal/core/account"
 	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/core/domain"
 )
@@ -16,6 +17,7 @@ type adminHandler struct {
 	accounts *account.Service
 	chat     *chat.Service
 	engine   *agent.Engine
+	audit    *audit.Service
 }
 
 func (h *adminHandler) overview(c *gin.Context) {
@@ -97,6 +99,7 @@ func (h *adminHandler) listRuns(c *gin.Context) {
 }
 
 func (h *adminHandler) getRunTrace(c *gin.Context) {
+	claims := mustClaims(c)
 	rid, ok := parseUUIDParam(c, "id")
 	if !ok {
 		return
@@ -105,6 +108,22 @@ func (h *adminHandler) getRunTrace(c *gin.Context) {
 	if err != nil {
 		writeError(c, err)
 		return
+	}
+	if h.audit != nil {
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.run_trace.viewed",
+			Severity:     audit.SeverityInfo,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			TargetUserID: trace.Run.UserID.String(),
+			AssistantID:  trace.Run.AssistantID.String(),
+			ResourceType: "agent_run",
+			ResourceID:   rid.String(),
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+		})
 	}
 	c.JSON(http.StatusOK, trace)
 }
@@ -142,6 +161,25 @@ func (h *adminHandler) updateSettings(c *gin.Context) {
 	if err := h.accounts.UpdateSettings(c.Request.Context(), claims.UserID, req); err != nil {
 		writeError(c, err)
 		return
+	}
+	if h.audit != nil {
+		keys := make([]string, 0, len(req))
+		for k := range req {
+			keys = append(keys, k)
+		}
+		meta, _ := json.Marshal(map[string]any{"updated_keys": keys})
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.settings.updated",
+			Severity:     audit.SeverityHigh,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			ResourceType: "system_settings",
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+			Metadata:     meta,
+		})
 	}
 	settings, err := h.accounts.GetSettings(c.Request.Context())
 	if err != nil {

@@ -406,3 +406,19 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Destroy and reset an assistant sandbox back to cold state
       responses: { "200": { description: Reset sandbox instance } }
+  # ===== Phase 2 Round 2: Low-Frequency Admin Audit Query & Risk Control Policy Dispatch =====
+  /api/v1/admin/audit-logs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Query low-frequency, hash-chained PostgreSQL control-plane security audit logs (admin)
+      responses: { "200": { description: Control-plane audit log entries } }
+  /api/v1/admin/risk-policies:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect active risk control policy snapshot and recent version history (admin)
+      responses: { "200": { description: Active risk policy and versions } }
+  /api/v1/admin/risk-policies/dispatch:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Persist and dispatch a new versioned risk policy via Outbox -> Kafka dot.risk.policy.v1 (admin)
+      responses: { "201": { description: Dispatched risk policy version } }

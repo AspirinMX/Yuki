@@ -14,8 +14,21 @@ import (
 	"github.com/openai/openai-go/v3/shared"
 
 	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/domain"
 )
+
+// LLMAuditRecord carries a captured raw upstream OpenAI Responses API request/response
+// pair alongside latency and token usage metadata. Downstream audit service strips all
+// inline Base64 data URIs before gzip-archiving to RustFS (outbound calls to OpenAI are untouched).
+type LLMAuditRecord struct {
+	Meta        audit.LLMRawAuditMeta
+	RawReqJSON  []byte
+	RawRespJSON []byte
+}
+
+// LLMAuditHook receives raw LLM request/response audit records on a best-effort basis.
+type LLMAuditHook func(ctx context.Context, rec LLMAuditRecord)
 
 // Client communicates with OpenAI's Responses API and Embeddings API via the official
 // github.com/openai/openai-go/v3 SDK while strictly enforcing Dot's platform invariants:
@@ -24,7 +37,8 @@ import (
 //   - Validates 6-level reasoning.effort enum (none|low|medium|high|xhigh|max)
 //   - Rejects raw HTTP/S3 URLs in input_image and input_file (requires Base64 data:<mime>;base64,... URIs)
 type Client struct {
-	sdk sdk.Client
+	sdk       sdk.Client
+	auditHook LLMAuditHook
 }
 
 // Config configures the OpenAI official SDK adapter.
@@ -33,6 +47,7 @@ type Config struct {
 	BaseURL    string
 	Timeout    time.Duration
 	HTTPClient *http.Client
+	AuditHook  LLMAuditHook
 }
 
 // NewClient constructs an OpenAI adapter backed by github.com/openai/openai-go/v3.
@@ -65,8 +80,15 @@ func NewClient(cfg Config) *Client {
 	}
 
 	return &Client{
-		sdk: sdk.NewClient(opts...),
+		sdk:       sdk.NewClient(opts...),
+		auditHook: cfg.AuditHook,
 	}
+}
+
+// WithAuditHook attaches or replaces the raw LLM request/response audit hook.
+func (c *Client) WithAuditHook(h LLMAuditHook) *Client {
+	c.auditHook = h
+	return c
 }
 
 // StreamResponse executes POST /v1/responses via NewStreaming (HTTP POST + SSE) and invokes
@@ -144,14 +166,54 @@ func (c *Client) StreamResponse(
 		}
 	}
 
-	stream := c.sdk.Responses.NewStreaming(ctx, params)
-	defer stream.Close()
+	startedAt := time.Now()
+	var rawReqJSON []byte
+	if c.auditHook != nil {
+		rawReqJSON, _ = json.Marshal(params)
+	}
 
 	var (
 		res           agent.LLMResponse
+		streamErr     error
 		lastHeartbeat = time.Now()
 		seenItemKeys  = make(map[string]struct{})
 	)
+	if c.auditHook != nil {
+		defer func() {
+			statusCode := http.StatusOK
+			errMsg := ""
+			if streamErr != nil {
+				statusCode = http.StatusBadGateway
+				errMsg = streamErr.Error()
+			}
+			rawRespJSON, _ := json.Marshal(res)
+			auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			c.auditHook(auditCtx, LLMAuditRecord{
+				Meta: audit.LLMRawAuditMeta{
+					UserID:          req.AuditUserID,
+					AssistantID:     req.AuditAssistantID,
+					RunID:           req.AuditRunID,
+					StepNo:          req.AuditStepNo,
+					Model:           req.Model,
+					ReasoningEffort: string(req.ReasoningEffort),
+					PromptCacheKey:  req.PromptCacheKey,
+					StatusCode:      statusCode,
+					LatencyMS:       time.Since(startedAt).Milliseconds(),
+					InputTokens:     res.Usage.InputTokens,
+					CachedTokens:    res.Usage.CachedTokens,
+					OutputTokens:    res.Usage.OutputTokens,
+					ReasoningTokens: res.Usage.ReasoningTokens,
+					ErrorMessage:    errMsg,
+				},
+				RawReqJSON:  rawReqJSON,
+				RawRespJSON: rawRespJSON,
+			})
+		}()
+	}
+
+	stream := c.sdk.Responses.NewStreaming(ctx, params)
+	defer stream.Close()
 
 	for stream.Next() {
 		if onHeartbeat != nil && time.Since(lastHeartbeat) >= 2*time.Second {
@@ -201,17 +263,21 @@ func (c *Client) StreamResponse(
 
 		case "response.failed":
 			if evt.Response.Error.Message != "" {
-				return agent.LLMResponse{}, fmt.Errorf("openai response failed (%s): %s", evt.Response.Error.Code, evt.Response.Error.Message)
+				streamErr = fmt.Errorf("openai response failed (%s): %s", evt.Response.Error.Code, evt.Response.Error.Message)
+				return agent.LLMResponse{}, streamErr
 			}
-			return agent.LLMResponse{}, fmt.Errorf("openai response failed")
+			streamErr = fmt.Errorf("openai response failed")
+			return agent.LLMResponse{}, streamErr
 
 		case "error":
-			return agent.LLMResponse{}, fmt.Errorf("openai stream error (%s): %s", evt.Code, evt.Message)
+			streamErr = fmt.Errorf("openai stream error (%s): %s", evt.Code, evt.Message)
+			return agent.LLMResponse{}, streamErr
 		}
 	}
 
 	if err := stream.Err(); err != nil {
-		return agent.LLMResponse{}, fmt.Errorf("openai responses stream: %w", err)
+		streamErr = fmt.Errorf("openai responses stream: %w", err)
+		return agent.LLMResponse{}, streamErr
 	}
 	return res, nil
 }
