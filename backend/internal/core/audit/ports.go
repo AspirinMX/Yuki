@@ -1,0 +1,23 @@
+package audit
+
+import "context"
+
+// Repository abstracts PostgreSQL low-frequency control-plane audit storage and
+// Debezium audit_outbox_events emission.
+type Repository interface {
+	InsertControlPlaneWithOutbox(ctx context.Context, ev Event, auditTopic string) (Event, error)
+	InsertOutboxEvent(ctx context.Context, topic, routingKey, eventType string, payload []byte) error
+	ListControlPlane(ctx context.Context, filter ListFilter) ([]Event, error)
+}
+
+// RawPayloadStore archives gzipped JSON payloads (such as Base64-stripped raw LLM requests)
+// in RustFS for the Claim-Check pattern.
+type RawPayloadStore interface {
+	PutGzipJSON(ctx context.Context, key string, rawJSON []byte) (compressedBytes int64, sha256Hex string, err error)
+}
+
+// BatchSink receives batches of audit events consumed from Kafka (implemented by ClickHouse v2
+// and RustFS gzipped JSONL cold archive).
+type BatchSink interface {
+	WriteBatch(ctx context.Context, events []Event) error
+}

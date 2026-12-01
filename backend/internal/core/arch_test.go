@@ -28,6 +28,8 @@ func TestArchitectureLayerBoundaries(t *testing.T) {
 		"github.com/twmb/franz-go",
 		"github.com/modelcontextprotocol/go-sdk",
 		"github.com/creack/pty",
+		"github.com/ClickHouse/clickhouse-go",
+		"google.golang.org/grpc",
 	}
 	checkImports(t, ".", coreForbidden)
 
