@@ -1,0 +1,495 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/AspirinMX/dot/internal/core/chat"
+	"github.com/AspirinMX/dot/internal/core/domain"
+)
+
+// ChatRepository implements chat.Repository backed by PostgreSQL.
+type ChatRepository struct {
+	db *DB
+}
+
+func NewChatRepository(db *DB) *ChatRepository {
+	return &ChatRepository{db: db}
+}
+
+func (r *ChatRepository) CreateAssistant(ctx context.Context, a chat.Assistant) (chat.Assistant, error) {
+	mCfg, err := json.Marshal(a.ModelConfig)
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	tCfg, err := json.Marshal(a.ToolConfig)
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	return r.scanAssistant(r.db.Pool.QueryRow(ctx, `
+		INSERT INTO assistants (id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config, current_epoch, pinned, archived, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14)
+		RETURNING id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
+		          last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+	`, a.ID, a.UserID, a.Name, a.AvatarAssetID, a.Bio, a.SystemPrompt, a.ModelName, mCfg, tCfg, a.CurrentEpoch, a.Pinned, a.Archived, a.CreatedAt, a.UpdatedAt))
+}
+
+func (r *ChatRepository) GetAssistant(ctx context.Context, userID, assistantID uuid.UUID) (chat.Assistant, error) {
+	a, err := r.scanAssistant(r.db.Pool.QueryRow(ctx, `
+		SELECT id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
+		       last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+		FROM assistants WHERE id = $1 AND user_id = $2
+	`, assistantID, userID))
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	a.UnreadCount, _ = r.CountUnread(ctx, userID, assistantID)
+	return a, nil
+}
+
+func (r *ChatRepository) ListAssistants(ctx context.Context, userID uuid.UUID, includeArchived bool) ([]chat.Assistant, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT a.id, a.user_id, a.name, a.avatar_asset_id, a.bio, a.system_prompt, a.model_name, a.model_config, a.tool_config,
+		       a.last_seq, a.last_read_seq, a.current_epoch, a.working_memory_rev, a.pinned, a.archived, a.last_message_at, a.created_at, a.updated_at,
+		       COALESCE((SELECT count(*) FROM messages m WHERE m.assistant_id = a.id AND m.seq > a.last_read_seq AND m.role <> 'user'), 0) AS unread_count
+		FROM assistants a
+		WHERE a.user_id = $1 AND ($2 OR NOT a.archived)
+		ORDER BY a.pinned DESC, a.last_message_at DESC NULLS LAST, a.created_at DESC
+	`, userID, includeArchived)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chat.Assistant
+	for rows.Next() {
+		var a chat.Assistant
+		var mRaw, tRaw []byte
+		if err := rows.Scan(
+			&a.ID, &a.UserID, &a.Name, &a.AvatarAssetID, &a.Bio, &a.SystemPrompt, &a.ModelName, &mRaw, &tRaw,
+			&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.WorkingMemoryRev, &a.Pinned, &a.Archived,
+			&a.LastMessageAt, &a.CreatedAt, &a.UpdatedAt, &a.UnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(mRaw, &a.ModelConfig)
+		_ = json.Unmarshal(tRaw, &a.ToolConfig)
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) UpdateAssistant(ctx context.Context, a chat.Assistant) (chat.Assistant, error) {
+	mCfg, err := json.Marshal(a.ModelConfig)
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	tCfg, err := json.Marshal(a.ToolConfig)
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	return r.scanAssistant(r.db.Pool.QueryRow(ctx, `
+		UPDATE assistants
+		SET name = $3, avatar_asset_id = $4, bio = $5, system_prompt = $6, model_name = $7,
+		    model_config = $8::jsonb, tool_config = $9::jsonb, pinned = $10, archived = $11, updated_at = $12
+		WHERE id = $1 AND user_id = $2
+		RETURNING id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
+		          last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+	`, a.ID, a.UserID, a.Name, a.AvatarAssetID, a.Bio, a.SystemPrompt, a.ModelName, mCfg, tCfg, a.Pinned, a.Archived, a.UpdatedAt))
+}
+
+func (r *ChatRepository) DeleteAssistant(ctx context.Context, userID, assistantID uuid.UUID) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM assistants WHERE id = $1 AND user_id = $2`, assistantID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *ChatRepository) IncrementEpoch(ctx context.Context, userID, assistantID uuid.UUID) (int, error) {
+	var epoch int
+	err := r.db.Pool.QueryRow(ctx, `
+		UPDATE assistants SET current_epoch = current_epoch + 1, updated_at = now()
+		WHERE id = $1 AND user_id = $2
+		RETURNING current_epoch
+	`, assistantID, userID).Scan(&epoch)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, domain.ErrNotFound
+	}
+	return epoch, err
+}
+
+func (r *ChatRepository) CreateTemplate(ctx context.Context, tpl chat.AssistantTemplate) (chat.AssistantTemplate, error) {
+	mCfg, _ := json.Marshal(tpl.DefaultModelConfig)
+	tCfg, _ := json.Marshal(tpl.DefaultToolConfig)
+	return r.scanTemplate(r.db.Pool.QueryRow(ctx, `
+		INSERT INTO assistant_templates (id, name, avatar_url, bio, system_prompt, default_model_name, default_model_config, default_tool_config, sort_order, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10, $11)
+		RETURNING id, name, avatar_url, bio, system_prompt, default_model_name, default_model_config, default_tool_config, sort_order, created_at, updated_at
+	`, tpl.ID, tpl.Name, tpl.AvatarURL, tpl.Bio, tpl.SystemPrompt, tpl.DefaultModelName, mCfg, tCfg, tpl.SortOrder, tpl.CreatedAt, tpl.UpdatedAt))
+}
+
+func (r *ChatRepository) GetTemplate(ctx context.Context, id uuid.UUID) (chat.AssistantTemplate, error) {
+	return r.scanTemplate(r.db.Pool.QueryRow(ctx, `
+		SELECT id, name, avatar_url, bio, system_prompt, default_model_name, default_model_config, default_tool_config, sort_order, created_at, updated_at
+		FROM assistant_templates WHERE id = $1
+	`, id))
+}
+
+func (r *ChatRepository) ListTemplates(ctx context.Context) ([]chat.AssistantTemplate, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, name, avatar_url, bio, system_prompt, default_model_name, default_model_config, default_tool_config, sort_order, created_at, updated_at
+		FROM assistant_templates ORDER BY sort_order ASC, created_at ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chat.AssistantTemplate
+	for rows.Next() {
+		tpl, err := r.scanTemplate(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, tpl)
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) UpdateTemplate(ctx context.Context, tpl chat.AssistantTemplate) (chat.AssistantTemplate, error) {
+	mCfg, _ := json.Marshal(tpl.DefaultModelConfig)
+	tCfg, _ := json.Marshal(tpl.DefaultToolConfig)
+	return r.scanTemplate(r.db.Pool.QueryRow(ctx, `
+		UPDATE assistant_templates
+		SET name = $2, avatar_url = $3, bio = $4, system_prompt = $5, default_model_name = $6,
+		    default_model_config = $7::jsonb, default_tool_config = $8::jsonb, sort_order = $9, updated_at = $10
+		WHERE id = $1
+		RETURNING id, name, avatar_url, bio, system_prompt, default_model_name, default_model_config, default_tool_config, sort_order, created_at, updated_at
+	`, tpl.ID, tpl.Name, tpl.AvatarURL, tpl.Bio, tpl.SystemPrompt, tpl.DefaultModelName, mCfg, tCfg, tpl.SortOrder, tpl.UpdatedAt))
+}
+
+func (r *ChatRepository) DeleteTemplate(ctx context.Context, id uuid.UUID) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM assistant_templates WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *ChatRepository) AppendMessage(ctx context.Context, msg chat.Message) (chat.Message, bool, error) {
+	partsJSON := chat.MarshalParts(msg.Parts)
+	metaJSON := msg.Metadata
+	if len(metaJSON) == 0 {
+		metaJSON = []byte("{}")
+	}
+
+	var out chat.Message
+	var existed bool
+	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if msg.ClientMsgID != nil && *msg.ClientMsgID != "" {
+			existing, err := r.scanMessage(tx.QueryRow(ctx, `
+				SELECT id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+				FROM messages WHERE assistant_id = $1 AND user_id = $2 AND client_msg_id = $3
+			`, msg.AssistantID, msg.UserID, *msg.ClientMsgID))
+			if err == nil {
+				out = existing
+				existed = true
+				return nil
+			}
+			if !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+		}
+
+		var seq int64
+		err := tx.QueryRow(ctx, `
+			UPDATE assistants
+			SET last_seq = last_seq + 1, last_message_at = $3, updated_at = $3
+			WHERE id = $1 AND user_id = $2
+			RETURNING last_seq
+		`, msg.AssistantID, msg.UserID, msg.CreatedAt).Scan(&seq)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("allocate message seq: %w", err)
+		}
+
+		inserted, err := r.scanMessage(tx.QueryRow(ctx, `
+			INSERT INTO messages (id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13::jsonb, $14, $15)
+			RETURNING id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+		`, msg.ID, msg.UserID, msg.AssistantID, seq, msg.ClientMsgID, msg.Role, msg.SenderType, msg.RunID, msg.ToolCallID, msg.ContentText, partsJSON, msg.ReplyToSeq, metaJSON, msg.CreatedAt, msg.UpdatedAt))
+		if err != nil {
+			return fmt.Errorf("insert message: %w", err)
+		}
+		out = inserted
+		return nil
+	})
+	return out, existed, err
+}
+
+func (r *ChatRepository) ListMessages(ctx context.Context, userID, assistantID uuid.UUID, beforeSeq, afterSeq *int64, limit int) ([]chat.Message, error) {
+	var rows pgx.Rows
+	var err error
+	switch {
+	case afterSeq != nil:
+		rows, err = r.db.Pool.Query(ctx, `
+			SELECT id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+			FROM messages
+			WHERE user_id = $1 AND assistant_id = $2 AND seq > $3
+			ORDER BY seq ASC LIMIT $4
+		`, userID, assistantID, *afterSeq, limit)
+	case beforeSeq != nil:
+		rows, err = r.db.Pool.Query(ctx, `
+			SELECT id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+			FROM (
+				SELECT * FROM messages
+				WHERE user_id = $1 AND assistant_id = $2 AND seq < $3
+				ORDER BY seq DESC LIMIT $4
+			) sub ORDER BY seq ASC
+		`, userID, assistantID, *beforeSeq, limit)
+	default:
+		rows, err = r.db.Pool.Query(ctx, `
+			SELECT id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+			FROM (
+				SELECT * FROM messages
+				WHERE user_id = $1 AND assistant_id = $2
+				ORDER BY seq DESC LIMIT $3
+			) sub ORDER BY seq ASC
+		`, userID, assistantID, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chat.Message
+	for rows.Next() {
+		m, err := r.scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) ListMessagesRange(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]chat.Message, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+		FROM messages
+		WHERE user_id = $1 AND assistant_id = $2 AND seq >= $3 AND seq <= $4
+		ORDER BY seq ASC LIMIT $5
+	`, userID, assistantID, fromSeq, toSeq, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chat.Message
+	for rows.Next() {
+		m, err := r.scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) GetLatestMessagesByAssistants(ctx context.Context, userID uuid.UUID, assistantIDs []uuid.UUID) (map[uuid.UUID]chat.Message, error) {
+	out := make(map[uuid.UUID]chat.Message)
+	if len(assistantIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT DISTINCT ON (assistant_id)
+		       id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
+		FROM messages
+		WHERE user_id = $1 AND assistant_id = ANY($2)
+		ORDER BY assistant_id, seq DESC
+	`, userID, assistantIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m, err := r.scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[m.AssistantID] = m
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) MarkRead(ctx context.Context, userID, assistantID uuid.UUID, lastReadSeq int64) (int64, int64, error) {
+	var newRead int64
+	err := r.db.Pool.QueryRow(ctx, `
+		UPDATE assistants
+		SET last_read_seq = LEAST(last_seq, GREATEST(last_read_seq, $3)), updated_at = now()
+		WHERE id = $1 AND user_id = $2
+		RETURNING last_read_seq
+	`, assistantID, userID, lastReadSeq).Scan(&newRead)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, 0, domain.ErrNotFound
+	}
+	if err != nil {
+		return 0, 0, err
+	}
+	unread, err := r.CountUnread(ctx, userID, assistantID)
+	return newRead, unread, err
+}
+
+func (r *ChatRepository) CountUnread(ctx context.Context, userID, assistantID uuid.UUID) (int64, error) {
+	var cnt int64
+	err := r.db.Pool.QueryRow(ctx, `
+		SELECT count(*)
+		FROM messages m
+		JOIN assistants a ON a.id = m.assistant_id
+		WHERE m.user_id = $1 AND m.assistant_id = $2 AND m.seq > a.last_read_seq AND m.role <> 'user'
+	`, userID, assistantID).Scan(&cnt)
+	return cnt, err
+}
+
+func (r *ChatRepository) CreateSchedule(ctx context.Context, s chat.AssistantSchedule) (chat.AssistantSchedule, error) {
+	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
+		INSERT INTO assistant_schedules (id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, cron_expr, run_at, timezone, prompt_payload, enabled, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12, $13)
+		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+	`, s.ID, s.UserID, s.AssistantID, s.TemporalScheduleID, s.Name, s.ScheduleType, s.CronExpr, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.CreatedAt, s.UpdatedAt))
+}
+
+func (r *ChatRepository) GetSchedule(ctx context.Context, userID, scheduleID uuid.UUID) (chat.AssistantSchedule, error) {
+	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		FROM assistant_schedules WHERE id = $1 AND user_id = $2
+	`, scheduleID, userID))
+}
+
+func (r *ChatRepository) ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]chat.AssistantSchedule, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		FROM assistant_schedules WHERE user_id = $1 AND assistant_id = $2
+		ORDER BY created_at DESC
+	`, userID, assistantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []chat.AssistantSchedule
+	for rows.Next() {
+		s, err := r.scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *ChatRepository) UpdateSchedule(ctx context.Context, s chat.AssistantSchedule) (chat.AssistantSchedule, error) {
+	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
+		UPDATE assistant_schedules
+		SET name = $3, cron_expr = NULLIF($4, ''), run_at = $5, timezone = $6, prompt_payload = $7, enabled = $8, updated_at = $9
+		WHERE id = $1 AND user_id = $2
+		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+	`, s.ID, s.UserID, s.Name, s.CronExpr, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.UpdatedAt))
+}
+
+func (r *ChatRepository) DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM assistant_schedules WHERE id = $1 AND user_id = $2`, scheduleID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *ChatRepository) MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error {
+	_, err := r.db.Pool.Exec(ctx, `
+		UPDATE assistant_schedules
+		SET last_triggered_at = now(),
+		    enabled = CASE WHEN schedule_type = 'once' THEN FALSE ELSE enabled END,
+		    updated_at = now()
+		WHERE id = $1
+	`, scheduleID)
+	return err
+}
+
+func (r *ChatRepository) scanAssistant(row rowScanner) (chat.Assistant, error) {
+	var a chat.Assistant
+	var mRaw, tRaw []byte
+	err := row.Scan(
+		&a.ID, &a.UserID, &a.Name, &a.AvatarAssetID, &a.Bio, &a.SystemPrompt, &a.ModelName, &mRaw, &tRaw,
+		&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.WorkingMemoryRev, &a.Pinned, &a.Archived,
+		&a.LastMessageAt, &a.CreatedAt, &a.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return chat.Assistant{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return chat.Assistant{}, err
+	}
+	_ = json.Unmarshal(mRaw, &a.ModelConfig)
+	_ = json.Unmarshal(tRaw, &a.ToolConfig)
+	return a, nil
+}
+
+func (r *ChatRepository) scanTemplate(row rowScanner) (chat.AssistantTemplate, error) {
+	var t chat.AssistantTemplate
+	var mRaw, tRaw []byte
+	err := row.Scan(&t.ID, &t.Name, &t.AvatarURL, &t.Bio, &t.SystemPrompt, &t.DefaultModelName, &mRaw, &tRaw, &t.SortOrder, &t.CreatedAt, &t.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return chat.AssistantTemplate{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return chat.AssistantTemplate{}, err
+	}
+	_ = json.Unmarshal(mRaw, &t.DefaultModelConfig)
+	_ = json.Unmarshal(tRaw, &t.DefaultToolConfig)
+	return t, nil
+}
+
+func (r *ChatRepository) scanMessage(row rowScanner) (chat.Message, error) {
+	var m chat.Message
+	var partsRaw, metaRaw []byte
+	err := row.Scan(
+		&m.ID, &m.UserID, &m.AssistantID, &m.Seq, &m.ClientMsgID, &m.Role, &m.SenderType,
+		&m.RunID, &m.ToolCallID, &m.ContentText, &partsRaw, &m.ReplyToSeq, &metaRaw,
+		&m.CreatedAt, &m.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return chat.Message{}, domain.ErrNotFound
+	}
+	if err != nil {
+		return chat.Message{}, err
+	}
+	_ = json.Unmarshal(partsRaw, &m.Parts)
+	m.Metadata = json.RawMessage(metaRaw)
+	return m, nil
+}
+
+func (r *ChatRepository) scanSchedule(row rowScanner) (chat.AssistantSchedule, error) {
+	var s chat.AssistantSchedule
+	err := row.Scan(
+		&s.ID, &s.UserID, &s.AssistantID, &s.TemporalScheduleID, &s.Name, &s.ScheduleType,
+		&s.CronExpr, &s.RunAt, &s.Timezone, &s.PromptPayload, &s.Enabled, &s.LastTriggeredAt,
+		&s.CreatedAt, &s.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return chat.AssistantSchedule{}, domain.ErrNotFound
+	}
+	return s, err
+}

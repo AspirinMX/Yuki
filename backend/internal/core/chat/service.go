@@ -1,0 +1,642 @@
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/dot/pkg/pagination"
+)
+
+// Service implements assistant lifecycle, Telegram-style continuous timeline,
+// multi-device sync, context reset boundaries, and schedule management.
+type Service struct {
+	repo       Repository
+	events     EventPublisher
+	status     StatusReader
+	dispatcher LoopDispatcher
+	schedules  ScheduleManager
+	memInit    WorkingMemoryInitializer
+}
+
+// NewService constructs a chat Service.
+func NewService(
+	repo Repository,
+	events EventPublisher,
+	status StatusReader,
+	dispatcher LoopDispatcher,
+	schedules ScheduleManager,
+	memInit WorkingMemoryInitializer,
+) *Service {
+	return &Service{
+		repo:       repo,
+		events:     events,
+		status:     status,
+		dispatcher: dispatcher,
+		schedules:  schedules,
+		memInit:    memInit,
+	}
+}
+
+// CreateAssistantInput defines parameters to create a new assistant (optionally from a template).
+type CreateAssistantInput struct {
+	TemplateID    *uuid.UUID   `json:"template_id"`
+	Name          string       `json:"name"`
+	AvatarAssetID *uuid.UUID   `json:"avatar_asset_id"`
+	Bio           string       `json:"bio"`
+	SystemPrompt  string       `json:"system_prompt"`
+	ModelName     string       `json:"model_name"`
+	ModelConfig   *ModelConfig `json:"model_config"`
+	ToolConfig    *ToolConfig  `json:"tool_config"`
+	Pinned        bool         `json:"pinned"`
+}
+
+func (s *Service) CreateAssistant(ctx context.Context, userID uuid.UUID, in CreateAssistantInput) (Assistant, error) {
+	modelName := strings.TrimSpace(in.ModelName)
+	modelCfg := DefaultModelConfig()
+	toolCfg := ToolConfig{TavilyEnabled: true, ReviewPolicy: "default"}
+	name := strings.TrimSpace(in.Name)
+	bio := strings.TrimSpace(in.Bio)
+	sysPrompt := strings.TrimSpace(in.SystemPrompt)
+
+	if in.TemplateID != nil {
+		tpl, err := s.repo.GetTemplate(ctx, *in.TemplateID)
+		if err != nil {
+			return Assistant{}, err
+		}
+		if name == "" {
+			name = tpl.Name
+		}
+		if bio == "" {
+			bio = tpl.Bio
+		}
+		if sysPrompt == "" {
+			sysPrompt = tpl.SystemPrompt
+		}
+		if modelName == "" {
+			modelName = tpl.DefaultModelName
+		}
+		modelCfg = tpl.DefaultModelConfig
+		toolCfg = tpl.DefaultToolConfig
+	}
+
+	if name == "" {
+		return Assistant{}, domain.ValidationError("assistant name is required")
+	}
+	if sysPrompt == "" {
+		sysPrompt = "You are a helpful, concise personal assistant."
+	}
+	if modelName == "" {
+		modelName = domain.DefaultModelName
+	}
+	if in.ModelConfig != nil {
+		modelCfg = *in.ModelConfig
+	}
+	if in.ToolConfig != nil {
+		toolCfg = *in.ToolConfig
+	}
+	normalizedCfg, err := modelCfg.NormalizeAndValidate()
+	if err != nil {
+		return Assistant{}, err
+	}
+
+	now := time.Now().UTC()
+	created, err := s.repo.CreateAssistant(ctx, Assistant{
+		ID:            id.New(),
+		UserID:        userID,
+		Name:          name,
+		AvatarAssetID: in.AvatarAssetID,
+		Bio:           bio,
+		SystemPrompt:  sysPrompt,
+		ModelName:     modelName,
+		ModelConfig:   normalizedCfg,
+		ToolConfig:    toolCfg,
+		CurrentEpoch:  1,
+		Pinned:        in.Pinned,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	})
+	if err != nil {
+		return Assistant{}, err
+	}
+	if s.memInit != nil {
+		_ = s.memInit.InitDefaultSections(ctx, userID, created.ID)
+	}
+	created.Status = domain.StatusIdle
+	return created, nil
+}
+
+func (s *Service) GetAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Assistant, error) {
+	a, err := s.repo.GetAssistant(ctx, userID, assistantID)
+	if err != nil {
+		return Assistant{}, err
+	}
+	if s.status != nil {
+		a.Status = s.status.GetAssistantStatus(ctx, a.ID)
+	} else {
+		a.Status = domain.StatusIdle
+	}
+	return a, nil
+}
+
+func (s *Service) ListAssistants(ctx context.Context, userID uuid.UUID, includeArchived bool) ([]Assistant, error) {
+	list, err := s.repo.ListAssistants(ctx, userID, includeArchived)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(list))
+	for _, a := range list {
+		ids = append(ids, a.ID)
+	}
+	latest, _ := s.repo.GetLatestMessagesByAssistants(ctx, userID, ids)
+	for i := range list {
+		if s.status != nil {
+			list[i].Status = s.status.GetAssistantStatus(ctx, list[i].ID)
+		} else {
+			list[i].Status = domain.StatusIdle
+		}
+		if msg, ok := latest[list[i].ID]; ok {
+			m := msg
+			list[i].LastMessage = &m
+		}
+	}
+	return list, nil
+}
+
+// UpdateAssistantInput supports partial updates of assistant persona, model, tools, and pin/archive flags.
+type UpdateAssistantInput struct {
+	Name          *string      `json:"name"`
+	AvatarAssetID *uuid.UUID   `json:"avatar_asset_id"`
+	Bio           *string      `json:"bio"`
+	SystemPrompt  *string      `json:"system_prompt"`
+	ModelName     *string      `json:"model_name"`
+	ModelConfig   *ModelConfig `json:"model_config"`
+	ToolConfig    *ToolConfig  `json:"tool_config"`
+	Pinned        *bool        `json:"pinned"`
+	Archived      *bool        `json:"archived"`
+}
+
+func (s *Service) UpdateAssistant(ctx context.Context, userID, assistantID uuid.UUID, in UpdateAssistantInput) (Assistant, error) {
+	existing, err := s.repo.GetAssistant(ctx, userID, assistantID)
+	if err != nil {
+		return Assistant{}, err
+	}
+	if in.Name != nil {
+		if strings.TrimSpace(*in.Name) == "" {
+			return Assistant{}, domain.ValidationError("name cannot be empty")
+		}
+		existing.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.AvatarAssetID != nil {
+		existing.AvatarAssetID = in.AvatarAssetID
+	}
+	if in.Bio != nil {
+		existing.Bio = strings.TrimSpace(*in.Bio)
+	}
+	if in.SystemPrompt != nil {
+		existing.SystemPrompt = strings.TrimSpace(*in.SystemPrompt)
+	}
+	if in.ModelName != nil && strings.TrimSpace(*in.ModelName) != "" {
+		existing.ModelName = strings.TrimSpace(*in.ModelName)
+	}
+	if in.ModelConfig != nil {
+		norm, err := in.ModelConfig.NormalizeAndValidate()
+		if err != nil {
+			return Assistant{}, err
+		}
+		existing.ModelConfig = norm
+	}
+	if in.ToolConfig != nil {
+		existing.ToolConfig = *in.ToolConfig
+	}
+	if in.Pinned != nil {
+		existing.Pinned = *in.Pinned
+	}
+	if in.Archived != nil {
+		existing.Archived = *in.Archived
+	}
+	existing.UpdatedAt = time.Now().UTC()
+	return s.repo.UpdateAssistant(ctx, existing)
+}
+
+func (s *Service) DeleteAssistant(ctx context.Context, userID, assistantID uuid.UUID) error {
+	return s.repo.DeleteAssistant(ctx, userID, assistantID)
+}
+
+// ResetContext starts a new L0 epoch without deleting historical messages, inserting a visible boundary event.
+func (s *Service) ResetContext(ctx context.Context, userID, assistantID uuid.UUID) (int, Message, error) {
+	newEpoch, err := s.repo.IncrementEpoch(ctx, userID, assistantID)
+	if err != nil {
+		return 0, Message{}, err
+	}
+	msg, err := s.CreateSystemMessage(ctx, userID, assistantID, fmt.Sprintf("已开启新的上下文窗口 (Epoch %d)", newEpoch), []MessagePart{
+		{Type: "context_boundary", Text: fmt.Sprintf("Epoch %d", newEpoch)},
+	})
+	return newEpoch, msg, err
+}
+
+// SendUserMessageInput represents a user message posted from frontend/app.
+type SendUserMessageInput struct {
+	ClientMsgID *string       `json:"client_msg_id"`
+	ContentText string        `json:"content_text"`
+	Parts       []MessagePart `json:"parts"`
+	ReplyToSeq  *int64        `json:"reply_to_seq"`
+}
+
+// SendUserMessage atomically appends a user message, broadcasts it to all user devices,
+// and signals the Temporal AssistantLoopWorkflow.
+func (s *Service) SendUserMessage(ctx context.Context, userID, assistantID uuid.UUID, in SendUserMessageInput) (Message, error) {
+	asst, err := s.repo.GetAssistant(ctx, userID, assistantID)
+	if err != nil {
+		return Message{}, err
+	}
+	text := strings.TrimSpace(in.ContentText)
+	if text == "" && len(in.Parts) == 0 {
+		return Message{}, domain.ValidationError("content_text or parts is required")
+	}
+	parts := in.Parts
+	if len(parts) == 0 {
+		parts = []MessagePart{{Type: "text", Text: text}}
+	}
+	now := time.Now().UTC()
+	msg, existed, err := s.repo.AppendMessage(ctx, Message{
+		ID:          id.New(),
+		UserID:      userID,
+		AssistantID: assistantID,
+		ClientMsgID: in.ClientMsgID,
+		Role:        RoleUser,
+		SenderType:  SenderUser,
+		ContentText: text,
+		Parts:       parts,
+		ReplyToSeq:  in.ReplyToSeq,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	if existed {
+		return msg, nil
+	}
+
+	// User has seen up to their own sent message.
+	_, _, _ = s.repo.MarkRead(ctx, userID, assistantID, msg.Seq)
+
+	if s.events != nil {
+		_ = s.events.PublishEvent(ctx, domain.Event{
+			Type:        domain.EventMessageCreated,
+			UserID:      userID,
+			AssistantID: assistantID,
+			Data:        msg,
+		})
+	}
+	if s.dispatcher != nil {
+		if err := s.dispatcher.SignalUserMessage(ctx, userID, assistantID, msg.Seq, asst.ModelConfig.CoalesceMS); err != nil {
+			return msg, fmt.Errorf("signal assistant loop: %w", err)
+		}
+	}
+	return msg, nil
+}
+
+// CreateAssistantMessage is invoked exclusively by the non-streaming atomic send_message tool.
+func (s *Service) CreateAssistantMessage(ctx context.Context, userID, assistantID uuid.UUID, runID, toolCallID *uuid.UUID, content string, parts []MessagePart, replyToSeq *int64) (Message, error) {
+	text := strings.TrimSpace(content)
+	if text == "" && len(parts) == 0 {
+		return Message{}, domain.ValidationError("message content cannot be empty")
+	}
+	if len(parts) == 0 {
+		parts = []MessagePart{{Type: "text", Text: text}}
+	}
+	now := time.Now().UTC()
+	msg, _, err := s.repo.AppendMessage(ctx, Message{
+		ID:          id.New(),
+		UserID:      userID,
+		AssistantID: assistantID,
+		Role:        RoleAssistant,
+		SenderType:  SenderSendMessage,
+		RunID:       runID,
+		ToolCallID:  toolCallID,
+		ContentText: text,
+		Parts:       parts,
+		ReplyToSeq:  replyToSeq,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	if s.events != nil {
+		_ = s.events.PublishEvent(ctx, domain.Event{
+			Type:        domain.EventMessageCreated,
+			UserID:      userID,
+			AssistantID: assistantID,
+			Data:        msg,
+		})
+		if unread, err := s.repo.CountUnread(ctx, userID, assistantID); err == nil {
+			_ = s.events.PublishEvent(ctx, domain.Event{
+				Type:        domain.EventAssistantUnread,
+				UserID:      userID,
+				AssistantID: assistantID,
+				Data: map[string]any{
+					"last_seq":     msg.Seq,
+					"unread_count": unread,
+				},
+			})
+		}
+	}
+	return msg, nil
+}
+
+// CreateSystemMessage records a visible system event bubble (context boundary or hard-stop notice).
+func (s *Service) CreateSystemMessage(ctx context.Context, userID, assistantID uuid.UUID, content string, parts []MessagePart) (Message, error) {
+	now := time.Now().UTC()
+	if len(parts) == 0 {
+		parts = []MessagePart{{Type: "text", Text: content}}
+	}
+	msg, _, err := s.repo.AppendMessage(ctx, Message{
+		ID:          id.New(),
+		UserID:      userID,
+		AssistantID: assistantID,
+		Role:        RoleSystemEvent,
+		SenderType:  SenderSystem,
+		ContentText: content,
+		Parts:       parts,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	})
+	if err != nil {
+		return Message{}, err
+	}
+	if s.events != nil {
+		_ = s.events.PublishEvent(ctx, domain.Event{
+			Type:        domain.EventMessageCreated,
+			UserID:      userID,
+			AssistantID: assistantID,
+			Data:        msg,
+		})
+	}
+	return msg, nil
+}
+
+func (s *Service) ListMessages(ctx context.Context, userID, assistantID uuid.UUID, beforeSeq, afterSeq *int64, limit int) ([]Message, error) {
+	limit = pagination.ClampLimit(limit, 50, 200)
+	return s.repo.ListMessages(ctx, userID, assistantID, beforeSeq, afterSeq, limit)
+}
+
+func (s *Service) ListMessagesRange(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]Message, error) {
+	limit = pagination.ClampLimit(limit, 50, 200)
+	return s.repo.ListMessagesRange(ctx, userID, assistantID, fromSeq, toSeq, limit)
+}
+
+func (s *Service) MarkRead(ctx context.Context, userID, assistantID uuid.UUID, lastReadSeq int64) (int64, int64, error) {
+	newRead, unread, err := s.repo.MarkRead(ctx, userID, assistantID, lastReadSeq)
+	if err != nil {
+		return 0, 0, err
+	}
+	if s.events != nil {
+		_ = s.events.PublishEvent(ctx, domain.Event{
+			Type:        domain.EventAssistantUnread,
+			UserID:      userID,
+			AssistantID: assistantID,
+			Data: map[string]any{
+				"last_read_seq": newRead,
+				"unread_count":  unread,
+			},
+		})
+	}
+	return newRead, unread, nil
+}
+
+func (s *Service) SyncBootstrap(ctx context.Context, userID uuid.UUID) (BootstrapPayload, error) {
+	list, err := s.ListAssistants(ctx, userID, false)
+	if err != nil {
+		return BootstrapPayload{}, err
+	}
+	return BootstrapPayload{
+		ServerTime: time.Now().UTC(),
+		Assistants: list,
+	}, nil
+}
+
+func (s *Service) SyncDelta(ctx context.Context, userID uuid.UUID, cursors map[uuid.UUID]int64, limitPerAssistant int) ([]AssistantDelta, error) {
+	limitPerAssistant = pagination.ClampLimit(limitPerAssistant, 100, 200)
+	list, err := s.repo.ListAssistants(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	deltas := make([]AssistantDelta, 0, len(list))
+	for _, a := range list {
+		after := cursors[a.ID]
+		if a.LastSeq <= after {
+			continue
+		}
+		msgs, err := s.repo.ListMessages(ctx, userID, a.ID, nil, &after, limitPerAssistant)
+		if err != nil {
+			return nil, err
+		}
+		deltas = append(deltas, AssistantDelta{
+			AssistantID: a.ID,
+			LastSeq:     a.LastSeq,
+			LastReadSeq: a.LastReadSeq,
+			UnreadCount: a.UnreadCount,
+			Messages:    msgs,
+		})
+	}
+	return deltas, nil
+}
+
+// ===== Assistant Templates (Admin + User read) =====
+
+func (s *Service) ListTemplates(ctx context.Context) ([]AssistantTemplate, error) {
+	return s.repo.ListTemplates(ctx)
+}
+
+func (s *Service) CreateTemplate(ctx context.Context, tpl AssistantTemplate) (AssistantTemplate, error) {
+	if strings.TrimSpace(tpl.Name) == "" {
+		return AssistantTemplate{}, domain.ValidationError("template name is required")
+	}
+	if tpl.DefaultModelName == "" {
+		tpl.DefaultModelName = domain.DefaultModelName
+	}
+	norm, err := tpl.DefaultModelConfig.NormalizeAndValidate()
+	if err != nil {
+		return AssistantTemplate{}, err
+	}
+	tpl.ID = id.New()
+	tpl.DefaultModelConfig = norm
+	now := time.Now().UTC()
+	tpl.CreatedAt = now
+	tpl.UpdatedAt = now
+	return s.repo.CreateTemplate(ctx, tpl)
+}
+
+func (s *Service) UpdateTemplate(ctx context.Context, tpl AssistantTemplate) (AssistantTemplate, error) {
+	norm, err := tpl.DefaultModelConfig.NormalizeAndValidate()
+	if err != nil {
+		return AssistantTemplate{}, err
+	}
+	tpl.DefaultModelConfig = norm
+	tpl.UpdatedAt = time.Now().UTC()
+	return s.repo.UpdateTemplate(ctx, tpl)
+}
+
+func (s *Service) DeleteTemplate(ctx context.Context, tplID uuid.UUID) error {
+	return s.repo.DeleteTemplate(ctx, tplID)
+}
+
+// ===== Schedules =====
+
+type CreateScheduleInput struct {
+	Name          string     `json:"name"`
+	ScheduleType  string     `json:"schedule_type"` // cron | once
+	CronExpr      string     `json:"cron_expr"`
+	RunAt         *time.Time `json:"run_at"`
+	Timezone      string     `json:"timezone"`
+	PromptPayload string     `json:"prompt_payload"`
+	Enabled       *bool      `json:"enabled"`
+}
+
+func (s *Service) CreateSchedule(ctx context.Context, userID, assistantID uuid.UUID, in CreateScheduleInput) (AssistantSchedule, error) {
+	if _, err := s.repo.GetAssistant(ctx, userID, assistantID); err != nil {
+		return AssistantSchedule{}, err
+	}
+	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.PromptPayload) == "" {
+		return AssistantSchedule{}, domain.ValidationError("name and prompt_payload are required")
+	}
+	switch in.ScheduleType {
+	case ScheduleTypeCron:
+		if strings.TrimSpace(in.CronExpr) == "" {
+			return AssistantSchedule{}, domain.ValidationError("cron_expr is required for cron schedules")
+		}
+	case ScheduleTypeOnce:
+		if in.RunAt == nil || in.RunAt.Before(time.Now().UTC().Add(-1*time.Minute)) {
+			return AssistantSchedule{}, domain.ValidationError("future run_at is required for once schedules")
+		}
+	default:
+		return AssistantSchedule{}, domain.ValidationError("schedule_type must be cron or once")
+	}
+	tz := strings.TrimSpace(in.Timezone)
+	if tz == "" {
+		tz = "Asia/Shanghai"
+	}
+	if _, err := time.LoadLocation(tz); err != nil {
+		return AssistantSchedule{}, domain.ValidationError("invalid timezone %q", tz)
+	}
+	enabled := true
+	if in.Enabled != nil {
+		enabled = *in.Enabled
+	}
+	schedID := id.New()
+	now := time.Now().UTC()
+	sched := AssistantSchedule{
+		ID:                 schedID,
+		UserID:             userID,
+		AssistantID:        assistantID,
+		TemporalScheduleID: fmt.Sprintf("sched:%s:%s", assistantID.String(), schedID.String()),
+		Name:               strings.TrimSpace(in.Name),
+		ScheduleType:       in.ScheduleType,
+		CronExpr:           strings.TrimSpace(in.CronExpr),
+		RunAt:              in.RunAt,
+		Timezone:           tz,
+		PromptPayload:      strings.TrimSpace(in.PromptPayload),
+		Enabled:            enabled,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	created, err := s.repo.CreateSchedule(ctx, sched)
+	if err != nil {
+		return AssistantSchedule{}, err
+	}
+	if s.schedules != nil {
+		if err := s.schedules.UpsertTemporalSchedule(ctx, created); err != nil {
+			_ = s.repo.DeleteSchedule(ctx, userID, created.ID)
+			return AssistantSchedule{}, fmt.Errorf("register temporal schedule: %w", err)
+		}
+	}
+	return created, nil
+}
+
+func (s *Service) ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]AssistantSchedule, error) {
+	return s.repo.ListSchedules(ctx, userID, assistantID)
+}
+
+type UpdateScheduleInput struct {
+	Name          *string    `json:"name"`
+	CronExpr      *string    `json:"cron_expr"`
+	RunAt         *time.Time `json:"run_at"`
+	Timezone      *string    `json:"timezone"`
+	PromptPayload *string    `json:"prompt_payload"`
+	Enabled       *bool      `json:"enabled"`
+}
+
+func (s *Service) UpdateSchedule(ctx context.Context, userID, scheduleID uuid.UUID, in UpdateScheduleInput) (AssistantSchedule, error) {
+	existing, err := s.repo.GetSchedule(ctx, userID, scheduleID)
+	if err != nil {
+		return AssistantSchedule{}, err
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
+		existing.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.CronExpr != nil {
+		existing.CronExpr = strings.TrimSpace(*in.CronExpr)
+	}
+	if in.RunAt != nil {
+		existing.RunAt = in.RunAt
+	}
+	if in.Timezone != nil && strings.TrimSpace(*in.Timezone) != "" {
+		if _, err := time.LoadLocation(*in.Timezone); err != nil {
+			return AssistantSchedule{}, domain.ValidationError("invalid timezone %q", *in.Timezone)
+		}
+		existing.Timezone = strings.TrimSpace(*in.Timezone)
+	}
+	if in.PromptPayload != nil && strings.TrimSpace(*in.PromptPayload) != "" {
+		existing.PromptPayload = strings.TrimSpace(*in.PromptPayload)
+	}
+	if in.Enabled != nil {
+		existing.Enabled = *in.Enabled
+	}
+	existing.UpdatedAt = time.Now().UTC()
+	updated, err := s.repo.UpdateSchedule(ctx, existing)
+	if err != nil {
+		return AssistantSchedule{}, err
+	}
+	if s.schedules != nil {
+		if err := s.schedules.UpsertTemporalSchedule(ctx, updated); err != nil {
+			return AssistantSchedule{}, err
+		}
+	}
+	return updated, nil
+}
+
+func (s *Service) DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error {
+	existing, err := s.repo.GetSchedule(ctx, userID, scheduleID)
+	if err != nil {
+		return err
+	}
+	if s.schedules != nil {
+		_ = s.schedules.DeleteTemporalSchedule(ctx, existing.TemporalScheduleID)
+	}
+	return s.repo.DeleteSchedule(ctx, userID, scheduleID)
+}
+
+func (s *Service) MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error {
+	return s.repo.MarkScheduleTriggered(ctx, scheduleID)
+}
+
+// MarshalParts helper for JSON encoding.
+func MarshalParts(parts []MessagePart) []byte {
+	if parts == nil {
+		return []byte("[]")
+	}
+	b, err := json.Marshal(parts)
+	if err != nil {
+		return []byte("[]")
+	}
+	return b
+}
