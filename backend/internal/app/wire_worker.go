@@ -7,11 +7,17 @@ import (
 
 	sdkworker "go.temporal.io/sdk/worker"
 
+	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
 	"github.com/AspirinMX/dot/internal/adapter/temporal"
+	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/agent/tools"
+	"github.com/AspirinMX/dot/internal/core/chat"
+	delivtemporal "github.com/AspirinMX/dot/internal/delivery/temporal"
 )
 
 // WorkerApp holds wired dependencies for cmd/worker.
@@ -26,7 +32,7 @@ type WorkerApp struct {
 	StopTracer func(context.Context) error
 }
 
-// BuildWorker constructs and wires the Temporal worker process.
+// BuildWorker constructs and wires the Temporal worker hosting AssistantLoopWorkflow & Activities.
 func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 	stopTracer, err := telemetry.InitTracer(ctx, cfg.OTELServiceName+"-worker", cfg.OTELEnabled)
@@ -69,8 +75,46 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		_ = stopTracer(ctx)
 		return nil, err
 	}
+	dispatcher := temporal.NewDispatcher(tc, cfg.AgentIdleTimeout)
+
+	accountRepo := postgres.NewAccountRepository(db)
+	chatRepo := postgres.NewChatRepository(db)
+	agentRepo := postgres.NewAgentRepository(db)
+
+	accountSvc := account.NewService(accountRepo, rdb, account.Config{
+		JWTSecret:  cfg.JWTSecret,
+		AccessTTL:  cfg.JWTAccessTTL,
+		RefreshTTL: cfg.JWTRefreshTTL,
+	})
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, nil)
+	llmClient := openai.NewClient(openai.Config{
+		APIKey:  cfg.OpenAIAPIKey,
+		BaseURL: cfg.OpenAIBaseURL,
+	})
+	userMeta := userMetaBridge{accounts: accountSvc}
+	agentEngine := agent.NewEngine(agent.EngineDeps{
+		Config: agent.EngineConfig{
+			CompactModel:           cfg.CompactModel,
+			CompactReasoningEffort: cfg.CompactReasoningEffort,
+			CuratorModel:           cfg.CuratorModel,
+			CuratorReasoningEffort: cfg.CuratorReasoningEffort,
+		},
+		Store:    agentRepo,
+		LLM:      llmClient,
+		Chat:     chatSvc,
+		UserMeta: userMeta,
+		Realtime: rdb,
+		Tools: []agent.Tool{
+			tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+			tools.NewTimelineReadTool(chatSvc),
+		},
+	})
 
 	w := sdkworker.New(tc.SDK, cfg.TemporalTaskQueue, sdkworker.Options{})
+	delivtemporal.Register(w, &delivtemporal.Activities{
+		Engine:   agentEngine,
+		Signaler: dispatcher,
+	})
 
 	return &WorkerApp{
 		Config:     cfg,

@@ -6,13 +6,38 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
+
+	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
 	"github.com/AspirinMX/dot/internal/adapter/temporal"
+	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/agent/tools"
+	"github.com/AspirinMX/dot/internal/core/chat"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
+	"github.com/AspirinMX/dot/internal/delivery/ws"
 )
+
+// userMetaBridge adapts core/account.Service to core/agent.UserMetaReader without cross-core coupling.
+type userMetaBridge struct {
+	accounts *account.Service
+}
+
+func (b userMetaBridge) GetUserTimezone(ctx context.Context, userID uuid.UUID) string {
+	u, err := b.accounts.GetMe(ctx, userID)
+	if err != nil || u.Settings.Timezone == "" {
+		return "Asia/Shanghai"
+	}
+	return u.Settings.Timezone
+}
+
+func (b userMetaBridge) ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error) {
+	return b.accounts.ListActivePushTokens(ctx, userID)
+}
 
 // APIApp holds wired dependencies for cmd/api.
 type APIApp struct {
@@ -26,7 +51,7 @@ type APIApp struct {
 	StopTracer func(context.Context) error
 }
 
-// BuildAPI constructs and wires the HTTP + WebSocket API process.
+// BuildAPI constructs and wires the HTTP + Client WebSocket API process.
 func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 	stopTracer, err := telemetry.InitTracer(ctx, cfg.OTELServiceName+"-api", cfg.OTELEnabled)
@@ -72,6 +97,44 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		_ = stopTracer(ctx)
 		return nil, err
 	}
+	dispatcher := temporal.NewDispatcher(tc, cfg.AgentIdleTimeout)
+
+	// Repositories
+	accountRepo := postgres.NewAccountRepository(db)
+	chatRepo := postgres.NewChatRepository(db)
+	agentRepo := postgres.NewAgentRepository(db)
+
+	// Core services
+	accountSvc := account.NewService(accountRepo, rdb, account.Config{
+		JWTSecret:  cfg.JWTSecret,
+		AccessTTL:  cfg.JWTAccessTTL,
+		RefreshTTL: cfg.JWTRefreshTTL,
+	})
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, nil)
+	llmClient := openai.NewClient(openai.Config{
+		APIKey:  cfg.OpenAIAPIKey,
+		BaseURL: cfg.OpenAIBaseURL,
+	})
+	userMeta := userMetaBridge{accounts: accountSvc}
+	agentEngine := agent.NewEngine(agent.EngineDeps{
+		Config: agent.EngineConfig{
+			CompactModel:           cfg.CompactModel,
+			CompactReasoningEffort: cfg.CompactReasoningEffort,
+			CuratorModel:           cfg.CuratorModel,
+			CuratorReasoningEffort: cfg.CuratorReasoningEffort,
+		},
+		Store:    agentRepo,
+		LLM:      llmClient,
+		Chat:     chatSvc,
+		UserMeta: userMeta,
+		Realtime: rdb,
+		Tools: []agent.Tool{
+			tools.NewSendMessageTool(chatSvc, userMeta, rdb, nil),
+			tools.NewTimelineReadTool(chatSvc),
+		},
+	})
+
+	wsHub := ws.NewHub(accountSvc, chatSvc, rdb, logger, cfg.CORSAllowedOrigins)
 
 	engine := httpapi.NewEngine(httpapi.ServerOptions{
 		AppEnv:             cfg.AppEnv,
@@ -83,6 +146,14 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 			{Name: "rustfs", Check: rfs.Ping},
 			{Name: "temporal", Check: tc.Ping},
 		},
+	})
+
+	httpapi.RegisterV1Routes(engine, httpapi.RoutesDeps{
+		Accounts:   accountSvc,
+		Chat:       chatSvc,
+		Agent:      agentEngine,
+		Dispatcher: dispatcher,
+		WSHandler:  wsHub.HandleWS,
 	})
 
 	srv := &http.Server{

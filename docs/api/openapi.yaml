@@ -1,25 +1,199 @@
 openapi: 3.1.0
 info:
   title: Dot API
-  version: 0.1.0
+  version: 0.2.0
   description: >
     Multi-user Telegram-like personal Agent platform API serving frontend/app (Expo)
     and frontend/admin (Next.js). OpenAPI specs live exclusively under docs/api/.
 servers:
   - url: http://localhost:8080
     description: Local development server
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ReasoningEffort:
+      type: string
+      enum: [none, low, medium, high, xhigh, max]
+    ModelConfig:
+      type: object
+      properties:
+        max_input_tokens: { type: integer, default: 272000, maximum: 272000 }
+        max_output_tokens: { type: integer, default: 128000, maximum: 128000 }
+        compact_ratio: { type: number, default: 0.8 }
+        reasoning_effort: { $ref: "#/components/schemas/ReasoningEffort" }
+        soft_step_warn: { type: integer, default: 500 }
+        hard_step_grace: { type: integer, default: 50 }
+        coalesce_ms: { type: integer, default: 800 }
 paths:
   /healthz:
     get:
       summary: Process liveness probe
-      responses:
-        "200":
-          description: Service is alive
+      responses: { "200": { description: Alive } }
   /readyz:
     get:
       summary: Dependency readiness probe (Postgres, Redis, RustFS, Temporal)
       responses:
-        "200":
-          description: All dependencies are healthy
-        "503":
-          description: One or more dependencies are degraded
+        "200": { description: Ready }
+        "503": { description: Degraded }
+  /api/v1/auth/register:
+    post:
+      summary: Register a new user with a valid invite code (atomic redemption)
+      responses: { "201": { description: Registered and issued auth tokens } }
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate with email/username and password
+      responses: { "200": { description: Authenticated } }
+  /api/v1/auth/refresh:
+    post:
+      summary: Rotate refresh token and issue a fresh token pair
+      responses: { "200": { description: Refreshed } }
+  /api/v1/auth/logout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke current device session
+      responses: { "204": { description: Logged out } }
+  /api/v1/auth/ws-ticket:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Issue 30-second one-time WebSocket handshake ticket
+      responses: { "200": { description: Ticket issued } }
+  /api/v1/ws:
+    get:
+      summary: Upgrade to multiplexed client WebSocket using ?ticket=...
+      responses: { "101": { description: Switching Protocols } }
+  /api/v1/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get authenticated user profile
+      responses: { "200": { description: User profile } }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update profile and timezone/locale settings
+      responses: { "200": { description: Updated profile } }
+  /api/v1/devices/{device_id}/push-token:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Register or clear Expo Push Token for a user device
+      responses: { "204": { description: Updated } }
+  /api/v1/sync/bootstrap:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Telegram-style initial load of assistants, unread counts, last messages, and live statuses
+      responses: { "200": { description: Bootstrap payload } }
+  /api/v1/sync/delta:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Fetch missed atomic messages per assistant after seq cursors
+      responses: { "200": { description: Delta payload } }
+  /api/v1/assistant-templates:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List curated assistant templates
+      responses: { "200": { description: Template list } }
+  /api/v1/assistants:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List assistants for current user
+      responses: { "200": { description: Assistant list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a new assistant (optionally from template_id)
+      responses: { "201": { description: Created assistant } }
+  /api/v1/assistants/{id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get assistant details
+      responses: { "200": { description: Assistant } }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update assistant configuration
+      responses: { "200": { description: Updated assistant } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete assistant
+      responses: { "204": { description: Deleted } }
+  /api/v1/assistants/{id}/context:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect current epoch token usage vs 80% compact threshold and cache hit ratio
+      responses: { "200": { description: Context status } }
+  /api/v1/assistants/{id}/context/compact:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Trigger self-sent synchronous Compact manually
+      responses: { "200": { description: Compact checkpoint created } }
+  /api/v1/assistants/{id}/context/reset:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Start a new context epoch with a visible boundary message without deleting chat history
+      responses: { "200": { description: Context reset } }
+  /api/v1/assistants/{id}/messages:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Bidirectional cursor pagination (before_seq / after_seq / limit)
+      responses: { "200": { description: Message list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Append an idempotent user message and signal the assistant loop
+      responses: { "201": { description: Message persisted } }
+  /api/v1/assistants/{id}/read:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Advance last_read_seq watermark and broadcast unread update
+      responses: { "200": { description: Read watermark updated } }
+  /api/v1/assistants/{id}/runs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List agent runs for an assistant
+      responses: { "200": { description: Run list } }
+  /api/v1/runs/{run_id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get agent run summary
+      responses: { "200": { description: Agent run } }
+  /api/v1/runs/{run_id}/trace:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect persisted system_reminders and tool_calls for a run
+      responses: { "200": { description: Run trace } }
+  /api/v1/runs/{run_id}/cancel:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Request cancellation of an active agent run
+      responses: { "202": { description: Cancel requested } }
+  /api/v1/admin/invite-codes:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List invite codes (admin)
+      responses: { "200": { description: Invite codes } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create one or batch invite codes (admin)
+      responses: { "201": { description: Created invite codes } }
+  /api/v1/admin/invite-codes/{id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Inspect an invite code and its redemptions (admin)
+      responses: { "200": { description: Invite code detail } }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update/disable invite code (admin)
+      responses: { "200": { description: Updated invite code } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete invite code (admin)
+      responses: { "204": { description: Deleted } }
+  /api/v1/admin/users:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List and search users (admin)
+      responses: { "200": { description: User list } }
+  /api/v1/admin/users/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update user role or active/suspended status (admin)
+      responses: { "200": { description: Updated user } }

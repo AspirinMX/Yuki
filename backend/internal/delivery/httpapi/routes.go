@@ -1,0 +1,86 @@
+package httpapi
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/AspirinMX/dot/internal/core/account"
+	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/dot/internal/core/chat"
+)
+
+// RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
+type RoutesDeps struct {
+	Accounts   *account.Service
+	Chat       *chat.Service
+	Agent      *agent.Engine
+	Dispatcher chat.LoopDispatcher
+	WSHandler  gin.HandlerFunc
+}
+
+// RegisterV1Routes mounts all User and Admin /api/v1 endpoints onto the Gin engine.
+func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
+	v1 := r.Group("/api/v1")
+
+	ah := &accountHandler{svc: deps.Accounts}
+	ch := &chatHandler{svc: deps.Chat}
+	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
+
+	// Public auth endpoints
+	authGroup := v1.Group("/auth")
+	{
+		authGroup.POST("/register", ah.register)
+		authGroup.POST("/login", ah.login)
+		authGroup.POST("/refresh", ah.refresh)
+	}
+
+	// Client WebSocket (authenticated via one-time Redis ticket query param)
+	if deps.WSHandler != nil {
+		v1.GET("/ws", deps.WSHandler)
+	}
+
+	// Authenticated User routes
+	authed := v1.Group("")
+	authed.Use(RequireAuth(deps.Accounts))
+	{
+		authed.POST("/auth/logout", ah.logout)
+		authed.POST("/auth/ws-ticket", ah.issueWSTicket)
+		authed.GET("/me", ah.getMe)
+		authed.PATCH("/me", ah.updateMe)
+		authed.PUT("/devices/:device_id/push-token", ah.upsertPushToken)
+
+		authed.GET("/sync/bootstrap", ch.syncBootstrap)
+		authed.GET("/sync/delta", ch.syncDelta)
+		authed.GET("/assistant-templates", ch.listTemplates)
+
+		authed.GET("/assistants", ch.listAssistants)
+		authed.POST("/assistants", ch.createAssistant)
+		authed.GET("/assistants/:id", ch.getAssistant)
+		authed.PATCH("/assistants/:id", ch.updateAssistant)
+		authed.DELETE("/assistants/:id", ch.deleteAssistant)
+		authed.POST("/assistants/:id/context/reset", ch.resetContext)
+		authed.GET("/assistants/:id/context", agh.getContextStatus)
+		authed.POST("/assistants/:id/context/compact", agh.compactContext)
+		authed.GET("/assistants/:id/messages", ch.listMessages)
+		authed.POST("/assistants/:id/messages", ch.sendMessage)
+		authed.POST("/assistants/:id/read", ch.markRead)
+		authed.GET("/assistants/:id/runs", agh.listRuns)
+
+		authed.GET("/runs/:run_id", agh.getRun)
+		authed.GET("/runs/:run_id/trace", agh.getRunTrace)
+		authed.POST("/runs/:run_id/cancel", agh.cancelRun)
+	}
+
+	// Admin routes (RBAC role == admin)
+	adminGroup := authed.Group("/admin")
+	adminGroup.Use(RequireAdmin())
+	{
+		adminGroup.GET("/invite-codes", ah.adminListInvites)
+		adminGroup.POST("/invite-codes", ah.adminCreateInvites)
+		adminGroup.GET("/invite-codes/:id", ah.adminGetInvite)
+		adminGroup.PATCH("/invite-codes/:id", ah.adminUpdateInvite)
+		adminGroup.DELETE("/invite-codes/:id", ah.adminDeleteInvite)
+
+		adminGroup.GET("/users", ah.adminListUsers)
+		adminGroup.PATCH("/users/:id", ah.adminUpdateUser)
+	}
+}
