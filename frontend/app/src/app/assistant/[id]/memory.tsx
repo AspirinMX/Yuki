@@ -1,0 +1,231 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BentoCard } from '@/components/glass/bento-card';
+import { GlassConfirmModal } from '@/components/glass/glass-modal';
+import { GlassStage } from '@/components/glass/glass-stage';
+import { JellyPressable } from '@/components/glass/jelly-pressable';
+import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
+import { AppIcon } from '@/components/ui/app-icon';
+import { dotApi } from '@/lib/api/dot';
+import type { WorkingMemoryEntry, WorkingMemorySection } from '@/lib/types/api';
+import { useAppTheme } from '@/theme/theme-provider';
+import { Radii } from '@/theme/tokens';
+
+export default function AssistantMemoryScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const assistantId = Array.isArray(id) ? id[0] : id;
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { palette } = useAppTheme();
+
+  const [sections, setSections] = useState<WorkingMemorySection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<WorkingMemoryEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadMemory = useCallback(async () => {
+    if (!assistantId) return;
+    try {
+      const tree = await dotApi.getWorkingMemory(assistantId);
+      setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
+    } catch {
+      setSections([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [assistantId]);
+
+  useEffect(() => {
+    if (!assistantId) return;
+    let active = true;
+    dotApi
+      .getWorkingMemory(assistantId)
+      .then((tree) => {
+        if (active) {
+          setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
+        }
+      })
+      .catch(() => {
+        if (active) setSections([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [assistantId]);
+
+  const handleConfirmDelete = async () => {
+    if (!assistantId || !deleteTarget) return;
+    setDeleting(true);
+    try {
+      await dotApi.deleteWorkingMemoryEntry(assistantId, deleteTarget.id);
+      setDeleteTarget(null);
+      await loadMemory();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const topOverlay = (
+    <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+      <JellyPressable compact onPress={() => router.back()}>
+        <LiquidGlassSurface
+          variant="island"
+          radius={Radii.pill}
+          floating
+          contentStyle={styles.navCircle}
+        >
+          <AppIcon name="back" size={20} color={palette.text} />
+        </LiquidGlassSurface>
+      </JellyPressable>
+
+      <LiquidGlassSurface
+        variant="island"
+        radius={Radii.pill}
+        floating
+        contentStyle={styles.titlePill}
+      >
+        <Text style={[styles.titlePillText, { color: palette.text }]}>助手记忆</Text>
+      </LiquidGlassSurface>
+
+      <View style={styles.navPlaceholder} />
+    </View>
+  );
+
+  return (
+    <GlassStage overlay={topOverlay}>
+      <ScrollView
+        contentContainerStyle={{
+          paddingTop: insets.top + 68,
+          paddingHorizontal: 16,
+          paddingBottom: insets.bottom + 36,
+          gap: 12,
+        }}
+      >
+        {loading ? (
+          <View style={styles.centerPad}>
+            <ActivityIndicator size="small" color={palette.accent} />
+          </View>
+        ) : sections.length === 0 ? (
+          <BentoCard padding={28}>
+            <View style={styles.emptyBox}>
+              <View style={[styles.emptyIcon, { backgroundColor: palette.successSoft }]}>
+                <AppIcon name="brain" size={26} color={palette.success} />
+              </View>
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>暂无记住的内容</Text>
+            </View>
+          </BentoCard>
+        ) : (
+          sections.map((sec) => (
+            <BentoCard key={sec.id} padding={16} contentStyle={styles.secStack}>
+              <Text style={[styles.secTitle, { color: palette.textSecondary }]}>{sec.title}</Text>
+              {(sec.entries ?? []).map((entry, idx) => (
+                <View key={entry.id}>
+                  {idx > 0 ? (
+                    <View style={[styles.sep, { backgroundColor: palette.divider }]} />
+                  ) : null}
+                  <View style={styles.entryRow}>
+                    <Text style={[styles.entryText, { color: palette.text }]}>{entry.content}</Text>
+                    <JellyPressable
+                      compact
+                      hitSlop={8}
+                      onPress={() => setDeleteTarget(entry)}
+                    >
+                      <AppIcon name="trash" size={16} color={palette.textTertiary} />
+                    </JellyPressable>
+                  </View>
+                </View>
+              ))}
+            </BentoCard>
+          ))
+        )}
+      </ScrollView>
+
+      <GlassConfirmModal
+        visible={deleteTarget !== null}
+        title="忘记这条记忆"
+        message="移除后助手将不再主动记住此内容。"
+        confirmText="移除"
+        loading={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </GlassStage>
+  );
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 20,
+  },
+  navCircle: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navPlaceholder: { width: 44 },
+  titlePill: {
+    paddingHorizontal: 18,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titlePillText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  centerPad: {
+    paddingVertical: 64,
+    alignItems: 'center',
+  },
+  emptyBox: {
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyIcon: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  secStack: {
+    gap: 10,
+  },
+  secTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  sep: {
+    height: 1,
+    marginBottom: 10,
+  },
+  entryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  entryText: {
+    flex: 1,
+    fontSize: 14.5,
+    lineHeight: 21,
+  },
+});
