@@ -176,3 +176,29 @@
 2. **宿主机/Guest SELinux AVC 实时采集守护回传待部署对接**：`core/sandbox.HandleSELinuxAVC` 与 `dot-sandboxd` 的 `GET /v1/security/avc` 已就绪，但在开启 SELinux Enforcing 的宿主机/microVM 上，仍需在生产部署阶段配齐宿主机 `auditd` 日志采集器（或 `cmd/audit-sink` / CubeSandbox 宿主机 agent 周期轮询/推送）将真实内核 `avc: denied` 日志路由至 `HandleSELinuxAVC` 或 `dot.audit.events.v1`。
 3. **ClickHouse 生产高可用与 RustFS 生命周期策略自动化**：当前 `docker-compose.yaml` 与 `infra/clickhouse/init.sql` 面向单节点开发/中小规模部署（`MergeTree` + 90 天 TTL）；生产多副本集群需切换为 `ReplicatedMergeTree` + ClickHouse Keeper，并在 RustFS Bucket 侧配置 `audit/llm-raw/` 与 `audit/archive/` 前缀的 365 天自动过期 Lifecycle Rule，同时补充 `audit_outbox_events` 周期性历史清理任务（如保留 7 天后批量 `DELETE`）。
 4. **管理后台前端 UI 与审计哈希链离线巡检 CLI 待对接**：后端已完整交付 `GET /api/v1/admin/audit-logs`、`GET /api/v1/admin/risk-policies`、`POST /api/v1/admin/risk-policies/dispatch`，但 `frontend/admin`（Next.js 管理后台）尚未新增对应的低频安全审计列表页与风控策略编辑/下发表单；同时离线校验 `audit_events` 全链 `prev_hash`/`event_hash` 完整性的独立巡检子命令可在后续迭代补充。
+
+---
+
+### Round 3（全栈真机联调与 Xray 26 gRPC 修复）— 2026-12-02
+
+#### 本轮改动
+1. **Podman + SELinux 基础设施全栈拉起与 `docker-compose.yaml` 兼容修复**：
+   - `docker-compose.yaml`：为全部 5 处只读 Bind Mount 补充 `:ro,z` SELinux relabel 标记（兼容标准 Docker 与 SELinux Enforcing 宿主机 Podman），为 `elasticsearch` 和 `xray-egress` 构建项显式声明 `image` 与 `build.network: host`；
+   - 拉起全部 10 个中间件容器（PG17、Redis、RustFS、Temporal + UI、ES8、Kafka KRaft、Debezium、ClickHouse 24.8、带 Loyalsoldier + Chocolate4U `geosite.dat`/`geoip.dat` 的 Xray 26.11.9），完成 DB 迁移、Kafka 3 Topic 初始化（含 `dot.risk.policy.v1` `cleanup.policy=compact`）与双 Debezium Connector 注册运行。
+2. **修复 Xray 26.11.9 动态风控规则 gRPC 同步协议与路由兜底缺陷**：
+   - `backend/internal/adapter/xray/client.go` & `client_test.go`：对照上游 `XTLS/Xray-core` 26 官方 `app/router/config.proto`、`common/geodata/geodat.proto` 与 `app/router/router.go`，修复 4 处联调暴露的真实 Bug：
+     1. 修正 `RoutingRule` Wire 字段号（`inbound_tag=8`、`protocol=9`、`rule_tag=19`，修复旧值 `7/16/18` 导致的 `proto: cannot parse invalid wire-format data`）；
+     2. 升级 `domain`（字段 2）与 `ip`（字段 10）为 Xray 26 `DomainRule` / `IPRule` 封装，并原生支持动态下发 `geosite:` / `geoip:` / `ext:` 规则；
+     3. 按条件分类拆分为独立 `rule_tag`（`-domains` / `-ips` / `-ports` / `-bittorrent`）满足 Xray 禁止重复 `ruleTag` 约束，并新增 `ListRules` 巡检方法；
+     4. 将 `AddRuleRequest.shouldAppend` 设为 `true`，避免 `false` 清空静态 `xray-api` / `direct-rustfs` / `geosite` 基线规则；
+   - `infra/xray/sandbox-egress.json`：移除末尾冗余的 `network: tcp,udp -> direct-public` 兜底规则，修复 `IPIfNonMatch` 二阶段 DNS 解析后私有 IP SSRF 阻断被提前短路以及动态追加规则无法命中的问题（未命中规则自然回落至默认第一个 outbound `direct-public`）。
+3. **端到端全链路联调验证结果（39/39 通过）**：
+   - 后端 4 进程（`cmd/{api,worker,indexer,audit-sink}`）全部在线，`/healthz` & `/readyz`（PG/Redis/RustFS/Temporal/ES 五项全 `ok`）；
+   - 端到端验证：邀请码注册 + Refresh Token 轮换 + `sync/bootstrap` + Assistant/Working-Memory + Temporal Schedule 真实创建/修改/删除 + Custom MCP CRUD + RustFS Multipart 上传与预签名下载（字节一致）+ Client WebSocket 建连与实时 `message.created` 推送及 `ack_read`；
+   - 风控与审计闭环验证：管理后台下发新版风控策略后，`worker` 与 `audit-sink` 均经 Kafka `dot.risk.policy.v1` 实时热更新并同步至宿主机 Xray gRPC，实测 Xray 代理阻断 `127.0.0.1`、`169.254.169.254`、静态 `geosite`/矿池域名与动态下发测试域名；PG → Debezium → Kafka → `audit-sink` → ClickHouse `dot_audit.audit_logs` 已实时写入 `control_plane`、`xray_egress` 与 `llm_raw_request` 三类记录；
+   - `go -C backend test -race ./...`：全部测试包 PASS。
+
+#### 距离架构设计提案的差距
+1. **真实上游 LLM / Tavily 调用与 Embedding 向量检索验收**：本地联调 `.env` 中 `OPENAI_API_KEY` 与 `TAVILY_API_KEY` 仍为占位符，Temporal `ExecuteStepActivity` 已验证触发并直达 OpenAI Responses 接口（返回 `401 Unauthorized`），填入有效密钥后即可完成端到端多气泡回复、工具审核与 ES 向量入库验收。
+2. **CubeSandbox 宿主机与 Guest SELinux AVC 实机联调**：按本轮联调范围暂未拉起 CubeSandbox VM，宿主机/Guest 真实 `auditd` `avc: denied` 采集回传仍待部署阶段联调。
+3. **ClickHouse 生产高可用与 RustFS 生命周期策略、审计哈希链离线巡检 CLI**：同 Round 2，留待生产化运维阶段补齐。

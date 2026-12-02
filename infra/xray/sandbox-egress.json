@@ -178,11 +178,6 @@
           "ff00::/8"
         ],
         "outboundTag": "block"
-      },
-      {
-        "type": "field",
-        "network": "tcp,udp",
-        "outboundTag": "direct-public"
       }
     ]
   }

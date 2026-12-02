@@ -24,12 +24,34 @@ const (
 	methodQueryStats = "/xray.app.stats.command.StatsService/QueryStats"
 	methodAddRule    = "/xray.app.router.command.RoutingService/AddRule"
 	methodRemoveRule = "/xray.app.router.command.RoutingService/RemoveRule"
+	methodListRule   = "/xray.app.router.command.RoutingService/ListRule"
 
-	// DynamicRiskRuleTag is the managed ruleTag replaced atomically on every risk policy update.
-	DynamicRiskRuleTag = "dot-dynamic-risk-blacklist"
+	// DynamicRiskRuleTag is the prefix for managed ruleTags replaced atomically on every risk policy update.
+	// Xray-core forbids duplicate ruleTags within the router, so each condition category uses a distinct suffix.
+	DynamicRiskRuleTag           = "dot-dynamic-risk-blacklist"
+	DynamicRiskRuleTagDomains    = DynamicRiskRuleTag + "-domains"
+	DynamicRiskRuleTagIPs        = DynamicRiskRuleTag + "-ips"
+	DynamicRiskRuleTagPorts      = DynamicRiskRuleTag + "-ports"
+	DynamicRiskRuleTagBitTorrent = DynamicRiskRuleTag + "-bittorrent"
 
 	xrayRouterConfigType = "xray.app.router.Config"
+	defaultGeoSiteDat    = "geosite.dat"
+	defaultGeoIPDat      = "geoip.dat"
 )
+
+// RuleSummary represents one active routing rule returned by Xray RoutingService/ListRule.
+type RuleSummary struct {
+	OutboundTag string `json:"outbound_tag"`
+	RuleTag     string `json:"rule_tag"`
+}
+
+var managedDynamicRuleTags = []string{
+	DynamicRiskRuleTag,
+	DynamicRiskRuleTagDomains,
+	DynamicRiskRuleTagIPs,
+	DynamicRiskRuleTagPorts,
+	DynamicRiskRuleTagBitTorrent,
+}
 
 // StatCounter represents one traffic counter returned by Xray StatsService/QueryStats.
 type StatCounter struct {
@@ -152,31 +174,45 @@ func (c *Client) CollectAuditEvents(ctx context.Context, pattern string, reset b
 	return events, nil
 }
 
+// ListRules invokes Xray RoutingService/ListRule to inspect active static and dynamic rules.
+func (c *Client) ListRules(ctx context.Context) ([]RuleSummary, error) {
+	if c == nil || c.conn == nil {
+		return nil, fmt.Errorf("xray client not connected")
+	}
+	var resp rawBytes
+	if err := c.conn.Invoke(ctx, methodListRule, &rawBytes{}, &resp, grpc.ForceCodec(rawCodec{})); err != nil {
+		return nil, fmt.Errorf("xray ListRule: %w", err)
+	}
+	return decodeListRuleResponse(resp.data)
+}
+
 // ApplyEgressPolicy synchronizes a centrally-dispatched SandboxEgressConfig into host Xray
-// via RoutingService/RemoveRule (clearing prior dynamic blacklist) followed by RoutingService/AddRule.
+// via RoutingService/RemoveRule (clearing prior managed dynamic blacklist tags) followed by
+// RoutingService/AddRule with shouldAppend=true so static rules (xray-api, direct-rustfs,
+// geosite/geoip baselines) are preserved intact.
 func (c *Client) ApplyEgressPolicy(ctx context.Context, spec risk.SandboxEgressConfig) error {
 	if c == nil || c.conn == nil {
 		return fmt.Errorf("xray client not connected")
 	}
 
-	// Step 1: Best-effort remove existing dynamic rule tag (NotFound/Unknown on first sync is expected).
-	rmReq := encodeRemoveRuleRequest(DynamicRiskRuleTag)
-	var rmResp rawBytes
-	if err := c.conn.Invoke(ctx, methodRemoveRule, &rawBytes{data: rmReq}, &rmResp, grpc.ForceCodec(rawCodec{})); err != nil {
-		st, _ := status.FromError(err)
-		if st.Code() != codes.NotFound && !strings.Contains(strings.ToLower(err.Error()), "not found") {
-			return fmt.Errorf("xray RemoveRule(%s): %w", DynamicRiskRuleTag, err)
+	// Step 1: Best-effort remove all previously managed dynamic rule tags.
+	for _, tag := range managedDynamicRuleTags {
+		rmReq := encodeRemoveRuleRequest(tag)
+		var rmResp rawBytes
+		if err := c.conn.Invoke(ctx, methodRemoveRule, &rawBytes{data: rmReq}, &rmResp, grpc.ForceCodec(rawCodec{})); err != nil {
+			st, _ := status.FromError(err)
+			if st.Code() != codes.NotFound && !strings.Contains(strings.ToLower(err.Error()), "not found") {
+				return fmt.Errorf("xray RemoveRule(%s): %w", tag, err)
+			}
 		}
 	}
 
-	// If no dynamic domains/IPs/ports/BT rules are specified, removing the old rule is sufficient.
-	if len(spec.BlockedDomains) == 0 && len(spec.BlockedIPs) == 0 && len(spec.BlockedPorts) == 0 && !spec.BlockBitTorrent {
-		return nil
-	}
-
-	addReq, err := encodeAddRuleRequest(DynamicRiskRuleTag, spec)
+	addReq, ruleCount, err := encodeAddRuleRequest(spec)
 	if err != nil {
 		return fmt.Errorf("encode xray AddRule: %w", err)
+	}
+	if ruleCount == 0 {
+		return nil
 	}
 	var addResp rawBytes
 	if err := c.conn.Invoke(ctx, methodAddRule, &rawBytes{data: addReq}, &addResp, grpc.ForceCodec(rawCodec{})); err != nil {
@@ -264,6 +300,70 @@ func decodeStat(data []byte) (StatCounter, error) {
 	return st, nil
 }
 
+func decodeListRuleResponse(data []byte) ([]RuleSummary, error) {
+	var out []RuleSummary
+	for len(data) > 0 {
+		num, typ, n := protowire.ConsumeTag(data)
+		if n < 0 {
+			return nil, protowire.ParseError(n)
+		}
+		data = data[n:]
+		if num == 1 && typ == protowire.BytesType {
+			rawItem, m := protowire.ConsumeBytes(data)
+			if m < 0 {
+				return nil, protowire.ParseError(m)
+			}
+			data = data[m:]
+			item, err := decodeListRuleItem(rawItem)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, item)
+		} else {
+			m := protowire.ConsumeFieldValue(num, typ, data)
+			if m < 0 {
+				return nil, protowire.ParseError(m)
+			}
+			data = data[m:]
+		}
+	}
+	return out, nil
+}
+
+func decodeListRuleItem(data []byte) (RuleSummary, error) {
+	var item RuleSummary
+	for len(data) > 0 {
+		num, typ, n := protowire.ConsumeTag(data)
+		if n < 0 {
+			return item, protowire.ParseError(n)
+		}
+		data = data[n:]
+		switch {
+		case num == 1 && typ == protowire.BytesType:
+			s, m := protowire.ConsumeString(data)
+			if m < 0 {
+				return item, protowire.ParseError(m)
+			}
+			item.OutboundTag = s
+			data = data[m:]
+		case num == 2 && typ == protowire.BytesType:
+			s, m := protowire.ConsumeString(data)
+			if m < 0 {
+				return item, protowire.ParseError(m)
+			}
+			item.RuleTag = s
+			data = data[m:]
+		default:
+			m := protowire.ConsumeFieldValue(num, typ, data)
+			if m < 0 {
+				return item, protowire.ParseError(m)
+			}
+			data = data[m:]
+		}
+	}
+	return item, nil
+}
+
 func encodeRemoveRuleRequest(ruleTag string) []byte {
 	var b []byte
 	b = protowire.AppendTag(b, 1, protowire.BytesType)
@@ -272,67 +372,95 @@ func encodeRemoveRuleRequest(ruleTag string) []byte {
 }
 
 // encodeAddRuleRequest encodes xray.app.router.command.AddRuleRequest wrapping
-// TypedMessage{type: "xray.app.router.Config", value: Config{rule: [...]}}.
-// Rules are scoped strictly to sandbox inbounds ("sandbox-socks-in", "sandbox-http-in")
-// and prepended (shouldAppend=false) so they take precedence over direct-public without
-// ever interfering with xray-api-in.
-func encodeAddRuleRequest(ruleTag string, spec risk.SandboxEgressConfig) ([]byte, error) {
+// TypedMessage{type: "xray.app.router.Config", value: Config{rule: [...]}} with shouldAppend=true.
+// Rules are scoped strictly to sandbox inbounds ("sandbox-socks-in", "sandbox-http-in") and
+// appended after the static rules so static rules (xray-api, direct-rustfs, geosite/geoip
+// baselines) remain intact while unmatched traffic still falls through to default direct-public.
+func encodeAddRuleRequest(spec risk.SandboxEgressConfig) ([]byte, int, error) {
 	var routerCfg []byte
-	// DomainStrategy = IPIfNonMatch (2)
+	// Config.domain_strategy (field 1) = IpIfNonMatch (2)
 	routerCfg = protowire.AppendTag(routerCfg, 1, protowire.VarintType)
 	routerCfg = protowire.AppendVarint(routerCfg, 2)
 
-	// Build separate Xray rules for domains, IPs, ports, and BitTorrent (in Xray, conditions
-	// within a single RoutingRule are ANDed, so distinct block criteria MUST be distinct rules
-	// sharing the same ruleTag so RemoveRule cleans them all cleanly!).
+	ruleCount := 0
+
+	// Build separate Xray RoutingRules for domains, IPs, ports, and BitTorrent:
+	// 1. Conditions within a single RoutingRule are ANDed, so distinct criteria need separate rules.
+	// 2. Xray-core forbids duplicate rule_tag values, so each category uses a distinct rule_tag.
 	if len(spec.BlockedDomains) > 0 {
-		ruleBytes := encodeBaseBlockRule(ruleTag)
+		var domainFields []byte
 		for _, dom := range spec.BlockedDomains {
-			domBytes := encodeDomain(dom)
+			domBytes, err := encodeDomainRule(dom)
+			if err != nil {
+				return nil, 0, err
+			}
 			if len(domBytes) == 0 {
 				continue
 			}
-			ruleBytes = protowire.AppendTag(ruleBytes, 2, protowire.BytesType)
-			ruleBytes = protowire.AppendBytes(ruleBytes, domBytes)
+			// RoutingRule.domain (field 2): repeated xray.common.geodata.DomainRule
+			domainFields = protowire.AppendTag(domainFields, 2, protowire.BytesType)
+			domainFields = protowire.AppendBytes(domainFields, domBytes)
 		}
-		routerCfg = protowire.AppendTag(routerCfg, 2, protowire.BytesType)
-		routerCfg = protowire.AppendBytes(routerCfg, ruleBytes)
+		if len(domainFields) > 0 {
+			ruleBytes := encodeBaseBlockRule(DynamicRiskRuleTagDomains)
+			ruleBytes = append(ruleBytes, domainFields...)
+			routerCfg = protowire.AppendTag(routerCfg, 2, protowire.BytesType)
+			routerCfg = protowire.AppendBytes(routerCfg, ruleBytes)
+			ruleCount++
+		}
 	}
 
 	if len(spec.BlockedIPs) > 0 {
-		geoIPBytes, err := encodeGeoIP(spec.BlockedIPs)
-		if err != nil {
-			return nil, err
+		var ipFields []byte
+		for _, rawIP := range spec.BlockedIPs {
+			ipBytes, err := encodeIPRule(rawIP)
+			if err != nil {
+				return nil, 0, err
+			}
+			if len(ipBytes) == 0 {
+				continue
+			}
+			// RoutingRule.ip (field 10): repeated xray.common.geodata.IPRule
+			ipFields = protowire.AppendTag(ipFields, 10, protowire.BytesType)
+			ipFields = protowire.AppendBytes(ipFields, ipBytes)
 		}
-		if len(geoIPBytes) > 0 {
-			ruleBytes := encodeBaseBlockRule(ruleTag)
-			ruleBytes = protowire.AppendTag(ruleBytes, 10, protowire.BytesType)
-			ruleBytes = protowire.AppendBytes(ruleBytes, geoIPBytes)
+		if len(ipFields) > 0 {
+			ruleBytes := encodeBaseBlockRule(DynamicRiskRuleTagIPs)
+			ruleBytes = append(ruleBytes, ipFields...)
 			routerCfg = protowire.AppendTag(routerCfg, 2, protowire.BytesType)
 			routerCfg = protowire.AppendBytes(routerCfg, ruleBytes)
+			ruleCount++
 		}
 	}
 
 	if len(spec.BlockedPorts) > 0 {
 		portListBytes, err := encodePortList(spec.BlockedPorts)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if len(portListBytes) > 0 {
-			ruleBytes := encodeBaseBlockRule(ruleTag)
+			ruleBytes := encodeBaseBlockRule(DynamicRiskRuleTagPorts)
+			// RoutingRule.port_list (field 14): xray.common.net.PortList
 			ruleBytes = protowire.AppendTag(ruleBytes, 14, protowire.BytesType)
 			ruleBytes = protowire.AppendBytes(ruleBytes, portListBytes)
 			routerCfg = protowire.AppendTag(routerCfg, 2, protowire.BytesType)
 			routerCfg = protowire.AppendBytes(routerCfg, ruleBytes)
+			ruleCount++
 		}
 	}
 
 	if spec.BlockBitTorrent {
-		ruleBytes := encodeBaseBlockRule(ruleTag)
-		ruleBytes = protowire.AppendTag(ruleBytes, 16, protowire.BytesType)
+		ruleBytes := encodeBaseBlockRule(DynamicRiskRuleTagBitTorrent)
+		// RoutingRule.protocol (field 9): repeated string
+		ruleBytes = protowire.AppendTag(ruleBytes, 9, protowire.BytesType)
 		ruleBytes = protowire.AppendString(ruleBytes, "bittorrent")
 		routerCfg = protowire.AppendTag(routerCfg, 2, protowire.BytesType)
 		routerCfg = protowire.AppendBytes(routerCfg, ruleBytes)
+		ruleCount++
+	}
+
+	if ruleCount == 0 {
+		return nil, 0, nil
 	}
 
 	// Wrap in TypedMessage{type: "xray.app.router.Config", value: routerCfg}
@@ -342,34 +470,73 @@ func encodeAddRuleRequest(ruleTag string, spec risk.SandboxEgressConfig) ([]byte
 	typedMsg = protowire.AppendTag(typedMsg, 2, protowire.BytesType)
 	typedMsg = protowire.AppendBytes(typedMsg, routerCfg)
 
-	// AddRuleRequest{config: typedMsg, shouldAppend: false}
+	// AddRuleRequest{config: typedMsg (field 1), shouldAppend: true (field 2)}
 	var req []byte
 	req = protowire.AppendTag(req, 1, protowire.BytesType)
 	req = protowire.AppendBytes(req, typedMsg)
-	return req, nil
+	req = protowire.AppendTag(req, 2, protowire.VarintType)
+	req = protowire.AppendVarint(req, 1)
+	return req, ruleCount, nil
 }
 
 func encodeBaseBlockRule(ruleTag string) []byte {
 	var b []byte
-	// field 1: target outbound tag = "block"
+	// RoutingRule.tag (field 1): target outbound tag = "block"
 	b = protowire.AppendTag(b, 1, protowire.BytesType)
 	b = protowire.AppendString(b, "block")
-	// field 7: inbound_tag scoped strictly to sandbox proxies (never xray-api-in)
+	// RoutingRule.inbound_tag (field 8): scoped strictly to sandbox proxies (never xray-api-in)
 	for _, inTag := range []string{"sandbox-socks-in", "sandbox-http-in"} {
-		b = protowire.AppendTag(b, 7, protowire.BytesType)
+		b = protowire.AppendTag(b, 8, protowire.BytesType)
 		b = protowire.AppendString(b, inTag)
 	}
-	// field 18: rule_tag for idempotent RemoveRule replacement
-	b = protowire.AppendTag(b, 18, protowire.BytesType)
+	// RoutingRule.rule_tag (field 19): unique tag for idempotent RemoveRule replacement
+	b = protowire.AppendTag(b, 19, protowire.BytesType)
 	b = protowire.AppendString(b, ruleTag)
 	return b
 }
 
-func encodeDomain(raw string) []byte {
+// encodeDomainRule encodes xray.common.geodata.DomainRule (supporting geosite:, ext:, full:,
+// domain:, regexp:, keyword:, dotless:, and bare domains defaulting to Domain subdomain match).
+func encodeDomainRule(raw string) ([]byte, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return nil
+		return nil, nil
 	}
+	if strings.HasPrefix(s, "geosite:") {
+		s = "ext:" + defaultGeoSiteDat + ":" + strings.TrimPrefix(s, "geosite:")
+	}
+	for _, extPrefix := range []string{"ext:", "ext-domain:", "ext-site:"} {
+		if strings.HasPrefix(s, extPrefix) {
+			spec := strings.TrimPrefix(s, extPrefix)
+			file, codeWithAttrs, ok := strings.Cut(spec, ":")
+			if !ok || strings.TrimSpace(file) == "" {
+				return nil, fmt.Errorf("invalid geosite/ext domain rule %q", raw)
+			}
+			if strings.HasSuffix(codeWithAttrs, "@") || strings.Contains(codeWithAttrs, "@@") {
+				return nil, fmt.Errorf("invalid geosite attribute syntax in %q", raw)
+			}
+			code, attrs, _ := strings.Cut(codeWithAttrs, "@")
+			code = strings.ToUpper(strings.TrimSpace(code))
+			if code == "" {
+				return nil, fmt.Errorf("empty geosite code in %q", raw)
+			}
+			var gs []byte
+			gs = protowire.AppendTag(gs, 1, protowire.BytesType)
+			gs = protowire.AppendString(gs, file)
+			gs = protowire.AppendTag(gs, 2, protowire.BytesType)
+			gs = protowire.AppendString(gs, code)
+			if attrs != "" {
+				gs = protowire.AppendTag(gs, 3, protowire.BytesType)
+				gs = protowire.AppendString(gs, strings.ToLower(attrs))
+			}
+			// DomainRule.geosite (field 1)
+			var rule []byte
+			rule = protowire.AppendTag(rule, 1, protowire.BytesType)
+			rule = protowire.AppendBytes(rule, gs)
+			return rule, nil
+		}
+	}
+
 	var domType uint64 = 2 // Domain (subdomain match by default)
 	val := s
 	switch {
@@ -385,49 +552,114 @@ func encodeDomain(raw string) []byte {
 	case strings.HasPrefix(s, "keyword:"):
 		domType = 0
 		val = strings.TrimPrefix(s, "keyword:")
+	case strings.HasPrefix(s, "dotless:"):
+		domType = 1
+		substr := strings.TrimPrefix(s, "dotless:")
+		if substr == "" {
+			val = "^[^.]*$"
+		} else if !strings.Contains(substr, ".") {
+			val = "^[^.]*" + substr + "[^.]*$"
+		} else {
+			return nil, fmt.Errorf("dotless rule %q cannot contain a dot", raw)
+		}
 	}
-	var b []byte
+	var dom []byte
 	if domType != 0 {
-		b = protowire.AppendTag(b, 1, protowire.VarintType)
-		b = protowire.AppendVarint(b, domType)
+		dom = protowire.AppendTag(dom, 1, protowire.VarintType)
+		dom = protowire.AppendVarint(dom, domType)
 	}
-	b = protowire.AppendTag(b, 2, protowire.BytesType)
-	b = protowire.AppendString(b, val)
-	return b
+	dom = protowire.AppendTag(dom, 2, protowire.BytesType)
+	dom = protowire.AppendString(dom, val)
+
+	// DomainRule.custom (field 2)
+	var rule []byte
+	rule = protowire.AppendTag(rule, 2, protowire.BytesType)
+	rule = protowire.AppendBytes(rule, dom)
+	return rule, nil
 }
 
-func encodeGeoIP(cidrs []string) ([]byte, error) {
-	var geo []byte
-	for _, raw := range cidrs {
-		s := strings.TrimSpace(raw)
-		if s == "" {
-			continue
-		}
-		var prefix netip.Prefix
-		var err error
-		if strings.Contains(s, "/") {
-			prefix, err = netip.ParsePrefix(s)
-		} else {
-			addr, addrErr := netip.ParseAddr(s)
-			if addrErr != nil {
-				err = addrErr
-			} else {
-				prefix = netip.PrefixFrom(addr, addr.BitLen())
-			}
-		}
-		if err != nil {
-			return nil, fmt.Errorf("invalid blocked ip/cidr %q: %w", s, err)
-		}
-		var cidrBytes []byte
-		cidrBytes = protowire.AppendTag(cidrBytes, 1, protowire.BytesType)
-		cidrBytes = protowire.AppendBytes(cidrBytes, prefix.Addr().AsSlice())
-		cidrBytes = protowire.AppendTag(cidrBytes, 2, protowire.VarintType)
-		cidrBytes = protowire.AppendVarint(cidrBytes, uint64(prefix.Bits()))
-
-		geo = protowire.AppendTag(geo, 2, protowire.BytesType)
-		geo = protowire.AppendBytes(geo, cidrBytes)
+// encodeIPRule encodes xray.common.geodata.IPRule (supporting geoip:, ext:, reverse !, and IP/CIDR).
+func encodeIPRule(raw string) ([]byte, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil, nil
 	}
-	return geo, nil
+	reverse := false
+	for strings.HasPrefix(s, "!") {
+		s = s[1:]
+		reverse = !reverse
+	}
+	if strings.HasPrefix(s, "geoip:") {
+		s = "ext:" + defaultGeoIPDat + ":" + strings.TrimPrefix(s, "geoip:")
+	}
+	for _, extPrefix := range []string{"ext:", "ext-ip:"} {
+		if strings.HasPrefix(s, extPrefix) {
+			spec := strings.TrimPrefix(s, extPrefix)
+			file, code, ok := strings.Cut(spec, ":")
+			if !ok || strings.TrimSpace(file) == "" {
+				return nil, fmt.Errorf("invalid geoip/ext ip rule %q", raw)
+			}
+			for strings.HasPrefix(code, "!") {
+				code = code[1:]
+				reverse = !reverse
+			}
+			code = strings.ToUpper(strings.TrimSpace(code))
+			if code == "" {
+				return nil, fmt.Errorf("empty geoip code in %q", raw)
+			}
+			var gi []byte
+			gi = protowire.AppendTag(gi, 1, protowire.BytesType)
+			gi = protowire.AppendString(gi, file)
+			gi = protowire.AppendTag(gi, 2, protowire.BytesType)
+			gi = protowire.AppendString(gi, code)
+			if reverse {
+				gi = protowire.AppendTag(gi, 3, protowire.VarintType)
+				gi = protowire.AppendVarint(gi, 1)
+			}
+			// IPRule.geoip (field 1)
+			var rule []byte
+			rule = protowire.AppendTag(rule, 1, protowire.BytesType)
+			rule = protowire.AppendBytes(rule, gi)
+			return rule, nil
+		}
+	}
+
+	var prefix netip.Prefix
+	var err error
+	if strings.Contains(s, "/") {
+		prefix, err = netip.ParsePrefix(s)
+	} else {
+		addr, addrErr := netip.ParseAddr(s)
+		if addrErr != nil {
+			err = addrErr
+		} else {
+			prefix = netip.PrefixFrom(addr, addr.BitLen())
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("invalid blocked ip/cidr %q: %w", raw, err)
+	}
+
+	var cidrBytes []byte
+	cidrBytes = protowire.AppendTag(cidrBytes, 1, protowire.BytesType)
+	cidrBytes = protowire.AppendBytes(cidrBytes, prefix.Addr().AsSlice())
+	cidrBytes = protowire.AppendTag(cidrBytes, 2, protowire.VarintType)
+	cidrBytes = protowire.AppendVarint(cidrBytes, uint64(prefix.Bits()))
+
+	// CIDRRule{cidr: field 1, reverse_match: field 2}
+	var cidrRule []byte
+	cidrRule = protowire.AppendTag(cidrRule, 1, protowire.BytesType)
+	cidrRule = protowire.AppendBytes(cidrRule, cidrBytes)
+	if reverse {
+		cidrRule = protowire.AppendTag(cidrRule, 2, protowire.VarintType)
+		cidrRule = protowire.AppendVarint(cidrRule, 1)
+	}
+
+	// IPRule.custom (field 2)
+	var rule []byte
+	rule = protowire.AppendTag(rule, 2, protowire.BytesType)
+	rule = protowire.AppendBytes(rule, cidrRule)
+	return rule, nil
 }
 
 func encodePortList(ports []string) ([]byte, error) {
