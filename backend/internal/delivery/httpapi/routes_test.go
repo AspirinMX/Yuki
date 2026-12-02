@@ -21,6 +21,7 @@ import (
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/provider"
 	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 	"github.com/AspirinMX/dot/internal/delivery/httpapi"
@@ -44,6 +45,7 @@ func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
 		Sandbox:       &sandbox.Service{},
 		Audit:         &audit.Service{},
 		Risk:          &risk.Service{},
+		Providers:     &provider.Service{},
 		Media:         &media.Service{},
 		MCP:           &agent.MCPService{},
 		WSHandler:     func(c *gin.Context) {},
@@ -74,8 +76,9 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 		Accounts: accSvc,
 		Chat:     &chat.Service{},
 		Agent:    &agent.Engine{},
-		Audit:    &audit.Service{},
-		Risk:     &risk.Service{},
+		Audit:     &audit.Service{},
+		Risk:      &risk.Service{},
+		Providers: &provider.Service{},
 	})
 
 	protected := []struct {
@@ -86,6 +89,10 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 		{http.MethodGet, "/api/v1/admin/audit-logs"},
 		{http.MethodGet, "/api/v1/admin/risk-policies"},
 		{http.MethodPost, "/api/v1/admin/risk-policies/dispatch"},
+		{http.MethodGet, "/api/v1/admin/providers"},
+		{http.MethodPost, "/api/v1/admin/providers"},
+		{http.MethodGet, "/api/v1/admin/models"},
+		{http.MethodPost, "/api/v1/admin/models"},
 	}
 
 	userTok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{

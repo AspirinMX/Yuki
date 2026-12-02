@@ -11,12 +11,10 @@ import (
 	"github.com/AspirinMX/dot/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/dot/internal/adapter/mcp"
-	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/push"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/rustfs"
-	"github.com/AspirinMX/dot/internal/adapter/tavily"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
 	"github.com/AspirinMX/dot/internal/adapter/temporal"
 	"github.com/AspirinMX/dot/internal/core/account"
@@ -153,19 +151,17 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		AccessTTL:  cfg.JWTAccessTTL,
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
+	providerSvc := BuildProviderService(db, cfg)
+	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
+
 	workingSvc := working.NewService(workingRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb)
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc)
-	llmClient := openai.NewClient(openai.Config{
-		APIKey:    cfg.OpenAIAPIKey,
-		BaseURL:   cfg.OpenAIBaseURL,
-		AuditHook: buildLLMAuditHook(auditSvc, riskSvc, logger),
-	})
-	embedClient := openai.NewEmbeddingClient(llmClient, openai.EmbeddingConfig{
-		Model:      cfg.OpenAIEmbeddingModel,
-		Dimensions: cfg.OpenAIEmbeddingDims,
-	}, rdb)
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc).
+		WithDefaultModelResolver(runtimeSettings.DefaultModel)
+
+	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
+	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
 	var epIndex episodic.SearchIndex
 	var arIndex archive.SearchIndex
@@ -174,7 +170,8 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		arIndex = esClient
 	}
 	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
-	visualExtractor := archive.NewUnifiedVisualExtractor(mediaSvc, visualLLMBridge{llm: llmClient}, cfg.CuratorModel, domain.ReasoningLow)
+	visualExtractor := archive.NewUnifiedVisualExtractor(mediaSvc, visualLLMBridge{llm: llmClient}, cfg.CuratorModel, domain.ReasoningLow).
+		WithModelResolver(runtimeSettings.CuratorModel)
 	archiveSvc := archive.NewService(archiveRepo, arIndex, embedClient, chatTimelineBridge{chat: chatSvc}, visualExtractor)
 
 	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
@@ -189,17 +186,14 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		EncryptionKey:  cfg.EncryptionKey,
 	}).WithAuditAndRisk(auditSvc, riskSvc)
 
-	tavilyClient := tavily.NewClient(tavily.Config{
-		APIKey:   cfg.TavilyAPIKey,
-		BaseURL:  cfg.TavilyBaseURL,
-		CacheTTL: cfg.TavilyCacheTTL,
-	}, rdb)
+	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
 	pushClient := push.NewExpoClient(push.ExpoConfig{
 		Endpoint:    cfg.ExpoPushEndpoint,
 		AccessToken: cfg.ExpoPushAccessToken,
 		Enabled:     cfg.ExpoPushEnabled,
 	})
-	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort)
+	reviewer := agent.NewLLMReviewer(llmClient, cfg.ReviewerModel, cfg.ReviewerReasoningEffort).
+		WithModelResolver(runtimeSettings.ReviewerModel)
 	userMeta := userMetaBridge{accounts: accountSvc}
 
 	agentTools := []agent.Tool{
@@ -218,6 +212,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 			CompactReasoningEffort: cfg.CompactReasoningEffort,
 			CuratorModel:           cfg.CuratorModel,
 			CuratorReasoningEffort: cfg.CuratorReasoningEffort,
+			CompactModelResolver:   runtimeSettings.CompactModel,
 		},
 		Store:        agentRepo,
 		LLM:          llmClient,
@@ -264,6 +259,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Sandbox:       sandboxSvc,
 		Audit:         auditSvc,
 		Risk:          riskSvc,
+		Providers:     providerSvc,
 		Media:         mediaSvc,
 		MCP:           mcpSvc,
 		Dispatcher:    dispatcher,

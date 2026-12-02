@@ -37,10 +37,11 @@ Output clean structured Markdown without speculation.`
 // UnifiedVisualExtractor handles both images (input_image) and PDFs (input_file) through one
 // Responses API Base64 pipeline while explicitly rejecting unsupported audio/video MIME types.
 type UnifiedVisualExtractor struct {
-	hydrator Base64Hydrator
-	caller   VisualLLMCaller
-	model    string
-	effort   domain.ReasoningEffort
+	hydrator      Base64Hydrator
+	caller        VisualLLMCaller
+	model         string
+	effort        domain.ReasoningEffort
+	modelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
 
 // NewUnifiedVisualExtractor creates the unified Image + PDF extractor for L3 archival.
@@ -59,8 +60,14 @@ func NewUnifiedVisualExtractor(hydrator Base64Hydrator, caller VisualLLMCaller, 
 	}
 }
 
+// WithModelResolver dynamically resolves vision extraction model & effort from live Admin settings.
+func (e *UnifiedVisualExtractor) WithModelResolver(fn func(ctx context.Context) (string, domain.ReasoningEffort)) *UnifiedVisualExtractor {
+	e.modelResolver = fn
+	return e
+}
+
 // ExtractVisualDocument hydrates an image or PDF asset to a Base64 Data URI (Platform Invariant #3)
-// and extracts structured searchable text via gpt-6.2-astra.
+// and extracts structured searchable text via the configured vision-capable Responses model.
 func (e *UnifiedVisualExtractor) ExtractVisualDocument(ctx context.Context, userID, assetID uuid.UUID) (string, string, string, error) {
 	if e == nil || e.hydrator == nil || e.caller == nil {
 		return "", "", "", domain.ValidationError("visual document extractor is not configured")
@@ -75,7 +82,18 @@ func (e *UnifiedVisualExtractor) ExtractVisualDocument(ctx context.Context, user
 	if !strings.HasPrefix(dataURI, "data:") || !strings.Contains(dataURI, ";base64,") {
 		return "", "", "", domain.ValidationError("multimodal invariant violation: expected Base64 data URI")
 	}
-	text, err := e.caller.ExtractFromDataURI(ctx, e.model, e.effort, mimeType, filename, dataURI, visualExtractionPrompt)
+	model, effort := e.model, e.effort
+	if e.modelResolver != nil {
+		if m, eff := e.modelResolver(ctx); m != "" || eff != "" {
+			if m != "" {
+				model = m
+			}
+			if eff != "" {
+				effort = eff
+			}
+		}
+	}
+	text, err := e.caller.ExtractFromDataURI(ctx, model, effort, mimeType, filename, dataURI, visualExtractionPrompt)
 	if err != nil {
 		return "", "", "", fmt.Errorf("extract visual document %s: %w", assetID.String(), err)
 	}

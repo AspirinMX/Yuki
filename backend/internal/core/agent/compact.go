@@ -49,10 +49,20 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 	transcript := renderItemsForCompaction(assembled.Checkpoint, toSummarize)
 
 	compactModel := e.cfg.CompactModel
+	compactEffort := e.cfg.CompactReasoningEffort
+	if e.cfg.CompactModelResolver != nil {
+		if m, eff := e.cfg.CompactModelResolver(ctx); m != "" || eff != "" {
+			if m != "" {
+				compactModel = m
+			}
+			if eff != "" {
+				compactEffort = eff
+			}
+		}
+	}
 	if compactModel == "" {
 		compactModel = assembled.Assistant.ModelName
 	}
-	compactEffort := e.cfg.CompactReasoningEffort
 	if compactEffort == "" {
 		compactEffort = domain.ReasoningLow
 	}

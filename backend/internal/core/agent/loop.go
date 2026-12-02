@@ -18,6 +18,7 @@ type EngineConfig struct {
 	CompactReasoningEffort domain.ReasoningEffort
 	CuratorModel           string
 	CuratorReasoningEffort domain.ReasoningEffort
+	CompactModelResolver   func(ctx context.Context) (string, domain.ReasoningEffort)
 }
 
 // Engine executes the Codex-style 6-step Agent Loop cleanly without any infrastructure SDK dependency.

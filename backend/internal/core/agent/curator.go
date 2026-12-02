@@ -29,14 +29,15 @@ Guidelines:
 // MemoryCurator inspects completed turns asynchronously, triggers deterministic L3 timeline archival,
 // and coordinates updates to L1 sectioned working memory and L2 episodic memory.
 type MemoryCurator struct {
-	llm      LLMClient
-	chat     ChatService
-	working  WorkingMemoryService
-	episodic EpisodicMemoryService
-	archive  ArchiveMemoryService
-	tools    []Tool
-	model    string
-	effort   domain.ReasoningEffort
+	llm           LLMClient
+	chat          ChatService
+	working       WorkingMemoryService
+	episodic      EpisodicMemoryService
+	archive       ArchiveMemoryService
+	tools         []Tool
+	model         string
+	effort        domain.ReasoningEffort
+	modelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
 
 // NewMemoryCurator constructs the asynchronous Memory Curator Agent.
@@ -69,6 +70,12 @@ func (c *MemoryCurator) WithPhase2Memory(ep EpisodicMemoryService, ar ArchiveMem
 	c.episodic = ep
 	c.archive = ar
 	c.tools = append(c.tools, extraTools...)
+	return c
+}
+
+// WithModelResolver dynamically resolves curator model & effort from live Admin settings.
+func (c *MemoryCurator) WithModelResolver(fn func(ctx context.Context) (string, domain.ReasoningEffort)) *MemoryCurator {
+	c.modelResolver = fn
 	return c
 }
 
@@ -168,8 +175,20 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		}
 	}
 
+	model, effort := c.model, c.effort
+	if c.modelResolver != nil {
+		if m, e := c.modelResolver(ctx); m != "" || e != "" {
+			if m != "" {
+				model = m
+			}
+			if e != "" {
+				effort = e
+			}
+		}
+	}
+
 	resp, err := c.llm.StreamResponse(ctx, LLMRequest{
-		Model:        c.model,
+		Model:        model,
 		Instructions: curatorSystemPrompt,
 		Input: []LLMInputItem{
 			{
@@ -182,7 +201,7 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		},
 		Tools:             specs,
 		MaxOutputTokens:   2048,
-		ReasoningEffort:   c.effort,
+		ReasoningEffort:   effort,
 		PromptCacheKey:    fmt.Sprintf("u:%s:a:%s:curator", userID.String(), assistantID.String()),
 		ParallelToolCalls: true,
 	}, nil, nil)

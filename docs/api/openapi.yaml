@@ -422,3 +422,50 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Persist and dispatch a new versioned risk policy via Outbox -> Kafka dot.risk.policy.v1 (admin)
       responses: { "201": { description: Dispatched risk policy version } }
+  # ===== Dynamic Providers (LLM & Tavily Search) & Model Catalog =====
+  /api/v1/models:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List enabled chat models configured by admin (no credentials or internal URLs)
+      responses: { "200": { description: Enabled chat model catalog } }
+  /api/v1/admin/providers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List LLM and Web Search (Tavily) providers with masked key hints and nested models (admin)
+      responses: { "200": { description: Provider list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create an LLM (openai_responses) or Web Search (tavily) provider with AES-256-GCM encrypted key (admin)
+      responses: { "201": { description: Created provider } }
+  /api/v1/admin/providers/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update a provider (preserving existing encrypted key when api_key is omitted) (admin)
+      responses: { "200": { description: Updated provider } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete a provider and cascade-delete attached models (admin)
+      responses: { "204": { description: Deleted } }
+  /api/v1/admin/providers/{id}/test:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Probe live connectivity and credentials for a configured LLM or Tavily provider (admin)
+      responses: { "200": { description: Connection test result } }
+  /api/v1/admin/models:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List configured chat and embedding models across LLM providers (admin)
+      responses: { "200": { description: Model list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Register a chat or embedding model under an LLM provider (admin)
+      responses: { "201": { description: Created model } }
+  /api/v1/admin/models/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update model metadata, token limits, reasoning effort, or default status (admin)
+      responses: { "200": { description: Updated model } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete a registered model (admin)
+      responses: { "204": { description: Deleted } }

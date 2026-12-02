@@ -12,7 +12,6 @@ import (
 
 	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/dot/internal/adapter/kafka"
-	"github.com/AspirinMX/dot/internal/adapter/openai"
 	"github.com/AspirinMX/dot/internal/adapter/postgres"
 	"github.com/AspirinMX/dot/internal/adapter/redis"
 	"github.com/AspirinMX/dot/internal/adapter/telemetry"
@@ -35,6 +34,13 @@ func main() {
 		os.Exit(1)
 	}
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
+
+	db, err := postgres.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("open postgres failed", "error", err)
+		os.Exit(1)
+	}
+	defer db.Close()
 
 	esClient, err := elasticsearch.NewClient(elasticsearch.Config{
 		Addresses:     cfg.ElasticsearchURLs,
@@ -59,23 +65,11 @@ func main() {
 		defer rdb.Close()
 	}
 
-	oai := openai.NewClient(openai.Config{
-		APIKey:  cfg.OpenAIAPIKey,
-		BaseURL: cfg.OpenAIBaseURL,
-	})
-	embedder := openai.NewEmbeddingClient(oai, openai.EmbeddingConfig{
-		Model:      cfg.OpenAIEmbeddingModel,
-		Dimensions: cfg.OpenAIEmbeddingDims,
-	}, rdb)
+	providerSvc := app.BuildProviderService(db, cfg)
+	accountRepo := postgres.NewAccountRepository(db)
+	embedder := app.BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
 	if *reindexMode {
-		db, err := postgres.Open(ctx, cfg.DatabaseURL)
-		if err != nil {
-			logger.Error("open postgres for reindex failed", "error", err)
-			os.Exit(1)
-		}
-		defer db.Close()
-
 		var filterUID *uuid.UUID
 		if *userIDFlag != "" {
 			parsed, err := uuid.Parse(*userIDFlag)

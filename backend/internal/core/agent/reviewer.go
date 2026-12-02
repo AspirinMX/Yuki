@@ -18,9 +18,10 @@ Respond with ONLY a raw JSON object (no markdown fences):
 // LLMReviewer implements Reviewer using a dedicated lightweight Responses API call
 // (replacing human-in-the-loop approval per platform invariant #8).
 type LLMReviewer struct {
-	llm    LLMClient
-	model  string
-	effort domain.ReasoningEffort
+	llm           LLMClient
+	model         string
+	effort        domain.ReasoningEffort
+	modelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
 
 // NewLLMReviewer creates a Review Agent backed by LLMClient.
@@ -38,9 +39,26 @@ func NewLLMReviewer(llm LLMClient, model string, effort domain.ReasoningEffort) 
 	}
 }
 
+// WithModelResolver dynamically resolves reviewer model & effort from live Admin settings.
+func (r *LLMReviewer) WithModelResolver(fn func(ctx context.Context) (string, domain.ReasoningEffort)) *LLMReviewer {
+	r.modelResolver = fn
+	return r
+}
+
 func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (ReviewDecision, error) {
 	if r == nil || r.llm == nil {
 		return ReviewDecision{Allow: false, Reason: "review agent is not configured"}, nil
+	}
+	model, effort := r.model, r.effort
+	if r.modelResolver != nil {
+		if m, e := r.modelResolver(ctx); m != "" || e != "" {
+			if m != "" {
+				model = m
+			}
+			if e != "" {
+				effort = e
+			}
+		}
 	}
 	prompt := fmt.Sprintf(
 		"User recent goal:\n%s\n\nProposed tool call:\nTool: %s\nArguments: %s\n\nReturn JSON {\"allow\": bool, \"reason\": string}.",
@@ -48,7 +66,7 @@ func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (Re
 	)
 
 	resp, err := r.llm.StreamResponse(ctx, LLMRequest{
-		Model:        r.model,
+		Model:        model,
 		Instructions: reviewerSystemPrompt,
 		Input: []LLMInputItem{
 			{
@@ -60,7 +78,7 @@ func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (Re
 			},
 		},
 		MaxOutputTokens:   512,
-		ReasoningEffort:   r.effort,
+		ReasoningEffort:   effort,
 		PromptCacheKey:    fmt.Sprintf("u:%s:reviewer", req.UserID.String()),
 		ParallelToolCalls: false,
 	}, nil, nil)

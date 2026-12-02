@@ -17,12 +17,20 @@ import (
 // Service implements assistant lifecycle, Telegram-style continuous timeline,
 // multi-device sync, context reset boundaries, and schedule management.
 type Service struct {
-	repo       Repository
-	events     EventPublisher
-	status     StatusReader
-	dispatcher LoopDispatcher
-	schedules  ScheduleManager
-	memInit    WorkingMemoryInitializer
+	repo                 Repository
+	events               EventPublisher
+	status               StatusReader
+	dispatcher           LoopDispatcher
+	schedules            ScheduleManager
+	memInit              WorkingMemoryInitializer
+	defaultModelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
+}
+
+// WithDefaultModelResolver dynamically resolves the default chat model & reasoning effort
+// from Admin-configured system_settings / provider_models when users create new assistants.
+func (s *Service) WithDefaultModelResolver(fn func(ctx context.Context) (string, domain.ReasoningEffort)) *Service {
+	s.defaultModelResolver = fn
+	return s
 }
 
 // NewService constructs a chat Service.
@@ -93,7 +101,19 @@ func (s *Service) CreateAssistant(ctx context.Context, userID uuid.UUID, in Crea
 		sysPrompt = "You are a helpful, concise personal assistant."
 	}
 	if modelName == "" {
-		modelName = domain.DefaultModelName
+		if s.defaultModelResolver != nil {
+			if m, eff := s.defaultModelResolver(ctx); m != "" || eff != "" {
+				if m != "" {
+					modelName = m
+				}
+				if in.TemplateID == nil && in.ModelConfig == nil && eff != "" {
+					modelCfg.ReasoningEffort = eff
+				}
+			}
+		}
+		if modelName == "" {
+			modelName = domain.DefaultModelName
+		}
 	}
 	if in.ModelConfig != nil {
 		modelCfg = *in.ModelConfig

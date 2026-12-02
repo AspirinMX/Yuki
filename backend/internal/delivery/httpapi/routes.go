@@ -11,6 +11,7 @@ import (
 	"github.com/AspirinMX/dot/internal/core/memory/archive"
 	"github.com/AspirinMX/dot/internal/core/memory/episodic"
 	"github.com/AspirinMX/dot/internal/core/memory/working"
+	"github.com/AspirinMX/dot/internal/core/provider"
 	"github.com/AspirinMX/dot/internal/core/risk"
 	"github.com/AspirinMX/dot/internal/core/sandbox"
 )
@@ -26,6 +27,7 @@ type RoutesDeps struct {
 	Sandbox       *sandbox.Service
 	Audit         *audit.Service
 	Risk          *risk.Service
+	Providers     *provider.Service
 	Media         *media.Service
 	MCP           *agent.MCPService
 	Dispatcher    chat.LoopDispatcher
@@ -46,6 +48,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
 	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent, audit: deps.Audit}
 	arh := &auditRiskHandler{audit: deps.Audit, risk: deps.Risk}
+	prh := &providerHandler{svc: deps.Providers, audit: deps.Audit}
 
 	// Public auth endpoints
 	authGroup := v1.Group("/auth")
@@ -73,6 +76,9 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.GET("/sync/bootstrap", ch.syncBootstrap)
 		authed.GET("/sync/delta", ch.syncDelta)
 		authed.GET("/assistant-templates", ch.listTemplates)
+		if deps.Providers != nil {
+			authed.GET("/models", prh.listPublicModels)
+		}
 
 		authed.GET("/assistants", ch.listAssistants)
 		authed.POST("/assistants", ch.createAssistant)
@@ -183,6 +189,18 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		if deps.Risk != nil {
 			adminGroup.GET("/risk-policies", arh.listRiskPolicies)
 			adminGroup.POST("/risk-policies/dispatch", arh.dispatchRiskPolicy)
+		}
+		if deps.Providers != nil {
+			adminGroup.GET("/providers", prh.adminListProviders)
+			adminGroup.POST("/providers", prh.adminCreateProvider)
+			adminGroup.PATCH("/providers/:id", prh.adminUpdateProvider)
+			adminGroup.DELETE("/providers/:id", prh.adminDeleteProvider)
+			adminGroup.POST("/providers/:id/test", prh.adminTestProvider)
+
+			adminGroup.GET("/models", prh.adminListModels)
+			adminGroup.POST("/models", prh.adminCreateModel)
+			adminGroup.PATCH("/models/:id", prh.adminUpdateModel)
+			adminGroup.DELETE("/models/:id", prh.adminDeleteModel)
 		}
 	}
 }

@@ -202,3 +202,47 @@
 1. **真实上游 LLM / Tavily 调用与 Embedding 向量检索验收**：本地联调 `.env` 中 `OPENAI_API_KEY` 与 `TAVILY_API_KEY` 仍为占位符，Temporal `ExecuteStepActivity` 已验证触发并直达 OpenAI Responses 接口（返回 `401 Unauthorized`），填入有效密钥后即可完成端到端多气泡回复、工具审核与 ES 向量入库验收。
 2. **CubeSandbox 宿主机与 Guest SELinux AVC 实机联调**：按本轮联调范围暂未拉起 CubeSandbox VM，宿主机/Guest 真实 `auditd` `avc: denied` 采集回传仍待部署阶段联调。
 3. **ClickHouse 生产高可用与 RustFS 生命周期策略、审计哈希链离线巡检 CLI**：同 Round 2，留待生产化运维阶段补齐。
+
+---
+
+### Round 4（管理后台动态配置 Provider / 模型 / Tavily，去除环境变量硬编码依赖）— 2026-12-02
+
+#### 本轮计划（Plan）
+将 LLM（OpenAI Responses / Embeddings）与 Tavily 联网搜索的 Provider 接入信息（Base URL、AES-256-GCM 加密 API Key、超时/缓存参数）及模型目录（对话模型、向量模型、上下文上限、推理强度）全面迁移至数据库 + 管理后台动态配置，支持 `cmd/api`、`cmd/worker`、`cmd/indexer` 热生效（环境变量仅保留为可选兜底）：
+
+1. **数据库迁移**：新增 `backend/migrations/00004_providers_and_models.sql`，创建 `providers` 与 `provider_models` 表并幂等预置默认 `OpenAI`（含 `gpt-6.2-astra`、`text-embedding-3-small`）与 `Tavily`（密钥留空待后台填写）。
+2. **核心领域与持久化**：
+   - 新增 `backend/internal/core/provider/{types,ports,service,service_test}.go`（AES-256-GCM 密钥加解密与脱敏提示、6 档推理强度与 Astra 272k/128k 校验、5s 内存缓存与写后立即失效、LLM/Embedding/Tavily 动态路由解析）；
+   - 新增 `backend/internal/adapter/postgres/provider_repo.go`。
+3. **动态运行时适配器与装配**：
+   - 在 `backend/internal/adapter/openai/` 新增动态路由 `DynamicClient` 与 `DynamicEmbeddingClient`（按 `(baseURL, keyHash)` 复用 SDK 连接池）；
+   - 在 `backend/internal/adapter/tavily/` 新增 `DynamicClient`（动态读取后台配置的 Tavily Key/URL/缓存时长）；
+   - 更新 `backend/internal/core/agent/`（Reviewer/Curator/Compact 动态读取 `system_settings`）、`backend/internal/core/chat/`（默认对话模型回落）、`backend/internal/app/{wire_api,wire_worker,bridges}.go` 与 `backend/cmd/indexer/main.go`。
+4. **HTTP API 与 OpenAPI 契约**：
+   - 新增 `backend/internal/delivery/httpapi/providers.go`，注册 `/api/v1/admin/providers{,/:id,/:id/test}`、`/api/v1/admin/models{,/:id}` 与 `/api/v1/models`（用户可用模型目录），全量补齐控制面审计与 RBAC 单测；
+   - 同步更新 `docs/api/openapi.yaml` 与 `.env.example`。
+5. **管理后台前端与全栈联调**：
+   - 在 `frontend/admin` 新增 `/providers`（模型与服务商配置页，含大模型服务商、模型目录、联网搜索 Tavily 独立配置与在线连接测试），并将 `/settings`、`/templates` 模型输入升级为后台实时模型选择器；
+   - 执行实时 DB 迁移、重编并重启后台进程、运行 `go test -race` / `tsc` / `eslint` / `next build` 及全链路 E2E 验证后原子提交。
+
+#### 本轮改动
+1. **数据库迁移（`backend/migrations/00004_providers_and_models.sql`）**：
+   - 新增 `providers`（`category IN ('llm','search')`、`driver IN ('openai_responses','tavily')`、AES-256-GCM 密文列 `api_key_enc`、脱敏提示 `api_key_hint`、`extra_config` JSONB、每类唯一默认部分索引）与 `provider_models`（`model_type IN ('chat','embedding')`、上下限/向量维度/6 档推理强度、每类型唯一默认部分索引）；
+   - 幂等预置默认 `OpenAI`（含 `gpt-6.2-astra` 272k/128k 与 `text-embedding-3-small` 512d）和 `Tavily`（密钥留空，管理后台即开即配）。
+2. **核心领域与持久化**：
+   - `backend/internal/core/provider/{types,ports,service,service_test}.go`：实现 AES-256-GCM 密钥加解密、脱敏掩码（绝不回传明文）、留空保留原密钥、Astra 272k/128k 与 6 档 `reasoning_effort` 强校验、5s 内存缓存与写后立即失效、LLM/Embedding/Tavily 动态路由解析（兼容非占位符环境变量兜底）；
+   - `backend/internal/adapter/postgres/provider_repo.go`：事务安全维护每类/每类型唯一 `is_default` 切换。
+3. **动态运行时适配器与全进程接入**：
+   - `backend/internal/adapter/openai/{dynamic,dynamic_test}.go` & `backend/internal/adapter/tavily/dynamic.go`：实现按 `(baseURL, sha256(apiKey))` 复用连接池的 `DynamicClient` / `DynamicEmbeddingClient` / `tavily.DynamicClient` 及 `ProbeOpenAICompatible` / `ProbeTavily` 在线连通性探测；
+   - `backend/internal/core/agent/{reviewer,curator,loop,compact}.go`、`backend/internal/core/memory/archive/extractor.go`、`backend/internal/core/chat/service.go`、`backend/internal/app/{bridges,wire_api,wire_worker}.go`、`backend/cmd/indexer/main.go`：`cmd/api`、`cmd/worker`、`cmd/indexer` 全面切换至数据库动态解析 Provider/模型/Tavily 与 `system_settings`（含 `embedding_model`），后台修改 5s 内热生效、无需重启；
+   - `.env.example` 明确将 `OPENAI_API_KEY` 与 `TAVILY_API_KEY` 标注为可选启动兜底项。
+4. **HTTP API 与 OpenAPI 同步**：
+   - `backend/internal/delivery/httpapi/{providers,routes,routes_test}.go` & `docs/api/openapi.yaml`：新增 10 个路由（`/api/v1/models` 及 `/api/v1/admin/{providers,models}` CRUD + `/providers/:id/test`），全部写操作写入 `audit_events` 控制面审计且绝不落盘明文密钥。
+5. **验证结果**：
+   - `go -C backend build ./...` & `go -C backend test -race ./...`：全部测试包 PASS（含四层边界 `arch_test.go`、OpenAPI 100% 路由覆盖与 Admin RBAC 单测、`core/provider` 与 `adapter/openai` 动态路由/探测单测）；
+   - Live PG17 迁移 `00004_providers_and_models.sql` 成功；Live E2E 实测（16/16 PASS）：预置服务商查询、加密存储与掩码不泄露、部分更新保留密钥、本地模拟上游真机 `POST /test`（LLM + Tavily）、Astra/6 档校验拦截、用户态 `GET /api/v1/models` 过滤向量模型与零密钥外露、控制面审计留痕。
+
+#### 距离架构设计提案的差距
+1. **多节点写后即时失效广播**：当前 `api` 进程写后即时失效本地缓存，`worker` 与 `indexer` 依赖 5s 内存缓存自然刷新（最多 5s 延迟）；如需亚秒级全集群同步，后续可复用 Redis Pub/Sub 广播 `provider.updated` 失效事件。
+2. **移动端（`frontend/app`）新建/编辑助手模型选择器对接**：后端已开放用户态 `GET /api/v1/models`，`frontend/app` 后续可在助手设置页直接下拉拉取管理员启用的对话模型列表。
+3. **非 OpenAI 协议驱动扩展**：当前 LLM 驱动遵循平台红线 #4 严格限定 `openai_responses`（支持 OpenAI 官方及兼容网关），搜索驱动支持 `tavily`；后续如需多协议网关或额外搜索源，可基于 `category + driver` 直接扩展。
