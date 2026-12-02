@@ -1,0 +1,111 @@
+policy_module(yuki_sandbox, 1.0.0)
+
+require {
+    type bin_t;
+    type devpts_t;
+    type etc_t;
+    type lib_t;
+    type locale_t;
+    type null_device_t;
+    type ptmx_t;
+    type random_device_t;
+    type shell_exec_t;
+    type tmp_t;
+    type tun_tap_device_t;
+    type urandom_device_t;
+    type usr_t;
+    class capability { net_admin net_raw setgid setuid };
+    class chr_file { getattr ioctl open read write };
+    class dir { add_name create getattr open read remove_name rmdir search setattr write };
+    class fd { use };
+    class fifo_file { getattr ioctl open read write };
+    class file { append create execute execute_no_trans getattr ioctl lock map open read rename setattr unlink write };
+    class lnk_file { create getattr read unlink };
+    class netlink_route_socket { bind create getattr nlmsg_read nlmsg_write read setopt write };
+    class process { fork getpgid setpgid setrlimit setsid sigchld sigkill signal signull sigstop transition };
+    class tcp_socket { accept bind connect create getattr getopt listen name_bind name_connect read setopt shutdown write };
+    class udp_socket { bind connect create getattr getopt read setopt write };
+}
+
+# ===== Domain & Object Types =====
+type yuki_sandboxd_t;
+type yuki_sandboxd_exec_t;
+type yuki_sandboxd_tmp_t;
+type yuki_sandboxd_port_t;
+
+type yuki_workspace_t;
+type yuki_workspace_file_t;
+
+type yuki_tun_t;
+type yuki_tun_exec_t;
+type yuki_tun_conf_t;
+
+# ===== 1. yuki_sandboxd_t (Go Guest Agent, UID 999) =====
+# Manages HTTP API :49990, /tmp/yuki-sandboxd, /workspace files, and transitions shells into yuki_workspace_t.
+allow yuki_sandboxd_t self:process { fork getpgid setpgid setsid sigchld sigkill signal signull };
+allow yuki_sandboxd_t self:tcp_socket { accept bind connect create getattr getopt listen read setopt shutdown write };
+allow yuki_sandboxd_t self:udp_socket { connect create getattr read write };
+allow yuki_sandboxd_t yuki_sandboxd_port_t:tcp_socket name_bind;
+
+allow yuki_sandboxd_t ptmx_t:chr_file { getattr ioctl open read write };
+allow yuki_sandboxd_t devpts_t:chr_file { getattr ioctl open read write };
+allow yuki_sandboxd_t { null_device_t random_device_t urandom_device_t }:chr_file { getattr open read write };
+allow yuki_sandboxd_t { bin_t lib_t usr_t etc_t locale_t }:dir { getattr open read search };
+allow yuki_sandboxd_t { bin_t lib_t usr_t etc_t locale_t }:file { getattr map open read };
+allow yuki_sandboxd_t { bin_t lib_t usr_t }:lnk_file { getattr read };
+
+allow yuki_sandboxd_t yuki_sandboxd_tmp_t:dir { add_name create getattr open read remove_name rmdir search setattr write };
+allow yuki_sandboxd_t yuki_sandboxd_tmp_t:file { append create getattr ioctl lock open read rename setattr unlink write };
+
+allow yuki_sandboxd_t yuki_workspace_file_t:dir { add_name create getattr open read remove_name rmdir search setattr write };
+allow yuki_sandboxd_t yuki_workspace_file_t:file { append create getattr ioctl lock open read rename setattr unlink write };
+allow yuki_sandboxd_t yuki_workspace_file_t:lnk_file { create getattr read unlink };
+
+# Transition spawned user shells from yuki_sandboxd_t into strictly confined yuki_workspace_t.
+allow yuki_sandboxd_t shell_exec_t:file { execute getattr open read };
+allow yuki_sandboxd_t yuki_workspace_t:process { sigkill signal sigstop transition };
+type_transition yuki_sandboxd_t shell_exec_t:process yuki_workspace_t;
+
+# ===== 2. yuki_workspace_t (Unprivileged User Shell & Code Execution, UID 1000) =====
+# Read-only access to system runtimes (Node.js/Python/Git); read-write strictly confined to /workspace & /tmp.
+allow yuki_workspace_t self:process { fork getpgid setpgid setrlimit setsid sigchld sigkill signal signull };
+allow yuki_workspace_t self:fifo_file { getattr ioctl open read write };
+allow yuki_workspace_t self:tcp_socket { bind connect create getattr getopt listen read setopt shutdown write };
+allow yuki_workspace_t self:udp_socket { bind connect create getattr getopt read setopt write };
+
+allow yuki_workspace_t yuki_sandboxd_t:fd use;
+allow yuki_workspace_t yuki_sandboxd_t:process sigchld;
+allow yuki_workspace_t devpts_t:chr_file { getattr ioctl open read write };
+allow yuki_workspace_t { null_device_t random_device_t urandom_device_t }:chr_file { getattr open read write };
+
+allow yuki_workspace_t { bin_t lib_t usr_t etc_t locale_t }:dir { getattr open read search };
+allow yuki_workspace_t { bin_t lib_t usr_t etc_t locale_t }:file { execute execute_no_trans getattr map open read };
+allow yuki_workspace_t { bin_t lib_t usr_t }:lnk_file { getattr read };
+allow yuki_workspace_t shell_exec_t:file { execute execute_no_trans getattr map open read };
+
+allow yuki_workspace_t yuki_workspace_file_t:dir { add_name create getattr open read remove_name rmdir search setattr write };
+allow yuki_workspace_t yuki_workspace_file_t:file { append create execute execute_no_trans getattr ioctl lock map open read rename setattr unlink write };
+allow yuki_workspace_t yuki_workspace_file_t:lnk_file { create getattr read unlink };
+
+allow yuki_workspace_t tmp_t:dir { add_name create getattr open read remove_name rmdir search setattr write };
+allow yuki_workspace_t tmp_t:file { append create execute execute_no_trans getattr ioctl lock map open read rename setattr unlink write };
+
+# Allow yuki_workspace_t ONLY to read temp command scripts written by yuki_sandboxd_t for `source`.
+allow yuki_workspace_t yuki_sandboxd_tmp_t:dir search;
+allow yuki_workspace_t yuki_sandboxd_tmp_t:file { getattr open read };
+
+# ===== 3. yuki_tun_t (In-Sandbox Xray TUN Forwarder, UID 998) =====
+allow yuki_tun_t self:process { fork sigchld signal };
+allow yuki_tun_t self:tcp_socket { connect create getattr getopt read setopt shutdown write };
+allow yuki_tun_t self:udp_socket { connect create getattr getopt read setopt write };
+allow yuki_tun_t self:netlink_route_socket { bind create getattr nlmsg_read read setopt write };
+allow yuki_tun_t tun_tap_device_t:chr_file { getattr ioctl open read write };
+allow yuki_tun_t yuki_tun_conf_t:file { getattr open read };
+
+# ===== 4. Hard Compile-Time Security Assertions =====
+# Workspace code must NEVER modify system dirs, TUN config, or signal/inspect yuki_sandboxd_t / yuki_tun_t.
+neverallow yuki_workspace_t { etc_t usr_t bin_t lib_t }:file { write unlink rename setattr };
+neverallow yuki_workspace_t yuki_tun_conf_t:file { read write unlink };
+neverallow yuki_workspace_t yuki_sandboxd_t:process { sigkill signal sigstop };
+neverallow yuki_workspace_t yuki_tun_t:process { sigkill signal sigstop };
+neverallow yuki_workspace_t self:capability { net_admin net_raw setuid setgid };

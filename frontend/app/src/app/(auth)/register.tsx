@@ -61,7 +61,7 @@ export default function RegisterScreen() {
           ]}
         >
           <View style={styles.headerBlock}>
-            <Text style={[styles.title, { color: palette.text }]}>创建 Dot 账号</Text>
+            <Text style={[styles.title, { color: palette.text }]}>创建 Yuki 账号</Text>
           </View>
 
           <View style={styles.formContainer}>
@@ -127,7 +127,7 @@ export default function RegisterScreen() {
               haptic="medium"
             >
               <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.submitText}>{submitting ? '注册中…' : '加入 Dot'}</Text>
+                <Text style={styles.submitText}>{submitting ? '注册中…' : '加入 Yuki'}</Text>
               </View>
             </JellyPressable>
           </View>

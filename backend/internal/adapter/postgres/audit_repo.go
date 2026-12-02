@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 const auditChainAdvisoryLockKey int64 = 78234101

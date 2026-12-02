@@ -16,9 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/media"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memMediaRepo struct {
@@ -82,7 +82,7 @@ type memObjectStore struct {
 func newMemObjectStore() *memObjectStore {
 	return &memObjectStore{objects: make(map[string][]byte)}
 }
-func (s *memObjectStore) Bucket() string { return "dot-media" }
+func (s *memObjectStore) Bucket() string { return "yuki-media" }
 func (s *memObjectStore) PutObject(ctx context.Context, key, contentType string, data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

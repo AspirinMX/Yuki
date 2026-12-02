@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/pagination"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/pagination"
 )
 
 // AgentRepository implements agent.Store backed by PostgreSQL.

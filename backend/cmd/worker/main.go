@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/app"
+	"github.com/AspirinMX/yuki/internal/app"
 )
 
 func main() {
@@ -29,7 +29,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		workerApp.Logger.Info("dot temporal worker starting",
+		workerApp.Logger.Info("yuki temporal worker starting",
 			"address", cfg.TemporalAddress,
 			"namespace", cfg.TemporalNamespace,
 			"task_queue", cfg.TemporalTaskQueue,
@@ -53,5 +53,5 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	workerApp.Close(shutdownCtx)
-	workerApp.Logger.Info("dot worker stopped cleanly")
+	workerApp.Logger.Info("yuki worker stopped cleanly")
 }

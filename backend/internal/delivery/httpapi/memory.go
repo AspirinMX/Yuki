@@ -8,10 +8,10 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memoryHandler struct {

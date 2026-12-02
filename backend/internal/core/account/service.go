@@ -11,10 +11,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
-	"github.com/AspirinMX/dot/pkg/pagination"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
+	"github.com/AspirinMX/yuki/pkg/pagination"
 )
 
 // Config configures token lifetimes and signing secret for the account service.

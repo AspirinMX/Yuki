@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 type fakeRiskRepo struct {
@@ -112,7 +112,7 @@ func TestDispatchPolicyValidatesAndEmitsDualTopics(t *testing.T) {
 	repo := &fakeRiskRepo{
 		policies: []risk.Policy{{Version: 1, Active: true, Spec: risk.DefaultPolicySpec()}},
 	}
-	svc := risk.NewService(repo, "dot.audit.events.v1", "dot.risk.policy.v1")
+	svc := risk.NewService(repo, "yuki.audit.events.v1", "yuki.risk.policy.v1")
 
 	bad := risk.DefaultPolicySpec()
 	bad.ToolAVC.BlockedArgPatterns = []string{"[unclosed"}
@@ -142,7 +142,7 @@ func TestDispatchPolicyValidatesAndEmitsDualTopics(t *testing.T) {
 	if svc.CurrentPolicy().Version != 2 {
 		t.Fatalf("expected local cache hot-updated to v2")
 	}
-	if len(repo.dispatchedTo) != 2 || repo.dispatchedTo[0] != "dot.risk.policy.v1" || repo.dispatchedTo[1] != "dot.audit.events.v1" {
+	if len(repo.dispatchedTo) != 2 || repo.dispatchedTo[0] != "yuki.risk.policy.v1" || repo.dispatchedTo[1] != "yuki.audit.events.v1" {
 		t.Fatalf("unexpected outbox topics: %+v", repo.dispatchedTo)
 	}
 	if len(repo.auditEvents) != 1 || repo.auditEvents[0].Action != "admin.risk_policy.dispatched" {

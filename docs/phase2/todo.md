@@ -1,4 +1,4 @@
-# Phase 2 阶段 Todo：混合检索记忆（ES + Debezium + Kafka）与云端沙箱（CubeSandbox + `dot-sandboxd`）
+# Phase 2 阶段 Todo：混合检索记忆（ES + Debezium + Kafka）与云端沙箱（CubeSandbox + `yuki-sandboxd`）
 
 > **架构设计文档**：[docs/phase2/design.md](design.md) · **V1 基线总纲**：[docs/backend-architecture.md](../backend-architecture.md) · **协作与提交规范**：[CONTRIBUTING.md](../../CONTRIBUTING.md)  
 > **状态**：**Round 1 + Round 2 后端与基础设施代码全部完成并通过 `-race` 验证**（28 个测试包 + 6 个可执行程序全绿；按约定本地暂不启动外部中间件联调）。
@@ -25,7 +25,7 @@
 - [x] 实现 `core/memory/archive` + `adapter/postgres/archive_repo.go`（对话时间线增量与 Compact 前兜底归档、文档/笔记、Tavily `web_extract(save_to_archive)` 网页快照、图片 + PDF 统一走 `gpt-6.2-astra` Base64 提取并拒绝音视频；Neighbor Expansion）
 - [x] 扩展 `MemoryCurator` 协同维护 L1 `working` + L2 `episodic` 并触发轮末对话归档；注册主 Agent 工具 `episodic_memory_search`、`episodic_memory_record`、`episodic_memory_invalidate`、`archive_search`、`media_inspect`（图片/PDF Base64 按需水合，绝不自动塞上下文）
 
-### C. 云端沙箱子系统（CubeSandbox + `dot-sandboxd`）
+### C. 云端沙箱子系统（CubeSandbox + `yuki-sandboxd`）
 - [x] 实现 `backend/internal/sandboxd/` 与 `backend/cmd/sandboxd/`：
   - 持久化、可复用、同步超时自动转异步的 Linux PTY Shell 会话引擎（`creack/pty` + 内核 termios 关回显 + `source` 临时脚本与拆分随机哨兵 + 长轮询 RingBuffer + `-pgid` 进程组信号清理 + 清洗敏感环境变量）
   - 安全工作区路径防软链穿越 + 文件读取/目录列表/原子写入/乐观锁 SHA-256 精准编辑 + 零永久凭证 Presigned URL 流式导入导出 RustFS
@@ -279,3 +279,50 @@
 
 #### 距离架构设计提案的差距
 1. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~4，留待后续生产化阶段补齐。
+
+---
+
+### Round 6（全仓彻底更名为 Yuki：Go 模块、基础设施、沙箱、前后端与文档）— 2026-12-03
+
+#### 本轮计划（Plan）
+将整个 Monorepo 从 `Dot` 彻底全量更名为 `Yuki`（GitHub 仓库 `github.com/AspirinMX/yuki`，移动端包名 `app.pagefault.yuki`，URL Scheme `yuki`），所有本地开发服务与基础设施容器均保持停机状态，完成后一次性提交：
+1. **后端（`backend/`）**：
+   - `backend/go.mod` 及全部 `.go` 文件导入路径与 `internal/core/arch_test.go`：`github.com/AspirinMX/dot` → `github.com/AspirinMX/yuki`。
+   - 全量更新运行期默认配置、Kafka Topic / 消费组、ES 索引与分词器、ClickHouse 库名、RustFS 桶与主机白名单、Temporal 队列、Prompt Cache Key 前缀（`yuki:*`）、Xray 动态规则标签（保留 Xray `dotless:` 语法关键字不动）、MCP 客户端标识、`yuki-sandboxd` 守护进程脚本边界/前缀/环境变量、迁移 `00003_phase2_audit_and_risk.sql` 默认策略与全部单测夹具。
+2. **基础设施、Compose、环境变量与云端沙箱**：
+   - `docker-compose.yaml`、`.env.example` 与本地 `.env`（保留现有真实密钥，仅更新 `dot` 标识为 `yuki`）。
+   - `infra/postgres/init.sql`、`infra/clickhouse/init.sql`、`infra/elasticsearch/mappings/{episodic,archive}.json`、`infra/debezium/{register-memory-outbox,register-audit-outbox}.json`、`infra/xray/sandbox-egress.json`。
+   - `sandbox/images/base/Dockerfile`、`sandbox/network/tun-setup.sh`，将 `sandbox/selinux/dot_sandbox.{te,fc}` 重命名为 `yuki_sandbox.{te,fc}` 并更新 `sandbox/selinux/README.md`。
+3. **移动端与管理后台（`frontend/app/`、`frontend/admin/`）**：
+   - 移动端包名、Bundle ID、Android 原生目录与配置全量迁移至 `app.pagefault.yuki`，App 名 `Yuki`，slug `yuki-app`，scheme `yuki`（`android/app/src/main/java/app/pagefault/yuki/`、`build.gradle`、`settings.gradle`、`strings.xml`、`AndroidManifest.xml`）；`src/lib/api/dot.ts` → `yuki.ts`（`yukiApi`），`DotWsClient` → `YukiWsClient`，持久化键与登录/注册/个人页品牌文案更新为 `Yuki` / `Y`（保留视觉小圆点属性名如 `dotColor`/`markDot`/`pulseDot`）。
+   - 管理后台包名 `yuki-admin`、页面标题/侧边栏/登录页品牌 `Y` / `Yuki 管理后台`、Cookie 键 `yuki_admin_{access,refresh}`、邀请码默认前缀 `YUKI` 及 `.env.{example,local}`。
+4. **文档、OpenAPI、Agent 规范与 Git 远程**：
+   - 同步更新 `CONTRIBUTING.md`、`frontend/app/AGENTS.md`、`frontend/admin/AGENTS.md`、`docs/api/{openapi,ws-events}.yaml`、`docs/backend-architecture.md`、`docs/app/design-and-guidelines.md`、`docs/admin/frontend-guidelines.md`、`docs/phase2/design.md`。
+   - 更新 `git remote origin` 为 `ssh://git@github.com/AspirinMX/yuki.git`。
+5. **全量验证与单次提交**：
+   - 运行 Go `build` / `vet` / `test -race`、App `tsc` / `eslint`、Admin `tsc` / `eslint` / `next build`、Shell/JSON/Compose 语法校验与全仓残留扫描，确认零残留后按 `CONTRIBUTING.md` 一次性提交。
+
+#### 本轮改动
+1. **服务全面停机**：停止全部本地开发进程（`api`、`worker`、`indexer`、`audit-sink`、Admin Next.js、Expo Metro）并通过 `podman compose -f docker-compose.yaml down` 停机并移除全部 10 个基础设施容器（保留原有命名数据卷未删除）。
+2. **后端全量迁移（`backend/`）**：
+   - `backend/go.mod` 与 141 个 `.go` 文件（含 `internal/core/arch_test.go`）全量将 `github.com/AspirinMX/dot` 迁移为 `github.com/AspirinMX/yuki`。
+   - 57 个后端源码、单测及迁移文件（`migrations/00003_phase2_audit_and_risk.sql`）完成所有运行期标识迁移：默认管理员邮箱 `admin@yuki.local`、初始邀请码 `YUKI-INIT-2026`、邀请码默认前缀 `YUKI`、PG 库/用户/密码 `yuki`/`yukipassword`、Temporal 队列 `yuki-agent-queue`、RustFS 桶 `yuki-media` 与白名单 `yuki-rustfs:9000`、ES 索引 `yuki_{episodic,archive}_v1` 与 `yuki_*_analyzer`、Kafka 主题 `yuki.{memory.index,audit.events,risk.policy}.*` 与消费组 `yuki-*`、ClickHouse 库 `yuki_audit`、Prompt Cache Key `yuki:*`、Xray 动态黑名单标签 `yuki-dynamic-risk-blacklist`（严格保留 Xray 原生 `dotless:` 规则语法）、MCP 客户端名及 `yuki-sandboxd`（`/tmp/yuki-sandboxd`、`__YUKI_INIT_`、`__YUKI_SENTINEL_`、`__yuki_ec`、`YUKI_INTERNAL_`、`.yuki-{import,write}-*`）。
+3. **基础设施、Compose、环境变量与沙箱**：
+   - 更新 `docker-compose.yaml`、`.env.example` 与本地 `.env`（保留既有密钥）、`infra/postgres/init.sql`、`infra/clickhouse/init.sql`、`infra/elasticsearch/mappings/{episodic,archive}.json`、`infra/debezium/{register-memory-outbox,register-audit-outbox}.json`、`infra/xray/sandbox-egress.json`。
+   - 更新 `sandbox/images/base/Dockerfile`、`sandbox/network/tun-setup.sh`（`yukitun`、`/etc/yuki-sandbox`、`/run/yuki-tun`、`yuki-sandboxd`、`yuki-tun-setup`），重命名 `sandbox/selinux/dot_sandbox.{te,fc}` → `yuki_sandbox.{te,fc}` 并更新 `sandbox/selinux/README.md`。
+4. **前端全量迁移（`frontend/app/`、`frontend/admin/`）**：
+   - 移动端包名与 Bundle ID 统一为 `app.pagefault.yuki`，App 名 `Yuki`、slug `yuki-app`、URL Scheme `yuki`；同步更新原生 Android 工程（`android/app/src/main/java/app/pagefault/yuki/`、`build.gradle`、`settings.gradle`、`strings.xml`、`AndroidManifest.xml`）；`src/lib/api/dot.ts` → `yuki.ts`（`yukiApi`），`DotWsClient` → `YukiWsClient`，本地存储键 `yuki_*`，品牌文案 `Y` / `Yuki`（保留 `dotColor`/`markDot`/`pulseDot` 等 UI 圆点标识）。
+   - 管理后台更新为 `yuki-admin`、`Y` / `Yuki 管理后台`、Cookie `yuki_admin_{access,refresh}`、默认邀请码前缀 `YUKI` 与 `.env.{example,local}`。
+5. **文档、OpenAPI 契约与 Git 远程**：
+   - 更新 `CONTRIBUTING.md`、`frontend/{app,admin}/AGENTS.md`、`docs/api/{openapi,ws-events}.yaml`、`docs/backend-architecture.md`、`docs/app/design-and-guidelines.md`、`docs/admin/frontend-guidelines.md`、`docs/phase2/design.md` 及各阶段 Todo 标题。
+   - 更新 `git remote origin` 为 `ssh://git@github.com/AspirinMX/yuki.git`。
+6. **验证结果**：
+   - `go -C backend build ./... && go -C backend vet ./... && go -C backend test -race -count=1 ./...`：**全部 29 个测试包 PASS**
+   - `frontend/app`：`tsc --noEmit` & `eslint src`：**PASS**（0 errors, 0 warnings）
+   - `frontend/admin`：`tsc --noEmit`、`eslint src`、`next build`：**PASS**（17/17 路由编译通过）
+   - `podman compose -f docker-compose.yaml config --quiet`、`bash -n sandbox/network/tun-setup.sh`、9 个 JSON 配置文件解析：**PASS**
+   - 全仓（除历史 todo 日志、lockfile 与 légit `dotless:` / UI `dotColor` 等圆点词外）静态扫描：**0 残留**。
+
+#### 距离架构设计提案的差距
+1. **本地目录重命名与远端仓库同步（需用户手动执行）**：GitHub 仓库需在网页端由 `dot` 更名为 `yuki`，本地目录需在退出当前会话后执行 `mv ~/Development/dot ~/Development/yuki`，Android 真机需按 `app.pagefault.yuki` 重编安装开发客户端并可卸载旧版 `app.pagefault.dot`。
+2. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~5，留待后续生产化阶段补齐。

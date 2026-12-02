@@ -14,9 +14,9 @@ import (
 //   - internal/adapter must never import internal/delivery.
 func TestArchitectureLayerBoundaries(t *testing.T) {
 	coreForbidden := []string{
-		"github.com/AspirinMX/dot/internal/adapter",
-		"github.com/AspirinMX/dot/internal/delivery",
-		"github.com/AspirinMX/dot/internal/app",
+		"github.com/AspirinMX/yuki/internal/adapter",
+		"github.com/AspirinMX/yuki/internal/delivery",
+		"github.com/AspirinMX/yuki/internal/app",
 		"github.com/jackc/pgx",
 		"github.com/redis/go-redis",
 		"github.com/gin-gonic/gin",
@@ -34,8 +34,8 @@ func TestArchitectureLayerBoundaries(t *testing.T) {
 	checkImports(t, ".", coreForbidden)
 
 	adapterForbidden := []string{
-		"github.com/AspirinMX/dot/internal/delivery",
-		"github.com/AspirinMX/dot/internal/app",
+		"github.com/AspirinMX/yuki/internal/delivery",
+		"github.com/AspirinMX/yuki/internal/app",
 	}
 	checkImports(t, "../adapter", adapterForbidden)
 }

@@ -7,7 +7,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
 const (

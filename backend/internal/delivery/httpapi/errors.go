@@ -8,8 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 func writeError(c *gin.Context, err error) {

@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/testsuite"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	delivtemporal "github.com/AspirinMX/dot/internal/delivery/temporal"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 func TestAssistantLoopWorkflowDebounceAndMidRunInjection(t *testing.T) {

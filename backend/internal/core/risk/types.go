@@ -25,7 +25,7 @@ type Policy struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
-// PolicySpec defines all centrally-dispatched runtime risk policies distributed over Kafka (dot.risk.policy.v1).
+// PolicySpec defines all centrally-dispatched runtime risk policies distributed over Kafka (yuki.risk.policy.v1).
 type PolicySpec struct {
 	ToolAVC       ToolAVCConfig           `json:"tool_avc"`
 	SandboxEgress SandboxEgressConfig     `json:"sandbox_egress"`
@@ -104,7 +104,7 @@ func DefaultPolicySpec() PolicySpec {
 			BlockedIPs:         []string{},
 			BlockedPorts:       []string{"25", "465", "587", "6881-6889", "6969"},
 			BlockBitTorrent:    true,
-			AllowedRustFSHosts: []string{"dot-rustfs:9000", "rustfs.internal:9000"},
+			AllowedRustFSHosts: []string{"yuki-rustfs:9000", "rustfs.internal:9000"},
 		},
 		SELinuxAVC: SELinuxAVCConfig{
 			AutoKillOnAVC:  true,

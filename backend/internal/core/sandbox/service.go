@@ -15,10 +15,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // AuditRecorder emits high-volume sandbox_call and selinux_avc audit records via Outbox -> Kafka.
@@ -124,7 +124,7 @@ func (s *Service) HandleSELinuxAVC(ctx context.Context, userID, assistantID uuid
 // NewService constructs a Sandbox lifecycle Service.
 func NewService(repo Repository, provider Provider, guest GuestClient, mediaPort MediaPort, cfg Config) *Service {
 	if strings.TrimSpace(cfg.TemplateID) == "" {
-		cfg.TemplateID = "dot-sandbox-base-v1"
+		cfg.TemplateID = "yuki-sandbox-base-v1"
 	}
 	if cfg.IdleTimeoutSec <= 0 {
 		cfg.IdleTimeoutSec = defaultIdleTimeoutSec
@@ -444,7 +444,7 @@ func (s *Service) EditFile(ctx context.Context, userID, assistantID uuid.UUID, p
 }
 
 // ImportAssetToSandbox verifies user ownership of assetID, signs a 3m Presigned GET URL,
-// and instructs dot-sandboxd to stream-verify and save the file into /workspace.
+// and instructs yuki-sandboxd to stream-verify and save the file into /workspace.
 func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID, assetID uuid.UUID, targetPath string) (FileImportResult, error) {
 	if s.media == nil {
 		return FileImportResult{}, domain.ValidationError("media service is not configured")
@@ -478,7 +478,7 @@ func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID,
 }
 
 // ExportFileFromSandbox issues a 3m Presigned PUT URL for a new pending RustFS media asset,
-// streams the workspace file from dot-sandboxd into RustFS, and verifies it via HeadObject.
+// streams the workspace file from yuki-sandboxd into RustFS, and verifies it via HeadObject.
 func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID uuid.UUID, sourcePath, filename string) (FileExportResult, error) {
 	if s.media == nil {
 		return FileExportResult{}, domain.ValidationError("media service is not configured")

@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/adapter/postgres"
-	"github.com/AspirinMX/dot/internal/adapter/telemetry"
-	"github.com/AspirinMX/dot/internal/app"
+	"github.com/AspirinMX/yuki/internal/adapter/postgres"
+	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
+	"github.com/AspirinMX/yuki/internal/app"
 )
 
 func main() {

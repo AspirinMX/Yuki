@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 // ContentPart represents a typed Responses API message content part.

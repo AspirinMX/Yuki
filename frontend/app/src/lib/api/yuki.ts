@@ -31,7 +31,7 @@ function getPlatformName(): string {
   return 'web';
 }
 
-export const dotApi = {
+export const yukiApi = {
   async login(identifier: string, password: string): Promise<AuthTokens> {
     const deviceId = await getOrCreateDeviceId();
     return apiRequest<AuthTokens>('/auth/login', {
@@ -41,7 +41,7 @@ export const dotApi = {
         identifier,
         password,
         device_id: deviceId,
-        device_name: Device.modelName ?? 'Dot App',
+        device_name: Device.modelName ?? 'Yuki App',
         platform: getPlatformName(),
       },
     });
@@ -62,7 +62,7 @@ export const dotApi = {
       body: {
         ...input,
         device_id: deviceId,
-        device_name: Device.modelName ?? 'Dot App',
+        device_name: Device.modelName ?? 'Yuki App',
         platform: getPlatformName(),
         timezone: tz,
       },

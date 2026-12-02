@@ -8,7 +8,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Dot Admin Console Guidelines
+## Yuki Admin Console Guidelines
 
 Before modifying or adding any page, component, form, or copy in `frontend/admin/`, you MUST read **[docs/admin/frontend-guidelines.md](../../docs/admin/frontend-guidelines.md)** and enforce all mandatory rules:
 

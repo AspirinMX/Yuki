@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/adapter/rustfs"
-	"github.com/AspirinMX/dot/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
+	"github.com/AspirinMX/yuki/internal/core/audit"
 )
 
 type memPutter struct {

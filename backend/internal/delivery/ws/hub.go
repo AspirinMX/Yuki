@@ -11,14 +11,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	adapterredis "github.com/AspirinMX/dot/internal/adapter/redis"
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/pkg/id"
+	adapterredis "github.com/AspirinMX/yuki/internal/adapter/redis"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // Hub manages client-facing WebSocket connections (frontend/app) bridged to Redis Pub/Sub.
-// Note: This WebSocket gateway serves Dot clients only; upstream OpenAI strictly uses HTTP SSE.
+// Note: This WebSocket gateway serves Yuki clients only; upstream OpenAI strictly uses HTTP SSE.
 type Hub struct {
 	accounts *account.Service
 	chat     *chat.Service

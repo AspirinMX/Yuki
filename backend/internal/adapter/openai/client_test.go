@@ -13,9 +13,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/openai"
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/adapter/openai"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 func TestStreamResponseEnforcesInvariantsAndStreamsToolItems(t *testing.T) {

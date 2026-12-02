@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 // Repository abstracts authoritative PostgreSQL persistence + Transactional Outbox emission.

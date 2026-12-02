@@ -13,10 +13,10 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 // maxPromptCacheKeyLen is OpenAI Responses API's maximum length for prompt_cache_key.
@@ -35,7 +35,7 @@ type LLMAuditRecord struct {
 type LLMAuditHook func(ctx context.Context, rec LLMAuditRecord)
 
 // Client communicates with OpenAI's Responses API and Embeddings API via the official
-// github.com/openai/openai-go/v3 SDK while strictly enforcing Dot's platform invariants:
+// github.com/openai/openai-go/v3 SDK while strictly enforcing Yuki's platform invariants:
 //   - HTTP POST /responses with stream=true, store=false (NEVER WebSocket, NEVER previous_response_id, NEVER compact endpoint)
 //   - ALWAYS includes ["reasoning.encrypted_content"] and replays reasoning items verbatim across model switches
 //   - Validates 6-level reasoning.effort enum (none|low|medium|high|xhigh|max)
@@ -459,11 +459,11 @@ func normalizePromptCacheKey(raw, model, instructions string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		sum := crypto.SHA256Hex([]byte(model + "\n" + instructions))
-		return "dot:auto:" + sum[:32]
+		return "yuki:auto:" + sum[:32]
 	}
 	if len(trimmed) > maxPromptCacheKeyLen {
 		sum := crypto.SHA256Hex([]byte(trimmed))
-		return "dot:" + sum[:48]
+		return "yuki:" + sum[:48]
 	}
 	return trimmed
 }

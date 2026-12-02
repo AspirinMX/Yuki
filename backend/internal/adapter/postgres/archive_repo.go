@@ -7,9 +7,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 // ArchiveRepository implements archive.Repository backed by PostgreSQL with atomic Outbox emission.

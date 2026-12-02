@@ -11,11 +11,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/internal/core/memory/indexer"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 func TestElasticsearchClientBulkRoutingAndHybridSearch(t *testing.T) {

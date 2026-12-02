@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-const ACCESS_COOKIE = 'dot_admin_access';
-const REFRESH_COOKIE = 'dot_admin_refresh';
+const ACCESS_COOKIE = 'yuki_admin_access';
+const REFRESH_COOKIE = 'yuki_admin_refresh';
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

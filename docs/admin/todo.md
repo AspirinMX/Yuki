@@ -1,4 +1,4 @@
-# Dot 管理后台（`frontend/admin`）开发 Todo
+# Yuki 管理后台（`frontend/admin`）开发 Todo
 
 > **前端开发规范**：[docs/admin/frontend-guidelines.md](frontend-guidelines.md) · **接口契约**：[docs/api/openapi.yaml](../api/openapi.yaml) · **协作与提交规范**：[CONTRIBUTING.md](../../CONTRIBUTING.md)  
 > **状态**：**Round 1 全部页面与 BFF 底座开发完成**（`tsc --noEmit`、`eslint`、`next build` 全绿，零错误零警告）。

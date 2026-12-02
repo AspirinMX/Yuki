@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/audit"
 )
 
 // Repository abstracts PostgreSQL persistence for versioned risk_policies with atomic

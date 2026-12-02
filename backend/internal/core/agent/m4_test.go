@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/agent/tools"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent/tools"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type fakeWMRepo struct {
@@ -120,7 +120,7 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helpful assistant",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),

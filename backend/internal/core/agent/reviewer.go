@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 const reviewerSystemPrompt = `You are a strict security & safety Review Agent for a personal AI chat assistant.
@@ -79,7 +79,7 @@ func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (Re
 		},
 		MaxOutputTokens:   512,
 		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("dot:review:%s", req.UserID.String()),
+		PromptCacheKey:    fmt.Sprintf("yuki:review:%s", req.UserID.String()),
 		ParallelToolCalls: false,
 	}, nil, nil)
 	if err != nil {

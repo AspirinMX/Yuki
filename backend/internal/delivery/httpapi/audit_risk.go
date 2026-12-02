@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 type auditRiskHandler struct {
@@ -78,7 +78,7 @@ func (h *auditRiskHandler) listRiskPolicies(c *gin.Context) {
 
 // dispatchRiskPolicy serves POST /api/v1/admin/risk-policies/dispatch:
 // validates the PolicySpec, atomically persists a new monotonic version in PG risk_policies +
-// hash-chained PG audit_events + dual Debezium outbox events (dot.risk.policy.v1 & dot.audit.events.v1)
+// hash-chained PG audit_events + dual Debezium outbox events (yuki.risk.policy.v1 & yuki.audit.events.v1)
 // so api, worker, and host Xray RoutingService converge in real time.
 func (h *auditRiskHandler) dispatchRiskPolicy(c *gin.Context) {
 	if h.risk == nil {

@@ -1,6 +1,6 @@
-# Dot 后端架构设计、API 规范与开发计划（V4 定稿）
+# Yuki 后端架构设计、API 规范与开发计划（V4 定稿）
 
-> **仓库形态**：Monorepo（`backend/` Go 1.27.4 `github.com/AspirinMX/dot` · `frontend/app/` Expo iOS/Android/Web · `frontend/admin/` Next.js 16 管理后台）  
+> **仓库形态**：Monorepo（`backend/` Go 1.27.4 `github.com/AspirinMX/yuki` · `frontend/app/` Expo iOS/Android/Web · `frontend/admin/` Next.js 16 管理后台）  
 > **核心技术栈**：Go · PostgreSQL 17 · Redis 7 · Temporal · RustFS (S3) · OpenAI Responses API (`gpt-6.2-astra`) · Tavily Search  
 > **核心范式**：**多用户（邀请码注册）**、按 **助手（Assistant）** 组织的类 Telegram 聊天式 Agent 系统；采用 **Codex 风格统一 6 步 Agent Loop**，用户消息通过非流式原子 **`send_message` 工具调用** 分多次简短发出，全量持久化工具调用、`system_reminder` 与加密思维链；后端采用清晰的 **四层依赖倒置架构（`app` / `delivery` / `core` / `adapter`）**，记忆模块直接以具体语义命名（`working` / `episodic` / `archive`），模型上下文直接归属 `core/agent`。
 
@@ -68,7 +68,7 @@ flowchart TB
 ### 2.2 对齐 Monorepo 的完整目录树
 
 ```text
-dot/
+yuki/
 ├── AGENTS.md                        # Coding Agent 执行规范与上下文指针
 ├── CLAUDE.md                        # 指向 AGENTS.md
 ├── CONTRIBUTING.md                  # 参与开发流程与多行原子化提交规范
@@ -89,7 +89,7 @@ dot/
 │   ├── m4/todo.md                   # M4 阶段开发提案与每轮进度/差距追踪
 │   └── phase2/todo.md               # Phase 2（episodic / archive 混合检索）预留提案
 └── backend/
-    ├── go.mod                       # module github.com/AspirinMX/dot (go 1.27.4)
+    ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/
     │   ├── api/main.go              # HTTP REST + Admin API + Client WS Hub
     │   ├── worker/main.go           # Temporal Worker（AssistantLoop / MemoryCurator / Schedules）

@@ -9,7 +9,7 @@ import (
 
 	sdk "github.com/openai/openai-go/v3"
 
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 const (

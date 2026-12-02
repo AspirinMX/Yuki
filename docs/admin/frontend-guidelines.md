@@ -1,4 +1,4 @@
-# Dot 管理后台前端开发规范（`frontend/admin`）
+# Yuki 管理后台前端开发规范（`frontend/admin`）
 
 > **适用范围**：仅适用于管理后台项目 [`frontend/admin/`](../../frontend/admin/)。移动端/跨端客户端 [`frontend/app/`](../../frontend/app/) 遵循 Expo / React Native 体系，**严禁**引入 Arco Design。  
 > **技术基线**：Next.js 16（App Router · Turbopack）· React 19 · TypeScript 5 · **Arco Design (`@arco-design/web-react`)** · Tailwind CSS v4（仅用于局部排版辅助）  
@@ -67,12 +67,12 @@
 | **内部版本号与 HTTP 状态码** | `v1`、`v12`、`rev`、`epoch`、`working_memory_rev`、`401`、`403`、`404`、`409`、`5xx`、`invalid_input`、`forbidden` | 主界面仅展示「当前生效」「已更新」「登录已过期，请重新登录」「当前账号无管理权限」；风控策略版本号仅收敛于次级「历史版本」抽屉/列表 |
 | **内部实体编号与 UUID** | `user_id`、`assistant_id`、`run_id`、`tool_call_id`、`actor_id`、`target_user_id`、`resource_id`、`workflow_id`、`provider_call_id`、`sandbox_id`、`request_id`、`trace_id` 作为主标题、首列或手输查询框 | 用户展示「昵称（账号/邮箱）」，模板与邀请码展示可读名称/邀请码本体；**删除所有手输 UUID 的调试框**（如「输入用户 ID」「输入 Run ID 查询」）；诊断编号统一折叠于详情抽屉底部「技术诊断信息」中按需展开复制 |
 | **Schema / DTO 字段名与括号** | `(reasoning_effort)`、`(max_input_tokens)`、`(compact_ratio)`、`(soft_step_warn)`、`(hard_step_grace)`、`(tool_avc)`、`(sandbox_egress)`、`(selinux_avc)`、`PolicySpec`、`ModelConfig`、`ToolConfig`、`Metadata` | 一律使用自然中文标签：思考深度、单次最大输入长度、自动压缩阈值、步数提醒阈值、宽限步数、工具调用管控、沙箱网络限制、沙箱隔离防护 |
-| **底层引擎与中间件术语** | `Temporal Workflow`、`Agent Loop`、`Codex 6-Step`、`Kafka`、`dot.risk.policy.v1`、`Debezium`、`Outbox`、`ClickHouse`、`PostgreSQL`、`Redis`、`RustFS`、`Elasticsearch`、`Xray RoutingService`、`SELinux AVC`、`SSE`、`Prompt Cache Key`、`Claim-Check`、`Base64` | 改用运营语义：`running_loops` →「进行中任务」，`avg_cache_hit_ratio` →「缓存命中率」，`dispatched_via: outbox->kafka:...` →「策略已发布并实时生效」，`Xray` 规则 →「沙箱出网拦截」，`SELinux AVC` →「沙箱隔离异常防护」，`Base64` 剥离 →「媒体内容自动脱敏」 |
+| **底层引擎与中间件术语** | `Temporal Workflow`、`Agent Loop`、`Codex 6-Step`、`Kafka`、`yuki.risk.policy.v1`、`Debezium`、`Outbox`、`ClickHouse`、`PostgreSQL`、`Redis`、`RustFS`、`Elasticsearch`、`Xray RoutingService`、`SELinux AVC`、`SSE`、`Prompt Cache Key`、`Claim-Check`、`Base64` | 改用运营语义：`running_loops` →「进行中任务」，`avg_cache_hit_ratio` →「缓存命中率」，`dispatched_via: outbox->kafka:...` →「策略已发布并实时生效」，`Xray` 规则 →「沙箱出网拦截」，`SELinux AVC` →「沙箱隔离异常防护」，`Base64` 剥离 →「媒体内容自动脱敏」 |
 | **未翻译后端枚举直出** | `active`、`suspended`、`user_message`、`schedule`、`force_stopped`、`blocked_by_reviewer`、`skipped`、`allow`、`deny`、`review_required`、`control_plane`、`critical`、`admin.risk_policy.dispatched`、`sandbox_shell_exec` | **100% 映射为中文业务标签**（见 3.2 全量对照表）；英文枚举值仅允许作为内部状态值和接口请求参数 |
 | **源码视图与原始 JSON 外露** | 在系统参数、风控策略、助手模板配置页放原始 JSON `<TextArea>` 供管理员手写或直出 `JSONB` 文本 | 一律使用结构化 Arco 表单（开关、下拉、标签输入、数字框、规则列表）；仅在运行追踪工具入参/出参或审计详情中，通过次级折叠面板按需查看格式化内容 |
 | **后端解释型啰嗦文案** | `"通过 Outbox -> Kafka 广播至各服务节点并同步更新 Xray 路由规则"`、`"为保证数据隔离系统对非管理员返回 403"`、`"该记录已写入防篡改哈希链表 audit_events"` | 直接陈述业务事实，不暴露内部链路与存储表名（见 3.3 文案重写对照表） |
 
-### 3.2 Dot 后端枚举与工具名中文映射总表（【强制】）
+### 3.2 Yuki 后端枚举与工具名中文映射总表（【强制】）
 
 前端必须在 `src/lib/formatters/labels.ts` 中集中维护以下映射，任何页面严禁硬编码散落翻译或直出原始值。
 
@@ -131,7 +131,7 @@
 | 页面 / 弹窗 | 禁止写法（念代码 / 啰嗦） | 标准写法（自然中文 / 简洁） |
 | :--- | :--- | :--- |
 | **用户停用确认** | 标题：`PATCH /users/:id status=suspended`<br>文案：`将用户 019a... 的 status 字段置为 suspended，并记录 admin.user.updated 审计事件。` | 标题：`停用账号 · 张三`<br>文案：`停用后该用户将被强制下线且无法继续使用助手，可随时恢复。` |
-| **发布风控策略确认** | 标题：`Dispatch PolicySpec v4`<br>文案：`将新版本 PolicySpec 写入 risk_policies 并通过 Debezium Outbox 广播至 Kafka topic dot.risk.policy.v1。` | 标题：`确认发布新风控策略`<br>文案：`发布后将立即应用于全站助手的工具调用与沙箱网络访问。` |
+| **发布风控策略确认** | 标题：`Dispatch PolicySpec v4`<br>文案：`将新版本 PolicySpec 写入 risk_policies 并通过 Debezium Outbox 广播至 Kafka topic yuki.risk.policy.v1。` | 标题：`确认发布新风控策略`<br>文案：`发布后将立即应用于全站助手的工具调用与沙箱网络访问。` |
 | **安全审计列表** | 主列表直出 `actor_id`（UUID）、`action`（`admin.settings.updated`）、`prev_hash`、`trace_id` | 主列表展示：**时间、操作人、操作内容、安全级别、执行结果、来源 IP**；`request_id` / `trace_id` / `event_hash` / 原始 `metadata` 收纳至详情抽屉底部默认折叠的「技术诊断信息」 |
 | **运行追踪抽屉** | 标题：`Agent Run 019a... (workflow_id: loop-...)`<br>Tab：`system_reminders (3)` / `tool_calls (12)` | 标题：`运行详情 · 已完成（12 步）`<br>Tab：`工具调用（12）` / `系统上下文提醒（3）`；原始 `workflow_id`、`run_id`、`provider_call_id` 折叠至底部「技术诊断信息」 |
 | **无权限 / 403 页面** | `HTTP 403 Forbidden: RequireAdmin middleware rejected role="user".` | `当前账号无管理后台访问权限，请使用管理员账号登录。` |
@@ -186,7 +186,7 @@
 
 ### 5.2 风控策略中心（`/risk-policies`，对接 `GET /api/v1/admin/risk-policies` & `POST /api/v1/admin/risk-policies/dispatch`）
 
-- **【禁止】** 暴露 `PolicySpec` 原始 JSON 编辑器；严禁出现 `dot.risk.policy.v1`、`Outbox`、`Debezium`、`Xray`、`SELinux` 底层类名或 Topic 名。
+- **【禁止】** 暴露 `PolicySpec` 原始 JSON 编辑器；严禁出现 `yuki.risk.policy.v1`、`Outbox`、`Debezium`、`Xray`、`SELinux` 底层类名或 Topic 名。
 - **【强制】** 以 Arco `Tabs` 组织 5 个结构化配置面板，头部仅展示当前状态标签（`生效中`）、「历史版本」抽屉入口与「发布策略」主按钮：
   1. **工具调用管控**（映射 `tool_avc`）：
      - 禁用工具（多选/标签选择，选项展示中文名 + 兼容自定义模式）；

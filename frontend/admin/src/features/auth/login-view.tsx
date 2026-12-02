@@ -46,9 +46,9 @@ export function LoginView() {
       >
         <div className="mb-7 flex flex-col items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[rgb(var(--arcoblue-6))] text-lg font-semibold text-white">
-            D
+            Y
           </div>
-          <h1 className="m-0 text-xl font-semibold text-[var(--color-text-1)]">Dot 管理后台</h1>
+          <h1 className="m-0 text-xl font-semibold text-[var(--color-text-1)]">Yuki 管理后台</h1>
         </div>
 
         <Form<LoginFormValues>

@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 // ChatRepository implements chat.Repository backed by PostgreSQL.

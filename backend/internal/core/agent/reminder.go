@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/pkg/id"
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/pkg/id"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 // ReminderBuildResult bundles newly ingested user messages + the rendered <system-reminder> for Step 2.

@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/agent/tools"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent/tools"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memAgentStore struct {
@@ -247,7 +247,7 @@ func TestCodexSixStepLoopEncryptedReasoningAcrossModelSwitchAndPersistence(t *te
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helpful assistant",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),
@@ -255,7 +255,7 @@ func TestCodexSixStepLoopEncryptedReasoningAcrossModelSwitchAndPersistence(t *te
 			LastSeq:      1,
 		},
 		messages: []chat.Message{
-			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 1, Role: chat.RoleUser, ContentText: "Hi Dot"},
+			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 1, Role: chat.RoleUser, ContentText: "Hi Yuki"},
 		},
 	}
 	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
@@ -353,7 +353,7 @@ func TestSelfSentCompactAt80PercentThreshold(t *testing.T) {
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helper",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  cfg,
@@ -414,7 +414,7 @@ func TestStepSoftWarningAndHardStopGrace(t *testing.T) {
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helper",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  cfg,

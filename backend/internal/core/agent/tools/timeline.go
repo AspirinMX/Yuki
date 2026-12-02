@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
 // TimelineReadTool lets the agent inspect historical user/assistant messages by seq range

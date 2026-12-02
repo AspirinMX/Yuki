@@ -28,13 +28,13 @@ export async function POST(request: Request) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': request.headers.get('user-agent') ?? 'dot-admin-web',
+        'User-Agent': request.headers.get('user-agent') ?? 'yuki-admin-web',
       },
       body: JSON.stringify({
         identifier,
         password,
         platform: 'admin_web',
-        device_name: 'Dot Admin Console',
+        device_name: 'Yuki Admin Console',
       }),
       cache: 'no-store',
     });

@@ -12,7 +12,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
 // Client implements agent.MCPTransport using the official github.com/modelcontextprotocol/go-sdk/mcp SDK.
@@ -48,7 +48,7 @@ func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 
 func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[string]string) (*mcpsdk.ClientSession, error) {
 	sdkClient := mcpsdk.NewClient(&mcpsdk.Implementation{
-		Name:    "dot-agent-mcp-client",
+		Name:    "yuki-agent-mcp-client",
 		Version: "2.0.0",
 	}, nil)
 

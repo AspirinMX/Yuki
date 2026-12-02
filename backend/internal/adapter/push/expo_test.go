@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/push"
+	"github.com/AspirinMX/yuki/internal/adapter/push"
 )
 
 func TestExpoPushSendBatch(t *testing.T) {

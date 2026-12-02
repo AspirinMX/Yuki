@@ -40,7 +40,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
 
-## Dot Client Guidelines
+## Yuki Client Guidelines
 
 Before modifying or adding any screen, component, animation, or copy in `frontend/app/`, you MUST read **[docs/app/design-and-guidelines.md](../../docs/app/design-and-guidelines.md)** and **[docs/app/todo.md](../../docs/app/todo.md)**:
 

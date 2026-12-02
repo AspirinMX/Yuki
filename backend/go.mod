@@ -1,4 +1,4 @@
-module github.com/AspirinMX/dot
+module github.com/AspirinMX/yuki
 
 go 1.27.4
 

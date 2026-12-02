@@ -15,11 +15,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/openai"
-	"github.com/AspirinMX/dot/internal/adapter/rustfs"
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/adapter/openai"
+	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 type spyAuditRepo struct {
@@ -74,7 +74,7 @@ func TestStreamResponseSendsRealBase64UpstreamWhileAuditingBase64StrippedCopy(t 
 	repo := &spyAuditRepo{}
 	putter := &spyObjectPutter{}
 	archiveStore := rustfs.NewAuditArchiveSink(putter, "audit/archive")
-	auditSvc := audit.NewService(repo, archiveStore, "dot.audit.events.v1")
+	auditSvc := audit.NewService(repo, archiveStore, "yuki.audit.events.v1")
 
 	client := openai.NewClient(openai.Config{
 		APIKey:  "sk-test",
@@ -110,7 +110,7 @@ func TestStreamResponseSendsRealBase64UpstreamWhileAuditingBase64StrippedCopy(t 
 	require.Contains(t, upstreamRawBody, realBase64)
 
 	// 2. Audit Outbox MUST receive llm_raw_request event.
-	require.Equal(t, []string{"dot.audit.events.v1:llm_raw_request"}, repo.outbox)
+	require.Equal(t, []string{"yuki.audit.events.v1:llm_raw_request"}, repo.outbox)
 
 	// 3. RustFS gzipped raw LLM archive MUST NOT contain the Base64 image bytes!
 	require.Len(t, putter.objects, 1)

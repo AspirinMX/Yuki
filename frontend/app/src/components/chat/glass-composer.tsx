@@ -16,7 +16,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
 import { ApiError } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -87,7 +87,7 @@ export function GlassComposer({
   ) => {
     setUploading(true);
     try {
-      const asset = await dotApi.uploadMediaDirect({ uri, name, mimeType });
+      const asset = await yukiApi.uploadMediaDirect({ uri, name, mimeType });
       setAttachments((prev) => [
         ...prev,
         {

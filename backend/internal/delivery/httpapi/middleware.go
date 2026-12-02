@@ -5,8 +5,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 const claimsContextKey = "auth_claims"

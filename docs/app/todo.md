@@ -1,4 +1,4 @@
-# Dot 客户端（`frontend/app`）分阶段开发计划
+# Yuki 客户端（`frontend/app`）分阶段开发计划
 
 > **产品与视觉规范**：[docs/app/design-and-guidelines.md](design-and-guidelines.md)  
 > **接口与实时协议**：[docs/api/openapi.yaml](../api/openapi.yaml) · [docs/api/ws-events.yaml](../api/ws-events.yaml)  
@@ -352,4 +352,25 @@
 
 #### 距离完整交付的差距
 1. **待用户小米 HyperOS 真机实测验收**：请真机验证相册/拍照/文件附件上传与图片展示、文字无尾部截断与异常换行、以及去分割线后的全站页面呼吸感。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 9（全仓品牌与移动端包名更名为 Yuki / `app.pagefault.yuki`）— 2026-12-03
+
+#### 本轮计划（Plan）
+配合全仓更名为 Yuki，将 `frontend/app/` 品牌、原生 Android 包名、URL Scheme、代码符号与本地持久化键彻底迁移至 Yuki：
+1. `package.json`（`yuki-app`）、`app.json`（`name: "Yuki"`、`slug: "yuki-app"`、`scheme: "yuki"`、`bundleIdentifier` & `android.package`: `"app.pagefault.yuki"`）及 `.env.example` / `.env.local`。
+2. 原生 Android 工程：`android/app/src/main/java/app/pagefault/dot/{MainActivity,MainApplication}.kt` 迁移至 `app/pagefault/yuki/` 并更新 `package app.pagefault.yuki`，同步更新 `android/app/build.gradle`、`android/settings.gradle`、`android/app/src/main/res/values/strings.xml` 与 `android/app/src/main/AndroidManifest.xml`（`yuki`、`exp+yuki-app`）。
+3. TypeScript 代码与品牌文案：`src/lib/api/dot.ts` → `src/lib/api/yuki.ts`（`yukiApi`、`Yuki App`），`DotWsClient` → `YukiWsClient`，存储键 `yuki_*`，登录/注册/个人页 `Y` / `Yuki` 文案；保留界面圆点样式名（`dotColor` / `markDot` / `pulseDot`）。
+4. 更新 `frontend/app/AGENTS.md` 与 `docs/app/design-and-guidelines.md`，并执行 `tsc --noEmit` 与 `eslint src` 验证。
+
+#### 本轮改动
+1. **应用配置与包名**：更新 `frontend/app/package.json`（`yuki-app`）、`frontend/app/app.json`（`name: "Yuki"`、`slug: "yuki-app"`、`scheme: "yuki"`、`ios.bundleIdentifier` & `android.package`: `"app.pagefault.yuki"`）及 `.env.{example,local}`。
+2. **原生 Android 工程**：将 `android/app/src/main/java/app/pagefault/dot/{MainActivity,MainApplication}.kt` 迁移至 `app/pagefault/yuki/` 并更新 `package app.pagefault.yuki`；同步更新 `android/app/build.gradle`、`android/settings.gradle`、`android/app/src/main/res/values/strings.xml` 与 `android/app/src/main/AndroidManifest.xml`（`yuki` 与 `exp+yuki-app`）。
+3. **代码符号、持久化键与品牌文案**：将 `src/lib/api/dot.ts` 重命名为 `src/lib/api/yuki.ts`（`yukiApi`、`Yuki App`）并同步更新全部调用方；`DotWsClient` → `YukiWsClient`；存储键全面切换为 `yuki_client_*` / `yuki_app_*`；登录/注册/个人页品牌更新为 `Y`、`Yuki`、`创建 Yuki 账号`、`加入 Yuki`、`Yuki 用户`（完整保留 `dotColor`/`statusDot`/`pulseDot`/`markDot` 等视觉圆点样式）。
+4. **验证结果**：`tsc --noEmit` 与 `eslint src` 均 **PASS**（0 errors, 0 warnings），静态扫描零遗留旧品牌/包名/Scheme 引用。
+
+#### 距离完整交付的差距
+1. **重新编译安装 `app.pagefault.yuki` 开发版 APK**：下次联调时在 `frontend/app/` 执行 `npx expo run:android` 安装新包名客户端并可卸载旧版 `app.pagefault.dot`（所有服务目前按要求保持停机）。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

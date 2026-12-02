@@ -22,7 +22,7 @@ import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
 import { useAuth } from '@/stores/auth-store';
 import { useChat } from '@/stores/chat-store';
@@ -31,7 +31,7 @@ import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tok
 
 const GROUP_PAD_H = 14;
 const SEGMENT_OUTER_RADIUS = concentric(Radii.card, GROUP_PAD_H);
-const PUSH_PREF_KEY = 'dot_app_push_enabled';
+const PUSH_PREF_KEY = 'yuki_app_push_enabled';
 
 const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: '跟随系统' },
@@ -104,8 +104,8 @@ export default function ProfileScreen() {
     useCallback(() => {
       let active = true;
       Promise.all([
-        dotApi.listMCPServers().catch(() => ({ items: [] })),
-        dotApi.listAllSchedules().catch(() => ({ items: [] })),
+        yukiApi.listMCPServers().catch(() => ({ items: [] })),
+        yukiApi.listAllSchedules().catch(() => ({ items: [] })),
       ]).then(([mcpRes, schedRes]) => {
         if (!active) return;
         setMcpEnabledCount((mcpRes.items ?? []).filter((s) => s.enabled).length);
@@ -140,12 +140,12 @@ export default function ProfileScreen() {
           projectId ? { projectId } : undefined,
         ).catch(() => null);
         if (tokenRes?.data) {
-          await dotApi.upsertPushToken(tokenRes.data);
+          await yukiApi.upsertPushToken(tokenRes.data);
         }
         await AsyncStorage.setItem(PUSH_PREF_KEY, 'true');
         setPushEnabled(true);
       } else {
-        await dotApi.upsertPushToken('').catch(() => undefined);
+        await yukiApi.upsertPushToken('').catch(() => undefined);
         await AsyncStorage.setItem(PUSH_PREF_KEY, 'false');
         setPushEnabled(false);
       }
@@ -183,7 +183,7 @@ export default function ProfileScreen() {
   };
 
   const activeAssistantsCount = assistants.filter((a) => !a.archived).length;
-  const userTitle = user?.display_name || user?.username || 'Dot 用户';
+  const userTitle = user?.display_name || user?.username || 'Yuki 用户';
   const userHandle = [user?.username ? `@${user.username}` : '', user?.email || '']
     .filter(Boolean)
     .join(' · ');

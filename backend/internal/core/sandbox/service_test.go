@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/media"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memSandboxRepo struct {
@@ -157,7 +157,7 @@ func TestSandboxLifecyclePauseResumeTokenEncryptionAndPresignedTransfers(t *test
 	guest := &fakeGuest{}
 	mp := &fakeMediaPort{}
 	svc := sandbox.NewService(repo, prov, guest, mp, sandbox.Config{
-		TemplateID:     "dot-sandbox-base-v1",
+		TemplateID:     "yuki-sandbox-base-v1",
 		IdleTimeoutSec: 600,
 		EncryptionKey:  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	})

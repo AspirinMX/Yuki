@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memAccountRepo struct {
@@ -312,7 +312,7 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 
 	maxOne := 1
 	codes, err := svc.CreateInviteCodes(ctx, id.New(), account.CreateInviteCodesInput{
-		Code:    "DOT-TEST-0001",
+		Code:    "YUKI-TEST-0001",
 		MaxUses: &maxOne,
 	})
 	require.NoError(t, err)
@@ -332,7 +332,7 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 		Email:      "alice@example.com",
 		Username:   "alice",
 		Password:   "secret123",
-		InviteCode: "DOT-TEST-0001",
+		InviteCode: "YUKI-TEST-0001",
 		Platform:   "ios",
 	})
 	require.NoError(t, err)
@@ -345,7 +345,7 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 		Email:      "bob@example.com",
 		Username:   "bob",
 		Password:   "secret123",
-		InviteCode: "DOT-TEST-0001",
+		InviteCode: "YUKI-TEST-0001",
 	})
 	require.ErrorIs(t, err, domain.ErrInviteInvalid)
 

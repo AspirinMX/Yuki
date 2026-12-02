@@ -24,7 +24,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { GlassInput } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
 import type { MCPServer, ToolSpec } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -67,8 +67,8 @@ export default function MCPServersScreen() {
     if (isRefresh) setRefreshing(true);
     try {
       const [srvRes, toolRes] = await Promise.all([
-        dotApi.listMCPServers(),
-        dotApi.listTools().catch(() => ({ items: [] })),
+        yukiApi.listMCPServers(),
+        yukiApi.listTools().catch(() => ({ items: [] })),
       ]);
       setServers(srvRes.items ?? []);
       setMcpTools((toolRes.items ?? []).filter((t) => t.source === 'mcp'));
@@ -81,8 +81,8 @@ export default function MCPServersScreen() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      dotApi.listMCPServers(),
-      dotApi.listTools().catch(() => ({ items: [] })),
+      yukiApi.listMCPServers(),
+      yukiApi.listTools().catch(() => ({ items: [] })),
     ])
       .then(([srvRes, toolRes]) => {
         if (!active) return;
@@ -124,8 +124,8 @@ export default function MCPServersScreen() {
     hapticToggle(next);
     setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, enabled: next } : s)));
     try {
-      await dotApi.updateMCPServer(srv.id, { enabled: next });
-      const toolRes = await dotApi.listTools().catch(() => ({ items: [] }));
+      await yukiApi.updateMCPServer(srv.id, { enabled: next });
+      const toolRes = await yukiApi.listTools().catch(() => ({ items: [] }));
       setMcpTools((toolRes.items ?? []).filter((t) => t.source === 'mcp'));
     } catch {
       setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, enabled: !next } : s)));
@@ -157,13 +157,13 @@ export default function MCPServersScreen() {
     setSaving(true);
     try {
       if (editing) {
-        await dotApi.updateMCPServer(editing.id, {
+        await yukiApi.updateMCPServer(editing.id, {
           name: name.trim(),
           endpoint_or_cmd: trimmedUrl,
           headers: Object.keys(headers).length > 0 ? headers : undefined,
         });
       } else {
-        await dotApi.createMCPServer({
+        await yukiApi.createMCPServer({
           name: name.trim(),
           transport: 'http',
           endpoint_or_cmd: trimmedUrl,
@@ -184,7 +184,7 @@ export default function MCPServersScreen() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await dotApi.deleteMCPServer(deleteTarget.id);
+      await yukiApi.deleteMCPServer(deleteTarget.id);
       setServers((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
     } finally {

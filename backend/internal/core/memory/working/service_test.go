@@ -8,9 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memWorkingRepo struct {
@@ -264,7 +264,7 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 		UserID:      uid,
 		AssistantID: aid,
 		SectionSlug: "active_goals",
-		EntryKey:    "ship_dot",
+		EntryKey:    "ship_yuki",
 		Content:     "Finish M0-M4 backend",
 		UpdatedBy:   working.UpdatedByUser,
 	})

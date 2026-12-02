@@ -31,7 +31,7 @@ type Instance struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
-// GuestTarget identifies a live CubeSandbox microVM and its decrypted Bearer token for dot-sandboxd calls.
+// GuestTarget identifies a live CubeSandbox microVM and its decrypted Bearer token for yuki-sandboxd calls.
 type GuestTarget struct {
 	ExternalSandboxID string
 	AuthToken         string

@@ -5,17 +5,17 @@
     "refresh_interval": "1s",
     "analysis": {
       "analyzer": {
-        "dot_index_analyzer": {
+        "yuki_index_analyzer": {
           "type": "custom",
           "tokenizer": "ik_max_word",
           "filter": ["lowercase"]
         },
-        "dot_search_analyzer": {
+        "yuki_search_analyzer": {
           "type": "custom",
           "tokenizer": "ik_smart",
           "filter": ["lowercase"]
         },
-        "dot_code_analyzer": {
+        "yuki_code_analyzer": {
           "type": "custom",
           "tokenizer": "standard",
           "filter": ["lowercase", "asciifolding"]
@@ -35,19 +35,19 @@
       "scope": { "type": "keyword" },
       "content": {
         "type": "text",
-        "analyzer": "dot_index_analyzer",
-        "search_analyzer": "dot_search_analyzer",
+        "analyzer": "yuki_index_analyzer",
+        "search_analyzer": "yuki_search_analyzer",
         "fields": {
           "code": {
             "type": "text",
-            "analyzer": "dot_code_analyzer"
+            "analyzer": "yuki_code_analyzer"
           }
         }
       },
       "tags": {
         "type": "text",
-        "analyzer": "dot_index_analyzer",
-        "search_analyzer": "dot_search_analyzer",
+        "analyzer": "yuki_index_analyzer",
+        "search_analyzer": "yuki_search_analyzer",
         "fields": {
           "keyword": { "type": "keyword" }
         }

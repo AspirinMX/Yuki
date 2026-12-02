@@ -18,9 +18,9 @@ import (
 	"github.com/google/uuid"
 	xdraw "golang.org/x/image/draw"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 var safeFilenameRe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -251,7 +251,7 @@ func (s *Service) PrepareSandboxImport(ctx context.Context, userID, assetID uuid
 }
 
 // PrepareSandboxExport creates a pending media_assets row and issues a short-lived (3m) single-object
-// Presigned PUT URL for dot-sandboxd to stream a workspace artifact into RustFS.
+// Presigned PUT URL for yuki-sandboxd to stream a workspace artifact into RustFS.
 func (s *Service) PrepareSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string) (Asset, string, error) {
 	cleanName := sanitizeFilename(filename)
 	ct := strings.TrimSpace(mimeType)

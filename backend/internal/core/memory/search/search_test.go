@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 func TestFuseRRFCombinesDualSignalsDeterministically(t *testing.T) {

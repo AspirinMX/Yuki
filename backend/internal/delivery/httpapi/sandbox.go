@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/AspirinMX/dot/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 type sandboxHandler struct {

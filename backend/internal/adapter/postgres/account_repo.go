@@ -11,8 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 // AccountRepository implements account.Repository backed by PostgreSQL.

@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 const riskPolicyAdvisoryLockKey int64 = 78234102
@@ -82,8 +82,8 @@ func (r *RiskRepository) ListPolicies(ctx context.Context, limit int) ([]risk.Po
 
 // DispatchPolicy atomically allocates the next monotonic risk_policies version, marks it active,
 // appends a hash-chained control-plane audit_events record, and emits BOTH Debezium outbox events:
-//   - dot.risk.policy.v1 (compacted Kafka topic for real-time api/worker/Xray propagation)
-//   - dot.audit.events.v1 (high-volume ClickHouse/RustFS audit mirror)
+//   - yuki.risk.policy.v1 (compacted Kafka topic for real-time api/worker/Xray propagation)
+//   - yuki.audit.events.v1 (high-volume ClickHouse/RustFS audit mirror)
 func (r *RiskRepository) DispatchPolicy(
 	ctx context.Context,
 	spec risk.PolicySpec,
@@ -132,7 +132,7 @@ func (r *RiskRepository) DispatchPolicy(
 			return fmt.Errorf("insert risk policy v%d: %w", nextVer, err)
 		}
 
-		// 1. Emit compacted risk policy snapshot to dot.risk.policy.v1 (routing_key="global").
+		// 1. Emit compacted risk policy snapshot to yuki.risk.policy.v1 (routing_key="global").
 		policyPayload, err := json.Marshal(savedPolicy)
 		if err != nil {
 			return fmt.Errorf("marshal policy outbox payload: %w", err)
@@ -141,7 +141,7 @@ func (r *RiskRepository) DispatchPolicy(
 			return err
 		}
 
-		// 2. Append tamper-evident control-plane audit record + dot.audit.events.v1 outbox event.
+		// 2. Append tamper-evident control-plane audit record + yuki.audit.events.v1 outbox event.
 		auditEvent.ResourceID = fmt.Sprintf("v%d", nextVer)
 		savedAudit, err = insertControlPlaneInTx(ctx, tx, auditEvent, auditTopic)
 		if err != nil {

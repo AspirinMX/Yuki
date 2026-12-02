@@ -1,5 +1,5 @@
 import { getWsBaseUrl } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import type { WSEnvelope } from '@/lib/types/api';
 
 export type WsConnectionState = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
@@ -10,7 +10,7 @@ interface WsClientCallbacks {
   onReconnected?: () => void;
 }
 
-export class DotWsClient {
+export class YukiWsClient {
   private ws: WebSocket | null = null;
   private callbacks: WsClientCallbacks;
   private stopped = true;
@@ -76,7 +76,7 @@ export class DotWsClient {
 
     let ticket: string;
     try {
-      const issued = await dotApi.issueWsTicket();
+      const issued = await yukiApi.issueWsTicket();
       ticket = issued.ticket;
     } catch {
       this.scheduleReconnect();

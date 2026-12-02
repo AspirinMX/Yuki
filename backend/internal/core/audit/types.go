@@ -30,8 +30,8 @@ const (
 	ActorSandbox = "sandbox"
 	ActorSystem  = "system"
 
-	DefaultAuditTopic      = "dot.audit.events.v1"
-	DefaultRiskPolicyTopic = "dot.risk.policy.v1"
+	DefaultAuditTopic      = "yuki.audit.events.v1"
+	DefaultRiskPolicyTopic = "yuki.risk.policy.v1"
 )
 
 // Event is the canonical audit & security telemetry envelope persisted in PG audit_events
@@ -65,7 +65,7 @@ type Event struct {
 	EventHash    string          `json:"event_hash,omitempty"`
 }
 
-// LLMRawAuditMeta captures structured metadata for ClickHouse dot_audit.llm_request_logs
+// LLMRawAuditMeta captures structured metadata for ClickHouse yuki_audit.llm_request_logs
 // while the Base64-stripped raw request/response JSON lives compressed in RustFS (Claim-Check).
 type LLMRawAuditMeta struct {
 	UserID          string `json:"user_id"`

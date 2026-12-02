@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 func TestEstimateText(t *testing.T) {

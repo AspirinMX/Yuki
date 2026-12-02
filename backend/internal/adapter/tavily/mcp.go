@@ -59,7 +59,7 @@ func (c *Client) callMCPTool(ctx context.Context, candidates []string, args map[
 	}
 
 	sdkClient := mcpsdk.NewClient(&mcpsdk.Implementation{
-		Name:    "dot-tavily-mcp-client",
+		Name:    "yuki-tavily-mcp-client",
 		Version: "1.0.0",
 	}, nil)
 

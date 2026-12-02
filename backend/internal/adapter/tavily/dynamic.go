@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 // ConfigResolver resolves live Tavily credentials and cache parameters from Admin-configured providers.

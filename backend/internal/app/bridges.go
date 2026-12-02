@@ -11,18 +11,18 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/adapter/kafka"
-	"github.com/AspirinMX/dot/internal/adapter/openai"
-	"github.com/AspirinMX/dot/internal/adapter/postgres"
-	"github.com/AspirinMX/dot/internal/adapter/tavily"
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
-	"github.com/AspirinMX/dot/internal/core/provider"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/adapter/kafka"
+	"github.com/AspirinMX/yuki/internal/adapter/openai"
+	"github.com/AspirinMX/yuki/internal/adapter/postgres"
+	"github.com/AspirinMX/yuki/internal/adapter/tavily"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/provider"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 // chatTimelineBridge adapts core/chat.Service to core/memory/archive.TimelineReader in the app wiring layer.
@@ -83,7 +83,7 @@ func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, userID uuid.UUI
 		},
 		MaxOutputTokens:   4096,
 		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("dot:visual:%s", userID.String()),
+		PromptCacheKey:    fmt.Sprintf("yuki:visual:%s", userID.String()),
 		ParallelToolCalls: false,
 		AuditUserID:       userID.String(),
 	}, nil, nil)
@@ -121,7 +121,7 @@ func buildLLMAuditHook(auditSvc *audit.Service, riskSvc *risk.Service, logger *s
 	}
 }
 
-// startRiskPolicyWatcher starts a background per-instance Kafka consumer on dot.risk.policy.v1
+// startRiskPolicyWatcher starts a background per-instance Kafka consumer on yuki.risk.policy.v1
 // so every api and worker node hot-reloads centrally dispatched risk policies monotonically.
 func startRiskPolicyWatcher(cfg Config, riskSvc *risk.Service, logger *slog.Logger) func() {
 	if riskSvc == nil || len(cfg.KafkaBrokers) == 0 || strings.TrimSpace(cfg.KafkaRiskPolicyTopic) == "" {

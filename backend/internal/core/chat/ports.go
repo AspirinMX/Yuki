@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 // Repository abstracts PostgreSQL persistence for assistants, templates, messages, and schedules.

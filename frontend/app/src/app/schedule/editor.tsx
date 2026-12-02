@@ -22,7 +22,7 @@ import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   buildCronExpression,
   formatChineseDate,
@@ -133,7 +133,7 @@ export default function ScheduleEditorScreen() {
   useEffect(() => {
     if (!scheduleId) return;
     let active = true;
-    dotApi
+    yukiApi
       .listAllSchedules()
       .then((res) => {
         if (!active) return;
@@ -259,7 +259,7 @@ export default function ScheduleEditorScreen() {
     setSaving(true);
     try {
       if (editing) {
-        await dotApi.updateSchedule(editing.id, {
+        await yukiApi.updateSchedule(editing.id, {
           name: title.trim(),
           prompt_payload: prompt.trim(),
           cron_expr: editing.schedule_type === 'cron' ? cronExpr : undefined,
@@ -267,7 +267,7 @@ export default function ScheduleEditorScreen() {
           timezone,
         });
       } else {
-        await dotApi.createSchedule(effectiveAssistantId, {
+        await yukiApi.createSchedule(effectiveAssistantId, {
           name: title.trim(),
           schedule_type: frequency === 'once' ? 'once' : 'cron',
           cron_expr: cronExpr,

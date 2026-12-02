@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Dot API
+  title: Yuki API
   version: 0.2.0
   description: >
     Multi-user Telegram-like personal Agent platform API serving frontend/app (Expo)
@@ -425,7 +425,7 @@ paths:
   /api/v1/admin/risk-policies/dispatch:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Persist and dispatch a new versioned risk policy via Outbox -> Kafka dot.risk.policy.v1 (admin)
+      summary: Persist and dispatch a new versioned risk policy via Outbox -> Kafka yuki.risk.policy.v1 (admin)
       responses: { "201": { description: Dispatched risk policy version } }
   # ===== Dynamic Providers (LLM & Tavily Search) & Model Catalog =====
   /api/v1/models:

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 // BulkOp is one Elasticsearch bulk operation produced by the batch processor.
@@ -24,7 +24,7 @@ type BulkWriter interface {
 	BulkApply(ctx context.Context, ops []BulkOp) ([]FailedOp, error)
 }
 
-// DLQPublisher writes unrecoverable events to dot.memory.index.dlq for alerting and replay.
+// DLQPublisher writes unrecoverable events to yuki.memory.index.dlq for alerting and replay.
 type DLQPublisher interface {
 	PublishDLQ(ctx context.Context, failed []FailedOp) error
 }

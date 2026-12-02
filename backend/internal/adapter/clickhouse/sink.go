@@ -12,7 +12,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/audit"
 )
 
 // Config holds ClickHouse native TCP connection settings.
@@ -24,8 +24,8 @@ type Config struct {
 	DialTimeout time.Duration
 }
 
-// Sink persists batches of audit events into ClickHouse dot_audit.audit_logs and
-// dot_audit.llm_request_logs using the official clickhouse-go/v2 native driver with ZSTD compression.
+// Sink persists batches of audit events into ClickHouse yuki_audit.audit_logs and
+// yuki_audit.llm_request_logs using the official clickhouse-go/v2 native driver with ZSTD compression.
 type Sink struct {
 	conn     driver.Conn
 	database string
@@ -37,7 +37,7 @@ func Open(ctx context.Context, cfg Config) (*Sink, error) {
 		return nil, fmt.Errorf("clickhouse addr is required")
 	}
 	if strings.TrimSpace(cfg.Database) == "" {
-		cfg.Database = "dot_audit"
+		cfg.Database = "yuki_audit"
 	}
 	if cfg.DialTimeout <= 0 {
 		cfg.DialTimeout = 5 * time.Second
@@ -156,7 +156,7 @@ func (s *Sink) EnsureSchema(ctx context.Context) error {
 	return nil
 }
 
-// AuditLogRow is the strongly typed row representation inserted into dot_audit.audit_logs.
+// AuditLogRow is the strongly typed row representation inserted into yuki_audit.audit_logs.
 type AuditLogRow struct {
 	EventID       string
 	Timestamp     time.Time
@@ -182,7 +182,7 @@ type AuditLogRow struct {
 	MetadataJSON  string
 }
 
-// LLMRequestRow is the strongly typed row representation inserted into dot_audit.llm_request_logs.
+// LLMRequestRow is the strongly typed row representation inserted into yuki_audit.llm_request_logs.
 type LLMRequestRow struct {
 	EventUUID        uuid.UUID
 	EventID          string

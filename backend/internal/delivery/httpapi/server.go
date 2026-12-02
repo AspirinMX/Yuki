@@ -9,7 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // ReadinessCheck represents a named dependency health check exposed by /readyz.

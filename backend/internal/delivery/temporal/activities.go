@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/activity"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
 // LoopSignaler sends signals from ScheduleTriggerWorkflow into AssistantLoopWorkflow.

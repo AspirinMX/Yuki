@@ -54,7 +54,7 @@ func NewShellManager(cfg ShellConfig) (*ShellManager, error) {
 		return nil, fmt.Errorf("workspace root is required")
 	}
 	if strings.TrimSpace(cfg.TempDir) == "" {
-		cfg.TempDir = filepath.Join(os.TempDir(), "dot-sandboxd")
+		cfg.TempDir = filepath.Join(os.TempDir(), "yuki-sandboxd")
 	}
 	if strings.TrimSpace(cfg.ShellPath) == "" {
 		cfg.ShellPath = "/bin/bash"
@@ -215,7 +215,7 @@ func (m *ShellManager) Open(ctx context.Context, req OpenShellRequest) (OpenShel
 
 	// Split sentinel across two printf args so even if a child ever re-enables echo,
 	// the echoed command line can NEVER match the contiguous sentinel token.
-	initPrefix := "__DOT_INIT_"
+	initPrefix := "__YUKI_INIT_"
 	initSuffix := randomHex(12) + "__"
 	initSentinel := initPrefix + initSuffix
 	sess.mu.Lock()
@@ -275,7 +275,7 @@ func (m *ShellManager) Exec(ctx context.Context, sessionID string, req ExecShell
 	}
 
 	execID := "ex_" + randomHex(8)
-	sentinelPrefix := "__DOT_SENTINEL_"
+	sentinelPrefix := "__YUKI_SENTINEL_"
 	sentinelSuffix := randomHex(12) + "__"
 	sentinel := sentinelPrefix + sentinelSuffix
 	scriptPath := filepath.Join(sess.tempDir, fmt.Sprintf("cmd-%s.sh", execID))
@@ -304,7 +304,7 @@ func (m *ShellManager) Exec(ctx context.Context, sessionID string, req ExecShell
 
 	// Execute via `source` so cd/export/venv/aliases persist in the live bash process with zero quoting/heredoc issues.
 	// Split sentinel across two printf args so command echo can never spoof completion.
-	wrapper := fmt.Sprintf("source %q; __dot_ec=$?; rm -f %q; printf '\\n%%s%%s:%%d:%%s\\n' %q %q \"$__dot_ec\" \"$PWD\"\n",
+	wrapper := fmt.Sprintf("source %q; __yuki_ec=$?; rm -f %q; printf '\\n%%s%%s:%%d:%%s\\n' %q %q \"$__yuki_ec\" \"$PWD\"\n",
 		scriptPath, scriptPath, sentinelPrefix, sentinelSuffix)
 	if _, err := sess.ptmx.Write([]byte(wrapper)); err != nil {
 		_ = os.Remove(scriptPath)
@@ -655,7 +655,7 @@ func buildCleanShellEnv(cwd string, extra map[string]string) []string {
 	}
 	for k, v := range extra {
 		upper := strings.ToUpper(strings.TrimSpace(k))
-		if upper == "" || upper == "SANDBOX_AUTH_TOKEN" || strings.HasPrefix(upper, "DOT_INTERNAL_") {
+		if upper == "" || upper == "SANDBOX_AUTH_TOKEN" || strings.HasPrefix(upper, "YUKI_INTERNAL_") {
 			continue
 		}
 		allowedBase = append(allowedBase, fmt.Sprintf("%s=%s", k, v))

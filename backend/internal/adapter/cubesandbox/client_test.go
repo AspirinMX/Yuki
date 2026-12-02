@@ -10,9 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/cubesandbox"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/internal/sandboxd"
+	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
 
 func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
@@ -35,7 +35,7 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	}))
 	defer apiSrv.Close()
 
-	// 2. Real dot-sandboxd mounted behind a simulated CubeProxy path router (/sandbox/{id}/{port}/...).
+	// 2. Real yuki-sandboxd mounted behind a simulated CubeProxy path router (/sandbox/{id}/{port}/...).
 	root := t.TempDir()
 	shells, err := sandboxd.NewShellManager(sandboxd.ShellConfig{WorkspaceRoot: root, TempDir: t.TempDir(), ShellUID: -1, ShellGID: -1})
 	require.NoError(t, err)
@@ -59,7 +59,7 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	vmID, err := client.CreateSandbox(ctx, sandbox.CreateVMRequest{TemplateID: "dot-sandbox-base-v1", IdleTimeoutSec: 900})
+	vmID, err := client.CreateSandbox(ctx, sandbox.CreateVMRequest{TemplateID: "yuki-sandbox-base-v1", IdleTimeoutSec: 900})
 	require.NoError(t, err)
 	require.Equal(t, "vm_abc123", vmID)
 

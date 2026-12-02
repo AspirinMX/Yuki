@@ -1,6 +1,6 @@
 package temporal
 
-import "github.com/AspirinMX/dot/internal/core/agent"
+import "github.com/AspirinMX/yuki/internal/core/agent"
 
 // Re-export durable loop identifiers from core/agent for callers in delivery/temporal.
 const (

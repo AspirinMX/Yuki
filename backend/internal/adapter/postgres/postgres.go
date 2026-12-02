@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"github.com/AspirinMX/dot/migrations"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/migrations"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // DB wraps a pgxpool.Pool with migration, health, and transaction helpers.

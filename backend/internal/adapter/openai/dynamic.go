@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 // ResolvedLLMConfig describes the dynamically resolved upstream provider & model for one LLM call.

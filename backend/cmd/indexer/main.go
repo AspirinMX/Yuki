@@ -10,14 +10,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/adapter/elasticsearch"
-	"github.com/AspirinMX/dot/internal/adapter/kafka"
-	"github.com/AspirinMX/dot/internal/adapter/postgres"
-	"github.com/AspirinMX/dot/internal/adapter/redis"
-	"github.com/AspirinMX/dot/internal/adapter/telemetry"
-	"github.com/AspirinMX/dot/internal/app"
-	"github.com/AspirinMX/dot/internal/core/memory/indexer"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
+	"github.com/AspirinMX/yuki/internal/adapter/kafka"
+	"github.com/AspirinMX/yuki/internal/adapter/postgres"
+	"github.com/AspirinMX/yuki/internal/adapter/redis"
+	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
+	"github.com/AspirinMX/yuki/internal/app"
+	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 func main() {
@@ -114,7 +114,7 @@ func main() {
 	defer consumer.Close()
 
 	proc := indexer.NewProcessor(embedder, esClient, consumer)
-	logger.Info("starting Dot memory Kafka -> OpenAI Embeddings -> Elasticsearch indexer",
+	logger.Info("starting Yuki memory Kafka -> OpenAI Embeddings -> Elasticsearch indexer",
 		"topic", cfg.KafkaMemoryTopic, "dlq", cfg.KafkaMemoryDLQTopic, "group", cfg.KafkaConsumerGroup)
 
 	if err := consumer.Run(ctx, proc); err != nil && err != context.Canceled {

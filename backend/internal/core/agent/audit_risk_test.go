@@ -8,12 +8,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/risk"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type spyAgentAudit struct {
@@ -70,7 +70,7 @@ func TestToolAVCBlocksBeforeReviewerAndDynamicEscalationEmitsAudit(t *testing.T)
 		asst: chat.Assistant{
 			ID:           aid,
 			UserID:       uid,
-			Name:         "Dot",
+			Name:         "Yuki",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),
 			CurrentEpoch: 1,

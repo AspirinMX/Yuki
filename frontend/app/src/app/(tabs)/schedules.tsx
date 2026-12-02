@@ -20,7 +20,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { SegmentedPills } from '@/components/ui/glass-input';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   doesScheduleFireOnDate,
   formatChineseDate,
@@ -80,7 +80,7 @@ export default function GlobalSchedulesScreen() {
   const loadAll = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     try {
-      const res = await dotApi.listAllSchedules();
+      const res = await yukiApi.listAllSchedules();
       setItems(res.items ?? []);
     } catch {
       // ignore
@@ -168,7 +168,7 @@ export default function GlobalSchedulesScreen() {
     hapticToggle(next);
     setItems((prev) => prev.map((s) => (s.id === sched.id ? { ...s, enabled: next } : s)));
     try {
-      await dotApi.updateSchedule(sched.id, { enabled: next });
+      await yukiApi.updateSchedule(sched.id, { enabled: next });
     } catch {
       setItems((prev) => prev.map((s) => (s.id === sched.id ? { ...s, enabled: !next } : s)));
     }
@@ -178,7 +178,7 @@ export default function GlobalSchedulesScreen() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await dotApi.deleteSchedule(deleteTarget.id);
+      await yukiApi.deleteSchedule(deleteTarget.id);
       setItems((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
     } finally {

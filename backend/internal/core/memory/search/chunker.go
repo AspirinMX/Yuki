@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 const (

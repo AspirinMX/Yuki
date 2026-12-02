@@ -18,7 +18,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   formatScheduleHuman,
   SCHEDULE_PRESETS,
@@ -48,7 +48,7 @@ export default function AssistantSchedulesScreen() {
       if (!assistantId) return;
       if (isRefresh) setRefreshing(true);
       try {
-        const res = await dotApi.listSchedules(assistantId);
+        const res = await yukiApi.listSchedules(assistantId);
         setItems(res.items ?? []);
       } finally {
         setLoading(false);
@@ -91,7 +91,7 @@ export default function AssistantSchedulesScreen() {
     hapticToggle(next);
     setItems((prev) => prev.map((s) => (s.id === sched.id ? { ...s, enabled: next } : s)));
     try {
-      await dotApi.updateSchedule(sched.id, { enabled: next });
+      await yukiApi.updateSchedule(sched.id, { enabled: next });
     } catch {
       setItems((prev) => prev.map((s) => (s.id === sched.id ? { ...s, enabled: !next } : s)));
     }
@@ -101,7 +101,7 @@ export default function AssistantSchedulesScreen() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await dotApi.deleteSchedule(deleteTarget.id);
+      await yukiApi.deleteSchedule(deleteTarget.id);
       setItems((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
     } finally {

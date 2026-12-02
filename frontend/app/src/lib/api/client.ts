@@ -5,10 +5,10 @@ import { Platform } from 'react-native';
 import { translateClientError, type BackendErrorBody } from '@/lib/api/error-map';
 import type { AuthTokens, User } from '@/lib/types/api';
 
-const KEY_ACCESS = 'dot_client_access_token';
-const KEY_REFRESH = 'dot_client_refresh_token';
-const KEY_USER = 'dot_client_user_profile';
-const KEY_DEVICE = 'dot_client_device_id';
+const KEY_ACCESS = 'yuki_client_access_token';
+const KEY_REFRESH = 'yuki_client_refresh_token';
+const KEY_USER = 'yuki_client_user_profile';
+const KEY_DEVICE = 'yuki_client_device_id';
 
 export class ApiError extends Error {
   status: number;

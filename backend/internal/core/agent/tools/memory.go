@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // NewEpisodicCuratorTools returns the write-side L2 tools granted to the asynchronous Memory Curator.

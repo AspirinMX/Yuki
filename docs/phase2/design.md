@@ -1,4 +1,4 @@
-# Dot Phase 2 架构设计文档：混合检索记忆（ES + Debezium + Kafka）与云端沙箱（KVM/PVM + CubeSandbox + `dot-sandboxd`）
+# Yuki Phase 2 架构设计文档：混合检索记忆（ES + Debezium + Kafka）与云端沙箱（KVM/PVM + CubeSandbox + `yuki-sandboxd`）
 
 > **衔接基线**：基于已完成并通过全量 `-race` 验证的 V1 后端（M0–M4），严格遵守 [AGENTS.md](../../AGENTS.md) 四层依赖倒置（`delivery → core ← adapter`，`app` 唯一装配）与 9 条平台红线。  
 > **目标规模**：10 万用户 × 10 助手（100 万助手）、单助手 1 万条消息 + 1,000 个文件/网页快照的横向可扩展架构。
@@ -21,9 +21,9 @@
 PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox_events)
   ──(wal_level=logical, max_slot_wal_keep_size)──► Debezium PostgreSQL Connector (Outbox EventRouter)
   ──(Partition Key = user_id)──► Kafka (KRaft 无 ZooKeeper)
-      ├── dot.memory.index.v1   (主索引流)
-      └── dot.memory.index.dlq  (失败死信队列，支持告警与重放)
-  ──► Dot Go Indexer (cmd/indexer, franz-go 纯 Go 零 CGO)
+      ├── yuki.memory.index.v1   (主索引流)
+      └── yuki.memory.index.dlq  (失败死信队列，支持告警与重放)
+  ──► Yuki Go Indexer (cmd/indexer, franz-go 纯 Go 零 CGO)
       ├── 攒批消费 (≤64 条或 200ms)
       ├── 仅正文/tags 变化时批量调用 OpenAI Embeddings (text-embedding-3-small, dimensions=512)
       ├── 状态变更 (valid_to/superseded_by) 直接走 ES partial update，零 Embedding 费用
@@ -33,7 +33,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 
 - **PostgreSQL 17 仅做权威事实源**：`episodic_memories`、`archive_documents`、`archive_chunks` 均**不建向量与大 GIN 索引**，主键/组合索引均以 `user_id` 打头，为按 `user_id` 分区/分库留好基础。
 - **Elasticsearch 索引策略**：
-  - 独立双索引：`dot_episodic_v1` 与 `dot_archive_v1`；
+  - 独立双索引：`yuki_episodic_v1` 与 `yuki_archive_v1`；
   - 强制 `routing = user_id`（单用户查询只打 1 个 Shard）；
   - 中文分词采用 `analysis-ik`：**索引时 `ik_max_word` + 查询时 `ik_smart`**，并配套 `keyword` / 代码标识符切词；
   - 向量采用 `text-embedding-3-small` 512 维截断（`dimensions=512`）+ ES 量化 kNN（`int8_hnsw` / `bbq_hnsw`），内存占用较 `float32 1536d` 降低 12–96 倍；
@@ -65,7 +65,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 
 ---
 
-## 第二部分：云端沙箱子系统（KVM/PVM + CubeSandbox + `dot-sandboxd` + Xray/TUN + SELinux）
+## 第二部分：云端沙箱子系统（KVM/PVM + CubeSandbox + `yuki-sandboxd` + Xray/TUN + SELinux）
 
 ### 2.1 总体架构与安全隔离
 
@@ -73,34 +73,34 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 - **OCI 基础镜像**（`sandbox/images/base/Dockerfile`）：
   - Debian Bookworm Slim + Node.js 22 LTS（`npm`/`pnpm`/`tsx`）+ Python 3.12（`uv`/`pip`/常用科学计算与文档库）+ `git`、`ripgrep`、`jq`、`curl`、`zip/unzip`、`sqlite3`；
   - 保留 `envd`（`:49983`）兼容 CubeSandbox 模板构建与探活；
-  - 打包自研静态 Go 二进制 **`dot-sandboxd`**（`CGO_ENABLED=0`，监听 `:49990`）。
+  - 打包自研静态 Go 二进制 **`yuki-sandboxd`**（`CGO_ENABLED=0`，监听 `:49990`）。
 - **最小权限 + SELinux 加固（绝不用 root，不开 sudo）**：
   - 清除镜像内 `sudo` 与非必要 SUID/SGID 位；
-  - `dot-sandboxd` 以受限专用控制账号 `sandboxd`（`UID 999`）运行，仅在内存持有每沙箱随机 256-bit `SANDBOX_AUTH_TOKEN`；
+  - `yuki-sandboxd` 以受限专用控制账号 `sandboxd`（`UID 999`）运行，仅在内存持有每沙箱随机 256-bit `SANDBOX_AUTH_TOKEN`；
   - 所有 Shell 会话与用户代码均降权至非 root 账号 `workspace`（`UID 1000`），并在 `exec` 前清洗环境变量，阻断凭据泄漏；
-  - 配套 SELinux Type Enforcement 策略（`sandbox/selinux/dot_sandbox.te` + `dot_sandbox.fc`）：严格分离 `dot_sandboxd_t`、`dot_workspace_t` 与 `dot_tun_t` 三个安全域，禁止 `dot_workspace_t` 访问 `dot_sandboxd_t` 的 `/proc`、修改 `/etc`/`/usr`/TUN 路由与网络配置、执行 `ptrace` 或加载内核模块，将写权限严格收敛至 `/workspace` 与 `/tmp`。
+  - 配套 SELinux Type Enforcement 策略（`sandbox/selinux/yuki_sandbox.te` + `yuki_sandbox.fc`）：严格分离 `yuki_sandboxd_t`、`yuki_workspace_t` 与 `yuki_tun_t` 三个安全域，禁止 `yuki_workspace_t` 访问 `yuki_sandboxd_t` 的 `/proc`、修改 `/etc`/`/usr`/TUN 路由与网络配置、执行 `ptrace` 或加载内核模块，将写权限严格收敛至 `/workspace` 与 `/tmp`。
 
 ### 2.2 网络出站治理（沙箱内 TUN + 宿主机 Xray 黑名单）
 
-- **策略目标**：放行正常公网（`pip`/`npm`/`git` 等），**彻底拦截一切内网、云元数据、有害域名、有害 IP 以及 BT/P2P/垃圾邮件等高危协议**，同时定向放行 RustFS 预签名服务端点供 `dot-sandboxd` 导入/导出文件。
+- **策略目标**：放行正常公网（`pip`/`npm`/`git` 等），**彻底拦截一切内网、云元数据、有害域名、有害 IP 以及 BT/P2P/垃圾邮件等高危协议**，同时定向放行 RustFS 预签名服务端点供 `yuki-sandboxd` 导入/导出文件。
 - **沙箱内 TUN 配置**（`sandbox/network/tun-setup.sh` + `sandbox/network/guest-xray-tun.json`）：
-  - 沙箱内通过受限域 `dot_tun_t` 拉起轻量 TUN 设备（`tun0`）与策略路由，将所有非本地/非 `CubeProxy` 控制面的出站 TCP/UDP 流量透明封装转发至宿主机 Xray 代理入口（`HOST_XRAY_ADDR`），确保沙箱内任何进程无法绕过黑名单直连内网。
+  - 沙箱内通过受限域 `yuki_tun_t` 拉起轻量 TUN 设备（`tun0`）与策略路由，将所有非本地/非 `CubeProxy` 控制面的出站 TCP/UDP 流量透明封装转发至宿主机 Xray 代理入口（`HOST_XRAY_ADDR`），确保沙箱内任何进程无法绕过黑名单直连内网。
 - **宿主机 Xray 黑名单配置**（`infra/xray/sandbox-egress.json`）：
   - 开启 `sniffing`（`http`、`tls`、`quic`、`fakedns` + `bittorrent`）；
   - 路由按优先级匹配：
     1. **显式放行 RustFS 预签名目标**（如配置变量替换后的 RustFS host:port）→ `direct-rustfs`；
     2. **拦截内网与云元数据**（`geoip:private`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`127.0.0.0/8`、`169.254.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10`）→ `blackhole`；
     3. **拦截有害协议与滥用端口**（`protocol: ["bittorrent"]`、P2P/DHT/常见矿池端口与 SMTP `25/465/587`）→ `blackhole`；
-    4. **拦截有害域名与有害 IP**（`geosite:category-malware`、`geosite:category-cryptominers`、`ext:dot_blacklist.dat:blocked-domains` + 自定义恶意域名/IP 列表）→ `blackhole`；
+    4. **拦截有害域名与有害 IP**（`geosite:category-malware`、`geosite:category-cryptominers`、`ext:yuki_blacklist.dat:blocked-domains` + 自定义恶意域名/IP 列表）→ `blackhole`；
     5. **放行其余正常公网流量** → `freedom`。
 
-### 2.3 Go Guest Agent（`dot-sandboxd`）能力规范
+### 2.3 Go Guest Agent（`yuki-sandboxd`）能力规范
 
 独立源码位于 `backend/internal/sandboxd/` 与 `backend/cmd/sandboxd/`，通过 `:49990` 暴露受 Bearer Token 保护的 HTTP/JSON API：
 
 1. **持久化、可复用、同步/异步双模式 Shell 会话**：
    - 每个 `session_id` 绑定独立 PTY + 独立进程组（`Setsid: true`，降权 `workspace` UID 1000）运行持久 `/bin/bash --noprofile --norc`，跨命令完整保留 `cwd`、环境变量、`venv`/`nvm` 激活状态与后台作业；
-   - **零干扰边界协议**：将命令写入临时脚本再在持久 bash 内 `source`，结束后打印带加密随机 token 的哨兵行 `__DOT_SENTINEL_<hex>__:<exit_code>:<cwd>`，彻底避免多行脚本/引号/heredoc 错乱与回显误判；
+   - **零干扰边界协议**：将命令写入临时脚本再在持久 bash 内 `source`，结束后打印带加密随机 token 的哨兵行 `__YUKI_SENTINEL_<hex>__:<exit_code>:<cwd>`，彻底避免多行脚本/引号/heredoc 错乱与回显误判；
    - **同步自动转异步**：`mode="sync"` 在 `timeout_ms`（默认 30s）内完成直接返回完整输出与 `exit_code`；超时不杀进程，自动切换为 `running` 并返回 `exec_id`、`output_so_far`、`next_offset`；
    - **异步管理**：支持 `mode="async"` 立即返回、`poll(offset, wait_ms)` 长轮询增量输出（内存 256 KB RingBuffer + 16 MB 滚动日志防 OOM）、`input` 发交互输入、`signal` 向整个进程组 `-pgid` 发 `SIGINT`/`SIGTERM`/`SIGKILL` 清理子进程树、`close` 彻底回收会话。
 2. **文件管理与零密钥 RustFS 进出**：
@@ -147,7 +147,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
   - `infra/xray/sandbox-egress.json`
   - `sandbox/images/base/Dockerfile`
   - `sandbox/network/{tun-setup.sh,guest-xray-tun.json}`
-  - `sandbox/selinux/{dot_sandbox.te,dot_sandbox.fc,README.md}`
+  - `sandbox/selinux/{yuki_sandbox.te,yuki_sandbox.fc,README.md}`
 
 ---
 
@@ -159,9 +159,9 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 - **PostgreSQL 17（低频强安全控制面审计 + 版本化风控策略）**：
   - `audit_events`：只追加、带哈希链（`prev_hash` + `event_hash = sha256(...)`）记录登录/封禁/改配置/邀请码变更/管理员查阅 Run Trace/风控策略下发，专供 Admin 后台做低频精确检索（`GET /api/v1/admin/audit-logs`）。
   - `risk_policies`：版本化风控策略权威表（单调递增 `version`）。
-  - `audit_outbox_events`：Debezium 专用 Outbox 表，路由至 Kafka `dot.audit.events.v1` 与 `dot.risk.policy.v1`（compacted）。
+  - `audit_outbox_events`：Debezium 专用 Outbox 表，路由至 Kafka `yuki.audit.events.v1` 与 `yuki.risk.policy.v1`（compacted）。
 - **ClickHouse（`github.com/ClickHouse/clickhouse-go/v2`，列式 OLAP 热分析，ZSTD 压缩 + 90 天 TTL）+ RustFS（365 天不可变冷归档）**：
-  - 全量高频原始日志统一经 `Outbox → Debezium → Kafka (dot.audit.events.v1) → cmd/audit-sink` 攒批双写至 ClickHouse（`audit_logs`、`llm_request_logs`）与 RustFS（`audit/archive/yyyy/mm/dd/part-*.jsonl.gz`）。
+  - 全量高频原始日志统一经 `Outbox → Debezium → Kafka (yuki.audit.events.v1) → cmd/audit-sink` 攒批双写至 ClickHouse（`audit_logs`、`llm_request_logs`）与 RustFS（`audit/archive/yyyy/mm/dd/part-*.jsonl.gz`）。
 
 ### 4.2 五类核心日志采集规范
 
@@ -169,7 +169,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
    - 在 `adapter/openai` 捕获发往 `/v1/responses` 的原始请求 JSON 与响应摘要，**入库前强制剥离所有内联 `data:<mime>;base64,...`**（替换为轻量摘要 `[base64_redacted mime=... sha256=... bytes=...]`，避免巨型图片/PDF 重复膨胀与突破 Kafka 1MB 上限），脱敏凭证后 gzip 存入 RustFS（`audit/llm-raw/...json.gz`），仅将指针 `payload_rustfs_key` 与 Token/耗时元数据经 Outbox/Kafka 写入 ClickHouse `llm_request_logs`。
 2. **Xray API 出站统计与拦截审计（`xray_egress`）**：
    - 宿主机 `infra/xray/sandbox-egress.json` 开启内置 gRPC API（`127.0.0.1:10085`，含 `StatsService`、`RoutingService`、`HandlerService`）与 `stats` 计数器；
-   - `adapter/xray` 通过轻量 gRPC 客户端定时拉取 Xray `StatsService/QueryStats` 出站与 `block` 命中指标写入 `dot.audit.events.v1`。
+   - `adapter/xray` 通过轻量 gRPC 客户端定时拉取 Xray `StatsService/QueryStats` 出站与 `block` 命中指标写入 `yuki.audit.events.v1`。
 3. **沙箱调用审计（`sandbox_call`）**：
    - 每次 `sandbox_shell_*` / `sandbox_file_*` / `import` / `export` 记录结构化审计事件入 Outbox/Kafka。
 4. **SELinux AVC 审计（`selinux_avc`）**：
@@ -179,9 +179,9 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 
 ### 4.3 基于 Kafka 的风控策略下发（取代 Redis Pub/Sub）
 
-- Redis Pub/Sub 仅保留给瞬态在线客户端 WebSocket 推送；风控策略下发严格走 **PG `risk_policies` + `audit_outbox_events` → Debezium → Kafka `dot.risk.policy.v1`（单分区 compacted Topic）**：
-  - `api` / `worker` 启动时读取 PG 权威活跃策略快照，随后独立订阅 `dot.risk.policy.v1`，按 `version > localVersion` 幂等热更新内存策略，断线重连自动追平不丢单；
-  - `cmd/audit-sink` 内独立消费组 `dot-risk-xray-sync` 订阅 `dot.risk.policy.v1`，将 `sandbox_egress` 黑名单规则幂等推送至宿主机 Xray `RoutingService` gRPC API。
+- Redis Pub/Sub 仅保留给瞬态在线客户端 WebSocket 推送；风控策略下发严格走 **PG `risk_policies` + `audit_outbox_events` → Debezium → Kafka `yuki.risk.policy.v1`（单分区 compacted Topic）**：
+  - `api` / `worker` 启动时读取 PG 权威活跃策略快照，随后独立订阅 `yuki.risk.policy.v1`，按 `version > localVersion` 幂等热更新内存策略，断线重连自动追平不丢单；
+  - `cmd/audit-sink` 内独立消费组 `yuki-risk-xray-sync` 订阅 `yuki.risk.policy.v1`，将 `sandbox_egress` 黑名单规则幂等推送至宿主机 Xray `RoutingService` gRPC API。
 - 管理后台新增接口（同步更新 `docs/api/openapi.yaml`）：
   - `GET /api/v1/admin/audit-logs`（仅查 PG 低频控制面安全审计）
   - `GET /api/v1/admin/risk-policies`（查当前生效策略与版本历史）

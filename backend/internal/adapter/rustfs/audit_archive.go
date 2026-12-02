@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // ObjectPutter is the narrow storage contract used by AuditArchiveSink (implemented by *Store).

@@ -3,7 +3,7 @@ package domain
 import "fmt"
 
 const (
-	// DefaultModelName is the default OpenAI Responses API model for Dot.
+	// DefaultModelName is the default OpenAI Responses API model for Yuki.
 	DefaultModelName = "gpt-6.2-astra"
 
 	// AstraMaxInputTokens is the hard input token ceiling for gpt-6.2-astra (272k).

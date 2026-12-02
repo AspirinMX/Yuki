@@ -9,15 +9,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/adapter/clickhouse"
-	"github.com/AspirinMX/dot/internal/adapter/kafka"
-	"github.com/AspirinMX/dot/internal/adapter/postgres"
-	"github.com/AspirinMX/dot/internal/adapter/rustfs"
-	"github.com/AspirinMX/dot/internal/adapter/telemetry"
-	"github.com/AspirinMX/dot/internal/adapter/xray"
-	"github.com/AspirinMX/dot/internal/app"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/adapter/clickhouse"
+	"github.com/AspirinMX/yuki/internal/adapter/kafka"
+	"github.com/AspirinMX/yuki/internal/adapter/postgres"
+	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
+	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
+	"github.com/AspirinMX/yuki/internal/adapter/xray"
+	"github.com/AspirinMX/yuki/internal/app"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 func main() {
@@ -112,11 +112,11 @@ func main() {
 
 	var wg sync.WaitGroup
 
-	// Worker A: Kafka dot.audit.events.v1 -> ClickHouse + RustFS cold archive
+	// Worker A: Kafka yuki.audit.events.v1 -> ClickHouse + RustFS cold archive
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		logger.Info("starting Dot audit data lake sink",
+		logger.Info("starting Yuki audit data lake sink",
 			"topic", cfg.KafkaAuditTopic, "dlq", cfg.KafkaAuditDLQTopic,
 			"group", cfg.KafkaAuditConsumerGroup, "clickhouse_enabled", cfg.ClickHouseEnabled)
 		if err := auditConsumer.Run(ctx, multiSink); err != nil && err != context.Canceled {
@@ -124,7 +124,7 @@ func main() {
 		}
 	}()
 
-	// Worker B: Periodic Xray gRPC StatsService collector -> Kafka dot.audit.events.v1
+	// Worker B: Periodic Xray gRPC StatsService collector -> Kafka yuki.audit.events.v1
 	if xrayClient != nil {
 		wg.Add(1)
 		go func() {
@@ -154,7 +154,7 @@ func main() {
 			}
 		}()
 
-		// Worker C: Kafka dot.risk.policy.v1 -> Xray gRPC RoutingService dynamic blacklist sync
+		// Worker C: Kafka yuki.risk.policy.v1 -> Xray gRPC RoutingService dynamic blacklist sync
 		policyWatcher, err := kafka.NewPolicyWatcher(kafka.PolicyWatcherConfig{
 			Brokers:       cfg.KafkaBrokers,
 			Topic:         cfg.KafkaRiskPolicyTopic,
@@ -194,5 +194,5 @@ func main() {
 
 	<-ctx.Done()
 	wg.Wait()
-	logger.Info("dot audit-sink stopped cleanly")
+	logger.Info("yuki audit-sink stopped cleanly")
 }

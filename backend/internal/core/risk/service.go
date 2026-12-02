@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/id"
-	"github.com/AspirinMX/dot/pkg/pagination"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/id"
+	"github.com/AspirinMX/yuki/pkg/pagination"
 )
 
 // Service manages risk policy lifecycle, Admin dispatch (via PG + Outbox -> Kafka compacted topic),
@@ -59,7 +59,7 @@ func (s *Service) LoadInitial(ctx context.Context) (Policy, error) {
 	return s.cache.Current(), nil
 }
 
-// ApplyStreamedPolicy applies a policy pushed from Kafka (dot.risk.policy.v1) if its version is newer.
+// ApplyStreamedPolicy applies a policy pushed from Kafka (yuki.risk.policy.v1) if its version is newer.
 func (s *Service) ApplyStreamedPolicy(p Policy) (bool, error) {
 	return s.cache.Apply(p)
 }
@@ -95,7 +95,7 @@ func (s *Service) ListPolicies(ctx context.Context, limit int) ([]Policy, error)
 
 // DispatchPolicy validates and persists a new monotonic risk policy version in PostgreSQL,
 // records a hash-chained control-plane audit event, emits BOTH Kafka outbox events
-// (dot.risk.policy.v1 for real-time cluster sync and dot.audit.events.v1 for ClickHouse/RustFS),
+// (yuki.risk.policy.v1 for real-time cluster sync and yuki.audit.events.v1 for ClickHouse/RustFS),
 // and immediately updates this node's local cache.
 func (s *Service) DispatchPolicy(ctx context.Context, req DispatchRequest) (Policy, error) {
 	if err := req.Spec.Validate(); err != nil {

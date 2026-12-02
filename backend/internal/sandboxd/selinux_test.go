@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/sandboxd"
+	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
 
 func TestReadRecentAVCDenials(t *testing.T) {

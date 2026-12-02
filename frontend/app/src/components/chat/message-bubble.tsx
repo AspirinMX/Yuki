@@ -6,7 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { formatClockTime, formatMessagePreview } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -33,7 +33,7 @@ function RemoteImageBubble({
   useEffect(() => {
     if (urls) return;
     let active = true;
-    dotApi
+    yukiApi
       .getMediaUrl(assetId)
       .then((res) => {
         if (!active) return;

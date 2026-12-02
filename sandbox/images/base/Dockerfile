@@ -1,13 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
-# ===== Stage 1: Build static Linux dot-sandboxd guest agent =====
+# ===== Stage 1: Build static Linux yuki-sandboxd guest agent =====
 FROM golang:1.27-bookworm AS builder
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
-    go build -trimpath -ldflags="-s -w" -o /out/dot-sandboxd ./cmd/sandboxd
+    go build -trimpath -ldflags="-s -w" -o /out/yuki-sandboxd ./cmd/sandboxd
 
 # ===== Stage 2: Hardened non-root OCI Sandbox Base Image =====
 FROM debian:bookworm-slim
@@ -65,34 +65,34 @@ RUN mkdir -p /usr/local/share/xray \
     && rm -f /tmp/xray.zip
 
 # 3. Create separated non-root accounts:
-#    - sandboxd (UID 999): owns dot-sandboxd control process & auth token
-#    - dottun   (UID 998): owns guest TUN forwarder
+#    - sandboxd (UID 999): owns yuki-sandboxd control process & auth token
+#    - yukitun   (UID 998): owns guest TUN forwarder
 #    - workspace(UID 1000): unprivileged user running all AI shell commands & code
 RUN groupadd -g 999 sandboxd && useradd -u 999 -g 999 -M -s /usr/sbin/nologin sandboxd \
-    && groupadd -g 998 dottun && useradd -u 998 -g 998 -M -s /usr/sbin/nologin dottun \
+    && groupadd -g 998 yukitun && useradd -u 998 -g 998 -M -s /usr/sbin/nologin yukitun \
     && groupadd -g 1000 workspace && useradd -u 1000 -g 1000 -m -d /home/workspace -s /bin/bash workspace \
-    && mkdir -p /workspace /tmp/dot-sandboxd /etc/dot-sandbox /etc/dot-sandbox/selinux \
+    && mkdir -p /workspace /tmp/yuki-sandboxd /etc/yuki-sandbox /etc/yuki-sandbox/selinux \
     && chown -R 1000:1000 /workspace \
-    && chown -R 999:999 /tmp/dot-sandboxd \
-    && chmod 0750 /tmp/dot-sandboxd
+    && chown -R 999:999 /tmp/yuki-sandboxd \
+    && chmod 0750 /tmp/yuki-sandboxd
 
-# 4. Copy static dot-sandboxd, TUN network config, and SELinux policy sources.
-COPY --from=builder /out/dot-sandboxd /usr/local/bin/dot-sandboxd
-COPY sandbox/network/guest-xray-tun.json /etc/dot-sandbox/guest-xray-tun.json
-COPY sandbox/network/tun-setup.sh /usr/local/bin/dot-tun-setup
-COPY sandbox/selinux/dot_sandbox.te /etc/dot-sandbox/selinux/dot_sandbox.te
-COPY sandbox/selinux/dot_sandbox.fc /etc/dot-sandbox/selinux/dot_sandbox.fc
-RUN chmod 0755 /usr/local/bin/dot-sandboxd /usr/local/bin/dot-tun-setup \
-    && chmod 0440 /etc/dot-sandbox/guest-xray-tun.json \
-    && chgrp 998 /etc/dot-sandbox/guest-xray-tun.json
+# 4. Copy static yuki-sandboxd, TUN network config, and SELinux policy sources.
+COPY --from=builder /out/yuki-sandboxd /usr/local/bin/yuki-sandboxd
+COPY sandbox/network/guest-xray-tun.json /etc/yuki-sandbox/guest-xray-tun.json
+COPY sandbox/network/tun-setup.sh /usr/local/bin/yuki-tun-setup
+COPY sandbox/selinux/yuki_sandbox.te /etc/yuki-sandbox/selinux/yuki_sandbox.te
+COPY sandbox/selinux/yuki_sandbox.fc /etc/yuki-sandbox/selinux/yuki_sandbox.fc
+RUN chmod 0755 /usr/local/bin/yuki-sandboxd /usr/local/bin/yuki-tun-setup \
+    && chmod 0440 /etc/yuki-sandbox/guest-xray-tun.json \
+    && chgrp 998 /etc/yuki-sandbox/guest-xray-tun.json
 
-# CubeSandbox envd listens on :49983; dot-sandboxd listens on :49990.
+# CubeSandbox envd listens on :49983; yuki-sandboxd listens on :49990.
 EXPOSE 49983 49990
 
-# Default runtime user drops to sandboxd (UID 999); microVM boot hook runs dot-tun-setup
-# once before launching xray (UID 998) and dot-sandboxd (UID 999), which drops every shell
+# Default runtime user drops to sandboxd (UID 999); microVM boot hook runs yuki-tun-setup
+# once before launching xray (UID 998) and yuki-sandboxd (UID 999), which drops every shell
 # child process to workspace (UID 1000).
 USER 999:999
 WORKDIR /workspace
-ENTRYPOINT ["/usr/local/bin/dot-sandboxd"]
+ENTRYPOINT ["/usr/local/bin/yuki-sandboxd"]
 CMD ["--addr", ":49990", "--workspace", "/workspace", "--shell-uid", "1000", "--shell-gid", "1000"]

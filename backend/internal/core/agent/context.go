@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 // baseMessagingDirective enforces platform invariant #6:

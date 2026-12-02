@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 const curatorSystemPrompt = `You are the dedicated Memory Curator Agent for a personal assistant.
@@ -202,7 +202,7 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		Tools:             specs,
 		MaxOutputTokens:   2048,
 		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("dot:curator:%s", assistantID.String()),
+		PromptCacheKey:    fmt.Sprintf("yuki:curator:%s", assistantID.String()),
 		ParallelToolCalls: true,
 	}, nil, nil)
 	if err != nil {

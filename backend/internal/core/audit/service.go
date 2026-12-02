@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
-	"github.com/AspirinMX/dot/pkg/pagination"
-	"github.com/AspirinMX/dot/pkg/redact"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
+	"github.com/AspirinMX/yuki/pkg/pagination"
+	"github.com/AspirinMX/yuki/pkg/redact"
 )
 
 // Service coordinates tamper-evident low-frequency PG control-plane audit logging,

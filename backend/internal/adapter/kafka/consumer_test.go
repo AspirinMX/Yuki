@@ -6,9 +6,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/kafka"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/adapter/kafka"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 func TestDecodeOutboxPayloadHandlesPlainQuotedAndDebeziumEnvelope(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 const compactSystemInstructions = `You are a precise conversation context compactor.
@@ -81,7 +81,7 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		},
 		MaxOutputTokens:   min(8192, assembled.Assistant.ModelConfig.MaxOutputTokens),
 		ReasoningEffort:   compactEffort,
-		PromptCacheKey:    fmt.Sprintf("dot:compact:%s", assistantID.String()),
+		PromptCacheKey:    fmt.Sprintf("yuki:compact:%s", assistantID.String()),
 		ParallelToolCalls: false,
 	}, nil, nil)
 	if err != nil {

@@ -11,12 +11,12 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/risk"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-// PolicyWatcherConfig configures a Kafka compacted-topic watcher for dot.risk.policy.v1.
+// PolicyWatcherConfig configures a Kafka compacted-topic watcher for yuki.risk.policy.v1.
 type PolicyWatcherConfig struct {
 	Brokers       []string
 	Topic         string
@@ -24,7 +24,7 @@ type PolicyWatcherConfig struct {
 	FromStart     bool   // True replays latest compacted snapshot on startup
 }
 
-// PolicyWatcher subscribes to the compacted Kafka topic dot.risk.policy.v1 and notifies a handler
+// PolicyWatcher subscribes to the compacted Kafka topic yuki.risk.policy.v1 and notifies a handler
 // whenever a new versioned risk policy is dispatched by the Admin Console.
 type PolicyWatcher struct {
 	client *kgo.Client
@@ -47,7 +47,7 @@ func NewPolicyWatcher(cfg PolicyWatcherConfig, logger *slog.Logger) (*PolicyWatc
 		if host == "" {
 			host = "node"
 		}
-		group = fmt.Sprintf("dot-risk-watch-%s-%s", host, id.New().String()[:8])
+		group = fmt.Sprintf("yuki-risk-watch-%s-%s", host, id.New().String()[:8])
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -85,7 +85,7 @@ func (w *PolicyWatcher) Close() {
 	}
 }
 
-// Run consumes policy snapshots from dot.risk.policy.v1 until ctx is cancelled, invoking onPolicy for each.
+// Run consumes policy snapshots from yuki.risk.policy.v1 until ctx is cancelled, invoking onPolicy for each.
 func (w *PolicyWatcher) Run(ctx context.Context, onPolicy func(context.Context, risk.Policy) error) error {
 	for {
 		if ctx.Err() != nil {

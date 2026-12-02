@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/pkg/redact"
+	"github.com/AspirinMX/yuki/pkg/redact"
 )
 
 func TestSanitizeAuditJSONStripsBase64AndRedactsSecrets(t *testing.T) {

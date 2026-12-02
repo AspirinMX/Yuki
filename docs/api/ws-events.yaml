@@ -1,4 +1,4 @@
-# Dot Client WebSocket Protocol Specification (frontend/app <-> backend/cmd/api)
+# Yuki Client WebSocket Protocol Specification (frontend/app <-> backend/cmd/api)
 # Note: Upstream OpenAI Responses API uses strictly HTTP POST + SSE (never WebSocket).
 endpoint: /api/v1/ws
 auth:

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 // Config aggregates all validated runtime configuration for cmd/api, cmd/worker, and cmd/migrate.
@@ -133,12 +133,12 @@ func LoadConfig() (Config, error) {
 		JWTRefreshTTL: envDuration("JWT_REFRESH_TTL", 30*24*time.Hour),
 		EncryptionKey: envString("ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
 
-		BootstrapAdminEmail:    envString("BOOTSTRAP_ADMIN_EMAIL", "admin@dot.local"),
+		BootstrapAdminEmail:    envString("BOOTSTRAP_ADMIN_EMAIL", "admin@yuki.local"),
 		BootstrapAdminUsername: envString("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: envString("BOOTSTRAP_ADMIN_PASSWORD", "changeme123456"),
-		BootstrapInviteCode:    envString("BOOTSTRAP_INVITE_CODE", "DOT-INIT-2026"),
+		BootstrapInviteCode:    envString("BOOTSTRAP_INVITE_CODE", "YUKI-INIT-2026"),
 
-		DatabaseURL: envString("DATABASE_URL", "postgres://dot:dotpassword@localhost:5432/dot?sslmode=disable"),
+		DatabaseURL: envString("DATABASE_URL", "postgres://yuki:yukipassword@localhost:5432/yuki?sslmode=disable"),
 
 		RedisAddr:     envString("REDIS_ADDR", "localhost:6379"),
 		RedisPassword: envString("REDIS_PASSWORD", ""),
@@ -146,14 +146,14 @@ func LoadConfig() (Config, error) {
 
 		TemporalAddress:   envString("TEMPORAL_ADDRESS", "localhost:7233"),
 		TemporalNamespace: envString("TEMPORAL_NAMESPACE", "default"),
-		TemporalTaskQueue: envString("TEMPORAL_TASK_QUEUE", "dot-agent-queue"),
+		TemporalTaskQueue: envString("TEMPORAL_TASK_QUEUE", "yuki-agent-queue"),
 
 		RustFSEndpoint:       envString("RUSTFS_ENDPOINT", "http://localhost:9000"),
 		RustFSPublicEndpoint: envString("RUSTFS_PUBLIC_ENDPOINT", envString("RUSTFS_ENDPOINT", "http://localhost:9000")),
 		RustFSAccessKey:      envString("RUSTFS_ACCESS_KEY", "rustfsadmin"),
 		RustFSSecretKey:      envString("RUSTFS_SECRET_KEY", "rustfsadmin"),
 		RustFSRegion:         envString("RUSTFS_REGION", "us-east-1"),
-		RustFSBucket:         envString("RUSTFS_BUCKET", "dot-media"),
+		RustFSBucket:         envString("RUSTFS_BUCKET", "yuki-media"),
 
 		OpenAIAPIKey:            envString("OPENAI_API_KEY", ""),
 		OpenAIBaseURL:           strings.TrimRight(envString("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
@@ -174,31 +174,31 @@ func LoadConfig() (Config, error) {
 		ElasticsearchURLs:     envCSV("ELASTICSEARCH_URLS", []string{"http://localhost:9200"}),
 		ElasticsearchUsername: envString("ELASTICSEARCH_USERNAME", ""),
 		ElasticsearchPassword: envString("ELASTICSEARCH_PASSWORD", ""),
-		ESEpisodicIndex:       envString("ELASTICSEARCH_EPISODIC_INDEX", "dot_episodic_v1"),
-		ESArchiveIndex:        envString("ELASTICSEARCH_ARCHIVE_INDEX", "dot_archive_v1"),
+		ESEpisodicIndex:       envString("ELASTICSEARCH_EPISODIC_INDEX", "yuki_episodic_v1"),
+		ESArchiveIndex:        envString("ELASTICSEARCH_ARCHIVE_INDEX", "yuki_archive_v1"),
 		KafkaBrokers:          envCSV("KAFKA_BROKERS", []string{"localhost:19092"}),
-		KafkaMemoryTopic:      envString("KAFKA_MEMORY_TOPIC", "dot.memory.index.v1"),
-		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "dot.memory.index.dlq"),
-		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "dot-memory-indexer"),
+		KafkaMemoryTopic:      envString("KAFKA_MEMORY_TOPIC", "yuki.memory.index.v1"),
+		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "yuki.memory.index.dlq"),
+		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "yuki-memory-indexer"),
 
 		CubeSandboxAPIURL:     strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
 		CubeSandboxProxyURL:   strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
 		CubeSandboxAPIKey:     envString("CUBESANDBOX_API_KEY", ""),
-		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "dot-sandbox-base-v1"),
+		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "yuki-sandbox-base-v1"),
 		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
 		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
 		XrayAPIAddr:           envString("XRAY_API_ADDR", "localhost:10085"),
 
 		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
-		ClickHouseDB:            envString("CLICKHOUSE_DB", "dot_audit"),
-		ClickHouseUser:          envString("CLICKHOUSE_USER", "dot"),
-		ClickHousePassword:      envString("CLICKHOUSE_PASSWORD", "dotpassword"),
+		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),
+		ClickHouseUser:          envString("CLICKHOUSE_USER", "yuki"),
+		ClickHousePassword:      envString("CLICKHOUSE_PASSWORD", "yukipassword"),
 		ClickHouseEnabled:       envBool("CLICKHOUSE_ENABLED", true),
-		KafkaAuditTopic:         envString("KAFKA_AUDIT_TOPIC", "dot.audit.events.v1"),
-		KafkaAuditDLQTopic:      envString("KAFKA_AUDIT_DLQ_TOPIC", "dot.audit.events.dlq"),
-		KafkaAuditConsumerGroup: envString("KAFKA_AUDIT_CONSUMER_GROUP", "dot-audit-sink"),
-		KafkaRiskPolicyTopic:    envString("KAFKA_RISK_POLICY_TOPIC", "dot.risk.policy.v1"),
-		KafkaRiskXrayGroup:      envString("KAFKA_RISK_XRAY_GROUP", "dot-risk-xray-sync"),
+		KafkaAuditTopic:         envString("KAFKA_AUDIT_TOPIC", "yuki.audit.events.v1"),
+		KafkaAuditDLQTopic:      envString("KAFKA_AUDIT_DLQ_TOPIC", "yuki.audit.events.dlq"),
+		KafkaAuditConsumerGroup: envString("KAFKA_AUDIT_CONSUMER_GROUP", "yuki-audit-sink"),
+		KafkaRiskPolicyTopic:    envString("KAFKA_RISK_POLICY_TOPIC", "yuki.risk.policy.v1"),
+		KafkaRiskXrayGroup:      envString("KAFKA_RISK_XRAY_GROUP", "yuki-risk-xray-sync"),
 
 		AgentSoftStepWarn:  envInt("AGENT_SOFT_STEP_WARN", domain.DefaultSoftStepWarn),
 		AgentHardStepGrace: envInt("AGENT_HARD_STEP_GRACE", domain.DefaultHardStepGrace),
@@ -214,7 +214,7 @@ func LoadConfig() (Config, error) {
 		ExpoPushEnabled:     envBool("EXPO_PUSH_ENABLED", false),
 
 		OTELEnabled:     envBool("OTEL_ENABLED", false),
-		OTELServiceName: envString("OTEL_SERVICE_NAME", "dot-backend"),
+		OTELServiceName: envString("OTEL_SERVICE_NAME", "yuki-backend"),
 	}
 
 	if err := cfg.Validate(); err != nil {

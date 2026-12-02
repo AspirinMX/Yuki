@@ -12,15 +12,15 @@ import (
 	"github.com/elastic/go-elasticsearch/v8/esapi"
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/internal/core/memory/indexer"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 const (
-	DefaultEpisodicIndex = "dot_episodic_v1"
-	DefaultArchiveIndex  = "dot_archive_v1"
+	DefaultEpisodicIndex = "yuki_episodic_v1"
+	DefaultArchiveIndex  = "yuki_archive_v1"
 )
 
 // Config configures the official go-elasticsearch/v8 adapter.
@@ -91,7 +91,7 @@ func (c *Client) Ping(ctx context.Context) error {
 	return nil
 }
 
-// EnsureIndices creates dot_episodic_v1 and dot_archive_v1 with analysis-ik + int8_hnsw mappings if missing.
+// EnsureIndices creates yuki_episodic_v1 and yuki_archive_v1 with analysis-ik + int8_hnsw mappings if missing.
 func (c *Client) EnsureIndices(ctx context.Context) error {
 	if err := c.ensureIndex(ctx, c.episodicIndex, episodicMappingJSON(c.embeddingDims)); err != nil {
 		return err
@@ -325,7 +325,7 @@ type bulkItemReply struct {
 	} `json:"error,omitempty"`
 }
 
-// SearchEpisodic runs dual-signal retrieval (BM25 multi_match + 512d kNN) on dot_episodic_v1
+// SearchEpisodic runs dual-signal retrieval (BM25 multi_match + 512d kNN) on yuki_episodic_v1
 // strictly routed to the user's shard via routing=user_id.
 func (c *Client) SearchEpisodic(ctx context.Context, q episodic.SearchQuery) ([]search.RankedHit, []search.RankedHit, error) {
 	limit := q.CandidateLimit
@@ -424,7 +424,7 @@ func (c *Client) SearchEpisodic(ctx context.Context, q episodic.SearchQuery) ([]
 	return bm25Hits, vecHits, nil
 }
 
-// SearchArchive runs dual-signal retrieval (BM25 + 512d kNN) on dot_archive_v1 routed by user_id.
+// SearchArchive runs dual-signal retrieval (BM25 + 512d kNN) on yuki_archive_v1 routed by user_id.
 func (c *Client) SearchArchive(ctx context.Context, q archive.SearchQuery) ([]search.RankedHit, []search.RankedHit, error) {
 	limit := q.CandidateLimit
 	if limit <= 0 {
@@ -586,9 +586,9 @@ func episodicMappingJSON(dims int) string {
     "number_of_replicas": 0,
     "analysis": {
       "analyzer": {
-        "dot_index_analyzer": {"type": "custom", "tokenizer": "ik_max_word", "filter": ["lowercase"]},
-        "dot_search_analyzer": {"type": "custom", "tokenizer": "ik_smart", "filter": ["lowercase"]},
-        "dot_code_analyzer": {"type": "custom", "tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
+        "yuki_index_analyzer": {"type": "custom", "tokenizer": "ik_max_word", "filter": ["lowercase"]},
+        "yuki_search_analyzer": {"type": "custom", "tokenizer": "ik_smart", "filter": ["lowercase"]},
+        "yuki_code_analyzer": {"type": "custom", "tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
       }
     }
   },
@@ -600,8 +600,8 @@ func episodicMappingJSON(dims int) string {
       "user_id": {"type": "keyword"},
       "assistant_id": {"type": "keyword"},
       "scope": {"type": "keyword"},
-      "content": {"type": "text", "analyzer": "dot_index_analyzer", "search_analyzer": "dot_search_analyzer", "fields": {"code": {"type": "text", "analyzer": "dot_code_analyzer"}}},
-      "tags": {"type": "text", "analyzer": "dot_index_analyzer", "search_analyzer": "dot_search_analyzer", "fields": {"keyword": {"type": "keyword"}}},
+      "content": {"type": "text", "analyzer": "yuki_index_analyzer", "search_analyzer": "yuki_search_analyzer", "fields": {"code": {"type": "text", "analyzer": "yuki_code_analyzer"}}},
+      "tags": {"type": "text", "analyzer": "yuki_index_analyzer", "search_analyzer": "yuki_search_analyzer", "fields": {"keyword": {"type": "keyword"}}},
       "is_active": {"type": "boolean"},
       "event_at": {"type": "date"},
       "valid_from": {"type": "date"},
@@ -624,9 +624,9 @@ func archiveMappingJSON(dims int) string {
     "number_of_replicas": 0,
     "analysis": {
       "analyzer": {
-        "dot_index_analyzer": {"type": "custom", "tokenizer": "ik_max_word", "filter": ["lowercase"]},
-        "dot_search_analyzer": {"type": "custom", "tokenizer": "ik_smart", "filter": ["lowercase"]},
-        "dot_code_analyzer": {"type": "custom", "tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
+        "yuki_index_analyzer": {"type": "custom", "tokenizer": "ik_max_word", "filter": ["lowercase"]},
+        "yuki_search_analyzer": {"type": "custom", "tokenizer": "ik_smart", "filter": ["lowercase"]},
+        "yuki_code_analyzer": {"type": "custom", "tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
       }
     }
   },
@@ -641,12 +641,12 @@ func archiveMappingJSON(dims int) string {
       "scope": {"type": "keyword"},
       "source_type": {"type": "keyword"},
       "asset_id": {"type": "keyword"},
-      "title": {"type": "text", "analyzer": "dot_index_analyzer", "search_analyzer": "dot_search_analyzer"},
+      "title": {"type": "text", "analyzer": "yuki_index_analyzer", "search_analyzer": "yuki_search_analyzer"},
       "source_url": {"type": "keyword"},
       "chunk_index": {"type": "integer"},
       "seq_start": {"type": "long"},
       "seq_end": {"type": "long"},
-      "content": {"type": "text", "analyzer": "dot_index_analyzer", "search_analyzer": "dot_search_analyzer", "fields": {"code": {"type": "text", "analyzer": "dot_code_analyzer"}}},
+      "content": {"type": "text", "analyzer": "yuki_index_analyzer", "search_analyzer": "yuki_search_analyzer", "fields": {"code": {"type": "text", "analyzer": "yuki_code_analyzer"}}},
       "token_count": {"type": "integer"},
       "created_at": {"type": "date"},
       "embedding": {"type": "dense_vector", "dims": %d, "index": true, "similarity": "cosine", "index_options": {"type": "int8_hnsw", "m": 16, "ef_construction": 128}}

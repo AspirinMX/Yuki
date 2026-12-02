@@ -7,10 +7,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/risk"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type spySandboxAudit struct {
@@ -52,7 +52,7 @@ func TestSandboxAuditAndSELinuxAVCAutoKill(t *testing.T) {
 	riskSvc := risk.NewService(nil, "", "") // default baseline has auto_kill_on_avc = true
 
 	svc := sandbox.NewService(repo, prov, guest, nil, sandbox.Config{
-		TemplateID:     "dot-sandbox-base-v1",
+		TemplateID:     "yuki-sandbox-base-v1",
 		IdleTimeoutSec: 900,
 	}).WithAuditAndRisk(auditSpy, riskSvc)
 
@@ -66,7 +66,7 @@ func TestSandboxAuditAndSELinuxAVCAutoKill(t *testing.T) {
 	require.Equal(t, sandbox.StatusRunning, st.Status)
 
 	// Simulate an SELinux AVC escape attempt from inside the microVM.
-	const avcLine = `type=AVC msg=audit(1733100001.222:99): avc:  denied  { read } for  pid=4102 comm="python3" path="/etc/shadow" scontext=system_u:system_r:dot_sandbox_t:s0 tcontext=system_u:object_r:shadow_t:s0 tclass=file permissive=0`
+	const avcLine = `type=AVC msg=audit(1733100001.222:99): avc:  denied  { read } for  pid=4102 comm="python3" path="/etc/shadow" scontext=system_u:system_r:yuki_sandbox_t:s0 tcontext=system_u:object_r:shadow_t:s0 tclass=file permissive=0`
 	parsed, matched, err := svc.HandleSELinuxAVC(context.Background(), uid, aid, st.ExternalSandboxID, avcLine)
 	require.NoError(t, err)
 	require.True(t, matched)

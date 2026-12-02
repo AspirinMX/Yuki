@@ -24,7 +24,7 @@ export function AvatarBadge({
 }: AvatarBadgeProps) {
   const { palette } = useAppTheme();
   const initial = (name.trim().charAt(0) || 'D').toUpperCase();
-  const gradient = pickAvatarGradient(seed || name || 'dot');
+  const gradient = pickAvatarGradient(seed || name || 'yuki');
 
   return (
     <View style={{ width: size, height: size }}>

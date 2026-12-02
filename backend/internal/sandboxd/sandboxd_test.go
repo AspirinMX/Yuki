@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/sandboxd"
+	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
 
 func TestShellManagerReusableSessionSyncAutoAsyncAndSignalCleanup(t *testing.T) {
@@ -43,7 +43,7 @@ func TestShellManagerReusableSessionSyncAutoAsyncAndSignalCleanup(t *testing.T) 
 
 	// 2. Command 1 changes cwd & exports an env var -> must persist into Command 2!
 	res1, err := mgr.Exec(ctx, opened.SessionID, sandboxd.ExecShellRequest{
-		Command: "cd subproj\nexport MY_VAR='hello_dot_sandbox'\necho step1_ok",
+		Command: "cd subproj\nexport MY_VAR='hello_yuki_sandbox'\necho step1_ok",
 		Mode:    "sync",
 	})
 	require.NoError(t, err)
@@ -68,7 +68,7 @@ EOF
 	require.Equal(t, "completed", res2.Status)
 	require.NotNil(t, res2.ExitCode)
 	require.Equal(t, 7, *res2.ExitCode)
-	require.Contains(t, res2.Output, "var=hello_dot_sandbox")
+	require.Contains(t, res2.Output, "var=hello_yuki_sandbox")
 	require.Contains(t, res2.Output, "leaked=NONE")
 	require.Contains(t, res2.Output, "line_a\nline_b")
 

@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/adapter/clickhouse"
-	"github.com/AspirinMX/dot/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/adapter/clickhouse"
+	"github.com/AspirinMX/yuki/internal/core/audit"
 )
 
 type spySink struct {
@@ -35,7 +35,7 @@ func TestMapRowsAndMultiSink(t *testing.T) {
 		StepNo:          3,
 		Model:           "gpt-6.2-astra",
 		ReasoningEffort: "medium",
-		PromptCacheKey:  "dot:a-1",
+		PromptCacheKey:  "yuki:a-1",
 		StatusCode:      200,
 		LatencyMS:       842,
 		InputTokens:     1200,

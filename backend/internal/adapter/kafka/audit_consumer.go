@@ -10,7 +10,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/audit"
 )
 
 const (
@@ -28,7 +28,7 @@ type AuditSinkConfig struct {
 	FlushWindow   time.Duration
 }
 
-// AuditSinkConsumer consumes dot.audit.events.v1 in micro-batches, writes to an audit.BatchSink
+// AuditSinkConsumer consumes yuki.audit.events.v1 in micro-batches, writes to an audit.BatchSink
 // (ClickHouse + RustFS cold archive), commits offsets, and publishes failed records to DLQ.
 type AuditSinkConsumer struct {
 	client       *kgo.Client
@@ -48,10 +48,10 @@ func NewAuditSinkConsumer(cfg AuditSinkConfig, logger *slog.Logger) (*AuditSinkC
 		cfg.Topic = audit.DefaultAuditTopic
 	}
 	if strings.TrimSpace(cfg.DLQTopic) == "" {
-		cfg.DLQTopic = "dot.audit.events.dlq"
+		cfg.DLQTopic = "yuki.audit.events.dlq"
 	}
 	if strings.TrimSpace(cfg.ConsumerGroup) == "" {
-		cfg.ConsumerGroup = "dot-audit-sink"
+		cfg.ConsumerGroup = "yuki-audit-sink"
 	}
 	if cfg.MaxBatchSize <= 0 {
 		cfg.MaxBatchSize = defaultAuditBatchSize

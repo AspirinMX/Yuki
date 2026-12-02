@@ -17,7 +17,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   formatAssistantLiveStatus,
   formatMessagePreview,
@@ -72,7 +72,7 @@ export default function ChatsScreen() {
     hapticToggle(nextPinned);
     upsertAssistantLocal({ ...assistant, pinned: nextPinned });
     try {
-      const updated = await dotApi.updateAssistant(assistant.id, { pinned: nextPinned });
+      const updated = await yukiApi.updateAssistant(assistant.id, { pinned: nextPinned });
       upsertAssistantLocal(updated);
     } catch {
       upsertAssistantLocal(assistant);
@@ -83,7 +83,7 @@ export default function ChatsScreen() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await dotApi.deleteAssistant(deleteTarget.id);
+      await yukiApi.deleteAssistant(deleteTarget.id);
       removeAssistantLocal(deleteTarget.id);
       setDeleteTarget(null);
     } finally {

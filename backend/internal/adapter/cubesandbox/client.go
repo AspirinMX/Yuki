@@ -10,21 +10,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/internal/sandboxd"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
 
-// Config configures the CubeSandbox control-plane (CubeAPI) & data-plane (CubeProxy -> dot-sandboxd) adapter.
+// Config configures the CubeSandbox control-plane (CubeAPI) & data-plane (CubeProxy -> yuki-sandboxd) adapter.
 type Config struct {
 	APIURL     string // CubeAPI / CubeMaster REST base URL (e.g. http://cubesandbox-api:3000)
 	ProxyURL   string // CubeProxy L7 routing base URL (e.g. http://cubesandbox-proxy:8088)
 	APIKey     string
-	DaemonPort int // Port inside guest microVM where dot-sandboxd listens (default 49990)
+	DaemonPort int // Port inside guest microVM where yuki-sandboxd listens (default 49990)
 	Timeout    time.Duration
 }
 
 // Client implements BOTH sandbox.Provider (CubeSandbox microVM lifecycle) and
-// sandbox.GuestClient (dot-sandboxd HTTP API routed through CubeProxy).
+// sandbox.GuestClient (yuki-sandboxd HTTP API routed through CubeProxy).
 type Client struct {
 	apiURL     string
 	proxyURL   string
@@ -154,7 +154,7 @@ func (c *Client) doControlJSON(ctx context.Context, method, path string, reqBody
 	return nil
 }
 
-// ===== Data Plane: CubeProxy -> Guest dot-sandboxd (:49990) =====
+// ===== Data Plane: CubeProxy -> Guest yuki-sandboxd (:49990) =====
 
 func (c *Client) guestEndpoint(externalSandboxID, subPath string) string {
 	return fmt.Sprintf("%s/sandbox/%s/%d%s", c.proxyURL, externalSandboxID, c.daemonPort, subPath)
@@ -179,12 +179,12 @@ func (c *Client) doGuestJSON(ctx context.Context, target sandbox.GuestTarget, su
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("dot-sandboxd %s: %w", subPath, err)
+		return fmt.Errorf("yuki-sandboxd %s: %w", subPath, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("dot-sandboxd %s status %d: %s", subPath, resp.StatusCode, strings.TrimSpace(string(raw)))
+		return fmt.Errorf("yuki-sandboxd %s status %d: %s", subPath, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
 	if respOut != nil && len(bytes.TrimSpace(raw)) > 0 {
 		return json.Unmarshal(raw, respOut)

@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protowire"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 
 	// DynamicRiskRuleTag is the prefix for managed ruleTags replaced atomically on every risk policy update.
 	// Xray-core forbids duplicate ruleTags within the router, so each condition category uses a distinct suffix.
-	DynamicRiskRuleTag           = "dot-dynamic-risk-blacklist"
+	DynamicRiskRuleTag           = "yuki-dynamic-risk-blacklist"
 	DynamicRiskRuleTagDomains    = DynamicRiskRuleTag + "-domains"
 	DynamicRiskRuleTagIPs        = DynamicRiskRuleTag + "-ips"
 	DynamicRiskRuleTagPorts      = DynamicRiskRuleTag + "-ports"

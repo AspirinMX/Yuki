@@ -10,16 +10,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/agent/tools"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/media"
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent/tools"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type stubAssetReader struct {
@@ -140,7 +140,7 @@ func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) 
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helper",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),
@@ -237,7 +237,7 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helper",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),

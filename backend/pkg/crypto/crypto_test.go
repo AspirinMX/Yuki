@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 func TestPasswordHashAndVerify(t *testing.T) {

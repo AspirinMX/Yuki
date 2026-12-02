@@ -3,17 +3,17 @@ package httpapi
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/AspirinMX/dot/internal/core/account"
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/media"
-	"github.com/AspirinMX/dot/internal/core/memory/archive"
-	"github.com/AspirinMX/dot/internal/core/memory/episodic"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/internal/core/provider"
-	"github.com/AspirinMX/dot/internal/core/risk"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/media"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/provider"
+	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.

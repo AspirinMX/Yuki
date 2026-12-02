@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/media"
+	"github.com/AspirinMX/yuki/internal/core/media"
 )
 
 // Repository persists per-assistant sandbox metadata in PostgreSQL.
@@ -21,7 +21,7 @@ type Repository interface {
 type CreateVMRequest struct {
 	TemplateID     string
 	Metadata       map[string]string
-	EnvVars        map[string]string // Contains SANDBOX_AUTH_TOKEN injected strictly for dot-sandboxd
+	EnvVars        map[string]string // Contains SANDBOX_AUTH_TOKEN injected strictly for yuki-sandboxd
 	IdleTimeoutSec int
 }
 
@@ -33,7 +33,7 @@ type Provider interface {
 	DeleteSandbox(ctx context.Context, externalSandboxID string) error
 }
 
-// GuestClient communicates with dot-sandboxd (:49990) inside a running microVM via CubeProxy.
+// GuestClient communicates with yuki-sandboxd (:49990) inside a running microVM via CubeProxy.
 type GuestClient interface {
 	OpenShell(ctx context.Context, target GuestTarget, cwd string, env map[string]string) (ShellOpenResult, error)
 	ExecShell(ctx context.Context, target GuestTarget, sessionID, command, mode string, timeoutMS int) (ShellExecResult, error)

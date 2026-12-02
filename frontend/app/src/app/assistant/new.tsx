@@ -18,7 +18,7 @@ import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   THINKING_STYLE_OPTIONS,
   thinkingStyleToEffort,
@@ -103,8 +103,8 @@ export default function NewAssistantScreen() {
 
   useEffect(() => {
     Promise.all([
-      dotApi.listTemplates().catch(() => ({ items: [] })),
-      dotApi.listMCPServers().catch(() => ({ items: [] })),
+      yukiApi.listTemplates().catch(() => ({ items: [] })),
+      yukiApi.listMCPServers().catch(() => ({ items: [] })),
     ]).then(([tplRes, mcpRes]) => {
       const sorted = [...(tplRes.items ?? [])].sort((a, b) => a.sort_order - b.sort_order);
       setTemplates(sorted);
@@ -125,7 +125,7 @@ export default function NewAssistantScreen() {
     if (creatingTplId) return;
     setCreatingTplId(tpl.id);
     try {
-      const created = await dotApi.createAssistant({ template_id: tpl.id });
+      const created = await yukiApi.createAssistant({ template_id: tpl.id });
       upsertAssistantLocal(created);
       router.replace({ pathname: '/chat/[id]', params: { id: created.id } });
     } catch (err) {
@@ -149,7 +149,7 @@ export default function NewAssistantScreen() {
     setErrorMsg('');
     setSaving(true);
     try {
-      const created = await dotApi.createAssistant({
+      const created = await yukiApi.createAssistant({
         name: name.trim(),
         bio: bio.trim(),
         system_prompt: prompt.trim() || undefined,

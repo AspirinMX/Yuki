@@ -114,7 +114,7 @@
       {
         "type": "field",
         "domain": [
-          "full:dot-rustfs",
+          "full:yuki-rustfs",
           "full:rustfs.internal"
         ],
         "port": "9000",

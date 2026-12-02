@@ -12,8 +12,8 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	adaptermcp "github.com/AspirinMX/dot/internal/adapter/mcp"
-	"github.com/AspirinMX/dot/internal/core/agent"
+	adaptermcp "github.com/AspirinMX/yuki/internal/adapter/mcp"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
 func TestMCPClientListAndCallTools(t *testing.T) {

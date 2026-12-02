@@ -2,8 +2,8 @@ import { cookies } from 'next/headers';
 import type { NextResponse } from 'next/server';
 import type { AuthTokens } from '@/lib/types/admin';
 
-export const ACCESS_COOKIE = 'dot_admin_access';
-export const REFRESH_COOKIE = 'dot_admin_refresh';
+export const ACCESS_COOKIE = 'yuki_admin_access';
+export const REFRESH_COOKIE = 'yuki_admin_refresh';
 
 const DEFAULT_BACKEND_URL = 'http://localhost:8080';
 

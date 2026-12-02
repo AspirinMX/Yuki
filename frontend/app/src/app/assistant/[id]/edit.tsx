@@ -11,7 +11,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import {
   effortToThinkingStyle,
   THINKING_STYLE_OPTIONS,
@@ -46,7 +46,7 @@ export default function EditAssistantScreen() {
 
   useEffect(() => {
     if (existing || !assistantId) return;
-    dotApi
+    yukiApi
       .getAssistant(assistantId)
       .then((a) => {
         setName(a.name);
@@ -66,7 +66,7 @@ export default function EditAssistantScreen() {
     setErrorMsg('');
     setSaving(true);
     try {
-      const updated = await dotApi.updateAssistant(assistantId, {
+      const updated = await yukiApi.updateAssistant(assistantId, {
         name: name.trim(),
         bio: bio.trim(),
         system_prompt: prompt.trim(),

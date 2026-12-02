@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // NewScheduleTools builds built-in schedule_create, schedule_list, and schedule_delete tools.

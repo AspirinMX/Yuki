@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/app"
+	"github.com/AspirinMX/yuki/internal/app"
 )
 
 func main() {
@@ -31,7 +31,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		apiApp.Logger.Info("dot api listening", "addr", cfg.APIAddr, "env", cfg.AppEnv)
+		apiApp.Logger.Info("yuki api listening", "addr", cfg.APIAddr, "env", cfg.AppEnv)
 		if err := apiApp.Server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -53,5 +53,5 @@ func main() {
 		apiApp.Logger.Error("graceful http shutdown failed", "error", err)
 	}
 	apiApp.Close(shutdownCtx)
-	apiApp.Logger.Info("dot api stopped cleanly")
+	apiApp.Logger.Info("yuki api stopped cleanly")
 }

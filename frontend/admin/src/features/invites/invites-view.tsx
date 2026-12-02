@@ -105,7 +105,7 @@ export function InvitesView() {
   const openCreateModal = () => {
     setCreateCount(1);
     createForm.resetFields();
-    createForm.setFieldsValue({ count: 1, prefix: 'DOT' });
+    createForm.setFieldsValue({ count: 1, prefix: 'YUKI' });
     setCreateVisible(true);
   };
 
@@ -376,7 +376,7 @@ export function InvitesView() {
           ) : null}
 
           <Form.Item label="前缀" field="prefix">
-            <Input placeholder="如 DOT-BETA" allowClear />
+            <Input placeholder="如 YUKI-BETA" allowClear />
           </Form.Item>
 
           <Form.Item label="最大使用次数" field="max_uses">

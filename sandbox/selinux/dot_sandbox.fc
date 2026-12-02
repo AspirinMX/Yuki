@@ -1,6 +1,0 @@
-/usr/local/bin/dot-sandboxd         -- gen_context(system_u:object_r:dot_sandboxd_exec_t,s0)
-/tmp/dot-sandboxd(/.*)?                gen_context(system_u:object_r:dot_sandboxd_tmp_t,s0)
-/workspace(/.*)?                       gen_context(system_u:object_r:dot_workspace_file_t,s0)
-/usr/local/bin/xray                 -- gen_context(system_u:object_r:dot_tun_exec_t,s0)
-/etc/dot-sandbox(/.*)?                 gen_context(system_u:object_r:dot_tun_conf_t,s0)
-/run/dot-tun(/.*)?                     gen_context(system_u:object_r:dot_tun_conf_t,s0)

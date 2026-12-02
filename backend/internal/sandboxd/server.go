@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Server exposes the authenticated dot-sandboxd HTTP API (:49990) inside a CubeSandbox microVM.
+// Server exposes the authenticated yuki-sandboxd HTTP API (:49990) inside a CubeSandbox microVM.
 type Server struct {
 	authToken string
 	shells    *ShellManager

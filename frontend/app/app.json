@@ -1,19 +1,19 @@
 {
   "expo": {
-    "name": "Dot",
-    "slug": "dot-app",
+    "name": "Yuki",
+    "slug": "yuki-app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "dotapp",
+    "scheme": "yuki",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "app.pagefault.dot",
+      "bundleIdentifier": "app.pagefault.yuki",
       "icon": "./assets/expo.icon",
       "supportsTablet": true
     },
     "android": {
-      "package": "app.pagefault.dot",
+      "package": "app.pagefault.yuki",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

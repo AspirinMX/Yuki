@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/pkg/tokens"
+	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
 // persistStep executes Step 6 of the Codex-style 6-step Agent Loop:

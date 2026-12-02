@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/sandbox"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-// NewSandboxTools builds the 10 cohesive cloud sandbox tools backed by CubeSandbox + dot-sandboxd.
+// NewSandboxTools builds the 10 cohesive cloud sandbox tools backed by CubeSandbox + yuki-sandboxd.
 func NewSandboxTools(svc agent.SandboxService) []agent.Tool {
 	if svc == nil {
 		return nil

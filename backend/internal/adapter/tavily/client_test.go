@@ -13,7 +13,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/adapter/tavily"
+	"github.com/AspirinMX/yuki/internal/adapter/tavily"
 )
 
 type memCache struct {

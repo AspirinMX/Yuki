@@ -186,11 +186,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
             style={{ justifyContent: collapsed ? 'center' : 'flex-start' }}
           >
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[rgb(var(--arcoblue-6))] text-sm font-semibold text-white">
-              D
+              Y
             </div>
             {!collapsed && (
               <span className="truncate text-[15px] font-semibold text-[var(--color-text-1)]">
-                Dot 管理后台
+                Yuki 管理后台
               </span>
             )}
           </div>

@@ -10,13 +10,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AspirinMX/dot/internal/sandboxd"
+	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
 
 func main() {
 	addr := flag.String("addr", ":49990", "listen address inside the sandbox microVM")
 	workspace := flag.String("workspace", "/workspace", "confined workspace root directory")
-	tempDir := flag.String("temp-dir", "/tmp/dot-sandboxd", "temp directory for command scripts")
+	tempDir := flag.String("temp-dir", "/tmp/yuki-sandboxd", "temp directory for command scripts")
 	shellUID := flag.Int("shell-uid", 1000, "unprivileged UID for spawned shell sessions (-1 keeps current UID)")
 	shellGID := flag.Int("shell-gid", 1000, "unprivileged GID for spawned shell sessions (-1 keeps current GID)")
 	flag.Parse()
@@ -57,9 +57,9 @@ func main() {
 		_ = srv.Shutdown(shutCtx)
 	}()
 
-	slog.Info("dot-sandboxd listening", "addr", *addr, "workspace", *workspace)
+	slog.Info("yuki-sandboxd listening", "addr", *addr, "workspace", *workspace)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		slog.Error("dot-sandboxd server error", "error", err)
+		slog.Error("yuki-sandboxd server error", "error", err)
 		os.Exit(1)
 	}
 }

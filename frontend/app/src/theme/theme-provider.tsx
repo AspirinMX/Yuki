@@ -12,7 +12,7 @@ import {
 import { useColorScheme } from 'react-native';
 import { PALETTES, type AppPalette, type ColorMode, type ThemePreference } from '@/theme/tokens';
 
-const THEME_STORAGE_KEY = 'dot_app_theme_pref';
+const THEME_STORAGE_KEY = 'yuki_app_theme_pref';
 
 interface AppThemeContextValue {
   preference: ThemePreference;

@@ -11,11 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/internal/core/risk"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // stepExecutionResult captures outputs produced by Step 4 & Step 5 before Step 6 persistence.
@@ -57,7 +57,7 @@ func (e *Engine) runStreamAndTools(
 		Tools:             toolSpecs,
 		MaxOutputTokens:   assembled.Assistant.ModelConfig.MaxOutputTokens,
 		ReasoningEffort:   assembled.Assistant.ModelConfig.ReasoningEffort,
-		PromptCacheKey:    fmt.Sprintf("dot:chat:%s:e%d", assistantID.String(), assembled.Epoch),
+		PromptCacheKey:    fmt.Sprintf("yuki:chat:%s:e%d", assistantID.String(), assembled.Epoch),
 		ParallelToolCalls: true,
 		AuditUserID:       userID.String(),
 		AuditAssistantID:  assistantID.String(),
@@ -145,7 +145,7 @@ func (e *Engine) runStreamAndTools(
 				return
 			}
 
-			// Step 5a: Static Tool AVC pre-gate (centrally dispatched via Kafka dot.risk.policy.v1).
+			// Step 5a: Static Tool AVC pre-gate (centrally dispatched via Kafka yuki.risk.policy.v1).
 			callIndex := int(runCallCounter.Add(1) - 1)
 			forceReviewByPolicy := false
 			if e.toolAVC != nil {

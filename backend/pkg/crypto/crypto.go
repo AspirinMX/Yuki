@@ -85,7 +85,7 @@ func RandomToken(byteLen int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// RandomInviteCode returns a human-friendly uppercase invite code like DOT-XXXX-XXXX.
+// RandomInviteCode returns a human-friendly uppercase invite code like YUKI-XXXX-XXXX.
 func RandomInviteCode(prefix string) (string, error) {
 	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	buf := make([]byte, 8)
@@ -97,7 +97,7 @@ func RandomInviteCode(prefix string) (string, error) {
 		out[i] = alphabet[int(b)%len(alphabet)]
 	}
 	if prefix == "" {
-		prefix = "DOT"
+		prefix = "YUKI"
 	}
 	return fmt.Sprintf("%s-%s-%s", strings.ToUpper(prefix), string(out[:4]), string(out[4:])), nil
 }

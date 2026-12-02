@@ -10,8 +10,8 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
-	"github.com/AspirinMX/dot/internal/core/memory/indexer"
-	"github.com/AspirinMX/dot/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
+	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
 const (
@@ -45,13 +45,13 @@ func NewMemoryConsumer(cfg Config, logger *slog.Logger) (*MemoryConsumer, error)
 		return nil, fmt.Errorf("kafka brokers are required")
 	}
 	if strings.TrimSpace(cfg.Topic) == "" {
-		cfg.Topic = "dot.memory.index.v1"
+		cfg.Topic = "yuki.memory.index.v1"
 	}
 	if strings.TrimSpace(cfg.DLQTopic) == "" {
-		cfg.DLQTopic = "dot.memory.index.dlq"
+		cfg.DLQTopic = "yuki.memory.index.dlq"
 	}
 	if strings.TrimSpace(cfg.ConsumerGroup) == "" {
-		cfg.ConsumerGroup = "dot-memory-indexer"
+		cfg.ConsumerGroup = "yuki-memory-indexer"
 	}
 	if cfg.MaxBatchSize <= 0 {
 		cfg.MaxBatchSize = defaultMaxBatchSize
@@ -90,7 +90,7 @@ func (c *MemoryConsumer) Close() {
 	}
 }
 
-// PublishDLQ implements indexer.DLQPublisher, sending failed events to dot.memory.index.dlq keyed by user_id.
+// PublishDLQ implements indexer.DLQPublisher, sending failed events to yuki.memory.index.dlq keyed by user_id.
 func (c *MemoryConsumer) PublishDLQ(ctx context.Context, failed []indexer.FailedOp) error {
 	if len(failed) == 0 || c.client == nil {
 		return nil

@@ -20,7 +20,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
 import type { Assistant, MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
@@ -57,9 +57,9 @@ export default function AssistantDetailScreen() {
       let active = true;
 
       Promise.all([
-        dotApi.getAssistant(assistantId).catch(() => null),
-        dotApi.listSchedules(assistantId).catch(() => ({ items: [] })),
-        dotApi.listMCPServers().catch(() => ({ items: [] })),
+        yukiApi.getAssistant(assistantId).catch(() => null),
+        yukiApi.listSchedules(assistantId).catch(() => ({ items: [] })),
+        yukiApi.listMCPServers().catch(() => ({ items: [] })),
       ]).then(([asst, schedRes, mcpRes]) => {
         if (!active) return;
         if (asst) {
@@ -80,7 +80,7 @@ export default function AssistantDetailScreen() {
   const handleTogglePin = async () => {
     if (!assistant) return;
     try {
-      const updated = await dotApi.updateAssistant(assistant.id, { pinned: !assistant.pinned });
+      const updated = await yukiApi.updateAssistant(assistant.id, { pinned: !assistant.pinned });
       setDetail(updated);
       upsertAssistantLocal(updated);
     } catch {
@@ -92,7 +92,7 @@ export default function AssistantDetailScreen() {
     if (!assistant) return;
     hapticToggle(next);
     try {
-      const updated = await dotApi.updateAssistant(assistant.id, {
+      const updated = await yukiApi.updateAssistant(assistant.id, {
         tool_config: { ...assistant.tool_config, tavily_enabled: next },
       });
       setDetail(updated);
@@ -110,7 +110,7 @@ export default function AssistantDetailScreen() {
       : [...current, serverId];
     setSavingMcp(true);
     try {
-      const updated = await dotApi.updateAssistant(assistant.id, {
+      const updated = await yukiApi.updateAssistant(assistant.id, {
         tool_config: { ...assistant.tool_config, mcp_ids: nextIds },
       });
       setDetail(updated);
@@ -124,7 +124,7 @@ export default function AssistantDetailScreen() {
     if (!assistant) return;
     setDeleting(true);
     try {
-      await dotApi.deleteAssistant(assistant.id);
+      await yukiApi.deleteAssistant(assistant.id);
       removeAssistantLocal(assistant.id);
       setDeleteOpen(false);
       router.replace('/(tabs)');

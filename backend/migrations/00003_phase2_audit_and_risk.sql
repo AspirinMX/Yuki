@@ -30,8 +30,8 @@ CREATE INDEX idx_audit_events_actor ON audit_events (actor_id, created_at DESC);
 CREATE INDEX idx_audit_events_action ON audit_events (action, created_at DESC);
 CREATE INDEX idx_audit_events_severity ON audit_events (severity, created_at DESC);
 
--- 2. Dedicated Debezium Outbox table streaming audit telemetry (dot.audit.events.v1)
---    and versioned risk policies (dot.risk.policy.v1) into Kafka KRaft.
+-- 2. Dedicated Debezium Outbox table streaming audit telemetry (yuki.audit.events.v1)
+--    and versioned risk policies (yuki.risk.policy.v1) into Kafka KRaft.
 CREATE TABLE audit_outbox_events (
     id          UUID PRIMARY KEY,
     topic_name  TEXT NOT NULL,
@@ -71,7 +71,7 @@ VALUES (
             "blocked_ips": [],
             "blocked_ports": ["25", "465", "587", "6881-6889", "6969"],
             "block_bittorrent": true,
-            "allowed_rustfs_hosts": ["dot-rustfs:9000", "rustfs.internal:9000"]
+            "allowed_rustfs_hosts": ["yuki-rustfs:9000", "rustfs.internal:9000"]
         },
         "selinux_avc": {
             "auto_kill_on_avc": true,

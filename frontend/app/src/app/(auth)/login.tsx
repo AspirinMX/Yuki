@@ -54,9 +54,9 @@ export default function LoginScreen() {
         >
           <View style={styles.brandBlock}>
             <View style={[styles.logoMark, { backgroundColor: palette.accent }]}>
-              <Text style={styles.logoLetter}>D</Text>
+              <Text style={styles.logoLetter}>Y</Text>
             </View>
-            <Text style={[styles.title, { color: palette.text }]}>Dot</Text>
+            <Text style={[styles.title, { color: palette.text }]}>Yuki</Text>
           </View>
 
           <View style={styles.formContainer}>

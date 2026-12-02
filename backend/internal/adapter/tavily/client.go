@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AspirinMX/dot/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 // ByteCache abstracts short-lived Redis caching for Tavily search results.

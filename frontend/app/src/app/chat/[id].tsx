@@ -25,7 +25,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import { formatAssistantLiveStatus } from '@/lib/formatters/chat';
 import { hapticSuccess } from '@/lib/haptics';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
@@ -133,7 +133,7 @@ export default function ChatScreen() {
 
     const ensureAssistant = hasAssistantInStoreRef.current
       ? Promise.resolve()
-      : dotApi
+      : yukiApi
           .getAssistant(assistantId)
           .then((a) => {
             if (active) {

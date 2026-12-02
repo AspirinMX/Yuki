@@ -17,7 +17,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import type { WorkingMemoryEntry, WorkingMemorySection } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
@@ -40,7 +40,7 @@ export default function AssistantMemoryScreen() {
       if (!assistantId) return;
       if (isRefresh) setRefreshing(true);
       try {
-        const tree = await dotApi.getWorkingMemory(assistantId);
+        const tree = await yukiApi.getWorkingMemory(assistantId);
         setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
       } catch {
         setSections([]);
@@ -55,7 +55,7 @@ export default function AssistantMemoryScreen() {
   useEffect(() => {
     if (!assistantId) return;
     let active = true;
-    dotApi
+    yukiApi
       .getWorkingMemory(assistantId)
       .then((tree) => {
         if (active) {
@@ -77,7 +77,7 @@ export default function AssistantMemoryScreen() {
     if (!assistantId || !deleteTarget) return;
     setDeleting(true);
     try {
-      await dotApi.deleteWorkingMemoryEntry(assistantId, deleteTarget.id);
+      await yukiApi.deleteWorkingMemoryEntry(assistantId, deleteTarget.id);
       setDeleteTarget(null);
       await loadMemory();
     } finally {

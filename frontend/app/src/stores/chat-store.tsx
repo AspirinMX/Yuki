@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import type {
   Assistant,
   AssistantStatus,
@@ -17,7 +17,7 @@ import type {
   MessagePart,
   WSEnvelope,
 } from '@/lib/types/api';
-import { DotWsClient, type WsConnectionState } from '@/lib/ws/client';
+import { YukiWsClient, type WsConnectionState } from '@/lib/ws/client';
 import { useAuth } from '@/stores/auth-store';
 
 export interface ActiveRunMeta {
@@ -83,7 +83,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [messagesByAssistant, setMessagesByAssistant] = useState<Record<string, Message[]>>({});
   const [activeRuns, setActiveRuns] = useState<Record<string, ActiveRunMeta>>({});
 
-  const wsRef = useRef<DotWsClient | null>(null);
+  const wsRef = useRef<YukiWsClient | null>(null);
   const activeChatRef = useRef<string | null>(null);
   const assistantsRef = useRef<Assistant[]>([]);
   useEffect(() => {
@@ -97,7 +97,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const refreshBootstrap = useCallback(async () => {
     setBootstrapping(true);
     try {
-      const payload = await dotApi.syncBootstrap();
+      const payload = await yukiApi.syncBootstrap();
       setAssistants(sortAssistants(payload.assistants ?? []));
     } finally {
       setBootstrapping(false);
@@ -110,7 +110,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       cursors[a.id] = a.last_seq;
     }
     try {
-      const res = await dotApi.syncDelta(cursors);
+      const res = await yukiApi.syncDelta(cursors);
       const deltas = res.deltas ?? [];
       if (deltas.length === 0) return;
 
@@ -271,7 +271,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-    dotApi
+    yukiApi
       .syncBootstrap()
       .then((payload) => {
         if (active) {
@@ -280,7 +280,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => undefined);
 
-    const ws = new DotWsClient({
+    const ws = new YukiWsClient({
       onEvent: handleWsEvent,
       onStateChange: setWsState,
       onReconnected: () => {
@@ -309,7 +309,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [user, handleWsEvent, syncMissedDeltas]);
 
   const loadMessages = useCallback(async (assistantId: string, beforeSeq?: number) => {
-    const res = await dotApi.listMessages(assistantId, {
+    const res = await yukiApi.listMessages(assistantId, {
       before_seq: beforeSeq,
       limit: 40,
     });
@@ -350,7 +350,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }));
 
       try {
-        const persisted = await dotApi.sendMessage(assistantId, {
+        const persisted = await yukiApi.sendMessage(assistantId, {
           client_msg_id: clientMsgId,
           content_text: text,
           parts,
@@ -401,7 +401,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }));
 
       try {
-        const persisted = await dotApi.sendMessage(assistantId, {
+        const persisted = await yukiApi.sendMessage(assistantId, {
           client_msg_id: failed.client_msg_id,
           content_text: failed.content_text,
           parts: failed.parts,
@@ -433,14 +433,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       ),
     );
     wsRef.current?.sendAckRead(assistantId, seq);
-    dotApi.markRead(assistantId, seq).catch(() => undefined);
+    yukiApi.markRead(assistantId, seq).catch(() => undefined);
   }, []);
 
   const cancelActiveRun = useCallback(
     async (assistantId: string) => {
       const meta = activeRuns[assistantId];
       if (!meta?.runId) return;
-      await dotApi.cancelRun(meta.runId);
+      await yukiApi.cancelRun(meta.runId);
     },
     [activeRuns],
   );

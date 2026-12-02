@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/audit"
-	"github.com/AspirinMX/dot/pkg/crypto"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/audit"
+	"github.com/AspirinMX/yuki/pkg/crypto"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memAuditRepo struct {
@@ -103,7 +103,7 @@ func TestAuditHashChainClaimCheckBase64StripAndSELinuxAVC(t *testing.T) {
 	require.Len(t, repo.outboxTopics, 3)
 
 	// 3. SELinux AVC parser extracts all security context fields and emits critical event.
-	avcLine := `type=AVC msg=audit(1733112000.123:456): avc:  denied  { read open } for  pid=4242 comm="python3" path="/etc/shadow" dev="vda1" scontext=system_u:system_r:dot_workspace_t:s0 tcontext=system_u:object_r:shadow_t:s0 tclass=file permissive=0`
+	avcLine := `type=AVC msg=audit(1733112000.123:456): avc:  denied  { read open } for  pid=4242 comm="python3" path="/etc/shadow" dev="vda1" scontext=system_u:system_r:yuki_workspace_t:s0 tcontext=system_u:object_r:shadow_t:s0 tclass=file permissive=0`
 	parsed, ok, err := svc.RecordSELinuxAVC(context.Background(), id.New().String(), id.New().String(), "vm_123", avcLine)
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -111,6 +111,6 @@ func TestAuditHashChainClaimCheckBase64StripAndSELinuxAVC(t *testing.T) {
 	require.Equal(t, "python3", parsed.Comm)
 	require.Equal(t, []string{"read", "open"}, parsed.Permissions)
 	require.Equal(t, "/etc/shadow", parsed.Path)
-	require.Equal(t, "system_u:system_r:dot_workspace_t:s0", parsed.SContext)
+	require.Equal(t, "system_u:system_r:yuki_workspace_t:s0", parsed.SContext)
 	require.Equal(t, "file", parsed.TClass)
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/delivery/httpapi"
+	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
 )
 
 func TestHealthzAndReadyz(t *testing.T) {

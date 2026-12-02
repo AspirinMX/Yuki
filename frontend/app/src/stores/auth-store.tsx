@@ -14,7 +14,7 @@ import {
   saveAuthSession,
   saveCachedUser,
 } from '@/lib/api/client';
-import { dotApi } from '@/lib/api/dot';
+import { yukiApi } from '@/lib/api/yuki';
 import type { User, UserSettings } from '@/lib/types/api';
 
 interface AuthContextValue {
@@ -58,7 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(stored.user);
         }
         try {
-          const fresh = await dotApi.getMe();
+          const fresh = await yukiApi.getMe();
           if (active) {
             setUser(fresh);
             await saveCachedUser(fresh);
@@ -76,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    const tokens = await dotApi.login(identifier, password);
+    const tokens = await yukiApi.login(identifier, password);
     await saveAuthSession(tokens);
     setUser(tokens.user);
   }, []);
@@ -89,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string;
       invite_code: string;
     }) => {
-      const tokens = await dotApi.register(input);
+      const tokens = await yukiApi.register(input);
       await saveAuthSession(tokens);
       setUser(tokens.user);
     },
@@ -97,14 +97,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await dotApi.logout().catch(() => undefined);
+    await yukiApi.logout().catch(() => undefined);
     await clearAuthSession();
     setUser(null);
   }, []);
 
   const updateProfile = useCallback(
     async (payload: { display_name?: string; settings?: UserSettings }) => {
-      const updated = await dotApi.updateMe(payload);
+      const updated = await yukiApi.updateMe(payload);
       setUser(updated);
       await saveCachedUser(updated);
       return updated;

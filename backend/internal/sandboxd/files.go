@@ -254,7 +254,7 @@ func (f *FileManager) ImportFile(ctx context.Context, req ImportFileRequest) (Im
 	if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 		return ImportFileResponse{}, err
 	}
-	tmpFile, err := os.CreateTemp(filepath.Dir(resolved), ".dot-import-*")
+	tmpFile, err := os.CreateTemp(filepath.Dir(resolved), ".yuki-import-*")
 	if err != nil {
 		return ImportFileResponse{}, err
 	}
@@ -383,7 +383,7 @@ func atomicWriteFile(target string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".dot-write-*")
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".yuki-write-*")
 	if err != nil {
 		return err
 	}

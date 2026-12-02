@@ -1,7 +1,7 @@
 services:
   postgres:
     image: pgvector/pgvector:pg17
-    container_name: dot-postgres
+    container_name: yuki-postgres
     restart: unless-stopped
     command:
       - "postgres"
@@ -14,23 +14,23 @@ services:
       - "-c"
       - "max_slot_wal_keep_size=10240"
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-dot}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dotpassword}
-      POSTGRES_DB: ${POSTGRES_DB:-dot}
+      POSTGRES_USER: ${POSTGRES_USER:-yuki}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-yukipassword}
+      POSTGRES_DB: ${POSTGRES_DB:-yuki}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro,z
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dot} -d ${POSTGRES_DB:-dot}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-yuki} -d ${POSTGRES_DB:-yuki}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: dot-redis
+    container_name: yuki-redis
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
@@ -45,7 +45,7 @@ services:
 
   rustfs:
     image: rustfs/rustfs:latest
-    container_name: dot-rustfs
+    container_name: yuki-rustfs
     restart: unless-stopped
     ports:
       - "${RUSTFS_API_PORT:-9000}:9000"
@@ -63,7 +63,7 @@ services:
 
   temporal:
     image: temporalio/auto-setup:latest
-    container_name: dot-temporal
+    container_name: yuki-temporal
     restart: unless-stopped
     depends_on:
       postgres:
@@ -71,8 +71,8 @@ services:
     environment:
       DB: postgres12
       DB_PORT: "5432"
-      POSTGRES_USER: ${POSTGRES_USER:-dot}
-      POSTGRES_PWD: ${POSTGRES_PASSWORD:-dotpassword}
+      POSTGRES_USER: ${POSTGRES_USER:-yuki}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-yukipassword}
       POSTGRES_SEEDS: postgres
       DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
     ports:
@@ -82,7 +82,7 @@ services:
 
   temporal-ui:
     image: temporalio/ui:latest
-    container_name: dot-temporal-ui
+    container_name: yuki-temporal-ui
     restart: unless-stopped
     depends_on:
       - temporal
@@ -93,12 +93,12 @@ services:
       - "${TEMPORAL_UI_PORT:-8233}:8080"
 
   elasticsearch:
-    image: dot-elasticsearch:latest
+    image: yuki-elasticsearch:latest
     build:
       context: ./infra/elasticsearch
       dockerfile: Dockerfile
       network: host
-    container_name: dot-elasticsearch
+    container_name: yuki-elasticsearch
     restart: unless-stopped
     environment:
       discovery.type: single-node
@@ -116,7 +116,7 @@ services:
 
   kafka:
     image: apache/kafka:3.9.0
-    container_name: dot-kafka
+    container_name: yuki-kafka
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: "1"
@@ -144,7 +144,7 @@ services:
 
   debezium:
     image: quay.io/debezium/connect:2.7.3.Final
-    container_name: dot-debezium
+    container_name: yuki-debezium
     restart: unless-stopped
     depends_on:
       postgres:
@@ -153,10 +153,10 @@ services:
         condition: service_healthy
     environment:
       BOOTSTRAP_SERVERS: "kafka:9092"
-      GROUP_ID: "dot-debezium-connect"
-      CONFIG_STORAGE_TOPIC: "dot_debezium_configs"
-      OFFSET_STORAGE_TOPIC: "dot_debezium_offsets"
-      STATUS_STORAGE_TOPIC: "dot_debezium_statuses"
+      GROUP_ID: "yuki-debezium-connect"
+      CONFIG_STORAGE_TOPIC: "yuki_debezium_configs"
+      OFFSET_STORAGE_TOPIC: "yuki_debezium_offsets"
+      STATUS_STORAGE_TOPIC: "yuki_debezium_statuses"
       CONFIG_STORAGE_REPLICATION_FACTOR: "1"
       OFFSET_STORAGE_REPLICATION_FACTOR: "1"
       STATUS_STORAGE_REPLICATION_FACTOR: "1"
@@ -164,15 +164,15 @@ services:
     ports:
       - "${DEBEZIUM_PORT:-8083}:8083"
     volumes:
-      - ./infra/debezium:/etc/dot-debezium:ro,z
+      - ./infra/debezium:/etc/yuki-debezium:ro,z
 
   xray-egress:
-    image: dot-xray-egress:latest
+    image: yuki-xray-egress:latest
     build:
       context: ./infra/xray
       dockerfile: Dockerfile
       network: host
-    container_name: dot-xray-egress
+    container_name: yuki-xray-egress
     restart: unless-stopped
     environment:
       XRAY_LOCATION_ASSET: /usr/local/share/xray
@@ -186,12 +186,12 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
-    container_name: dot-clickhouse
+    container_name: yuki-clickhouse
     restart: unless-stopped
     environment:
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-dot_audit}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-dot}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-dotpassword}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-yuki_audit}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-yuki}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-yukipassword}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports:
       - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"

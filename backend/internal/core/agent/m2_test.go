@@ -8,10 +8,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/chat"
-	"github.com/AspirinMX/dot/internal/core/domain"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type riskyTool struct {
@@ -42,7 +42,7 @@ func TestReviewAgentBlocksUnsafeToolAndRecordsAudit(t *testing.T) {
 		asst: chat.Assistant{
 			ID:           asstID,
 			UserID:       userID,
-			Name:         "Dot",
+			Name:         "Yuki",
 			SystemPrompt: "Helper",
 			ModelName:    domain.DefaultModelName,
 			ModelConfig:  chat.DefaultModelConfig(),

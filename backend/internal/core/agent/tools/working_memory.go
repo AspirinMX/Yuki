@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/AspirinMX/dot/internal/core/agent"
-	"github.com/AspirinMX/dot/internal/core/memory/working"
-	"github.com/AspirinMX/dot/pkg/id"
+	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 // NewWorkingMemoryTools builds the 5 sectioned working-memory tools shared by Main Agent and Memory Curator.
@@ -38,7 +38,7 @@ func (t *wmCreateSectionTool) Spec() agent.ToolSpec {
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
-				"slug": {"type": "string", "description": "Short lowercase identifier, e.g. project_dot"},
+				"slug": {"type": "string", "description": "Short lowercase identifier, e.g. project_yuki"},
 				"title": {"type": "string", "description": "Human-readable section title"},
 				"description": {"type": "string"}
 			},
