@@ -1,16 +1,11 @@
-import type { ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import { useEffect, useId, useMemo, type ReactNode } from 'react';
+import { BackHandler, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle, ZoomIn } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
+import { useModalPortal } from '@/components/glass/modal-portal';
+import { useIme } from '@/components/ui/ime-provider';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
 
@@ -24,48 +19,118 @@ interface GlassModalProps {
   children: ReactNode;
 }
 
+interface GlassModalOverlayProps {
+  onClose: () => void;
+  position: 'center' | 'bottom';
+  children: ReactNode;
+}
+
+function GlassModalOverlay({ onClose, position, children }: GlassModalOverlayProps) {
+  const insets = useSafeAreaInsets();
+  const { height: keyboardHeight } = useIme();
+  const restBottom = position === 'bottom' ? Math.max(insets.bottom, 16) + 8 : 0;
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [onClose]);
+
+  const imeStyle = useAnimatedStyle(() => {
+    const kb = keyboardHeight.get();
+    if (kb <= 0) {
+      return { paddingBottom: restBottom };
+    }
+    if (position === 'bottom') {
+      return { paddingBottom: Math.max(kb + 12, restBottom) };
+    }
+    return { paddingBottom: kb };
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.backdrop,
+        { paddingTop: insets.top + 12 },
+        position === 'center' ? styles.alignCenter : styles.alignBottom,
+        imeStyle,
+      ]}
+    >
+      <Animated.View
+        entering={FadeIn.duration(160)}
+        exiting={FadeOut.duration(140)}
+        style={styles.dimLayer}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+      </Animated.View>
+
+      <Animated.View
+        entering={ZoomIn.springify().damping(16).stiffness(280).mass(0.85)}
+        style={position === 'center' ? styles.centerCardWrap : styles.bottomSheetWrap}
+      >
+        <LiquidGlassSurface
+          variant="sheet"
+          radius={Radii.modal}
+          contentStyle={styles.sheetContent}
+        >
+          {children}
+        </LiquidGlassSurface>
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 export function GlassModal({
   visible,
   onClose,
   position = 'bottom',
   children,
 }: GlassModalProps) {
+  const portal = useModalPortal();
+  const modalId = useId();
+
+  const overlayNode = useMemo(
+    () =>
+      visible ? (
+        <GlassModalOverlay onClose={onClose} position={position}>
+          {children}
+        </GlassModalOverlay>
+      ) : null,
+    [visible, onClose, position, children],
+  );
+
+  useEffect(() => {
+    if (!portal) return;
+    if (visible && overlayNode) {
+      portal.mount(modalId, overlayNode);
+    } else {
+      portal.unmount(modalId);
+    }
+  }, [portal, modalId, visible, overlayNode]);
+
+  useEffect(() => {
+    if (!portal) return;
+    return () => {
+      portal.unmount(modalId);
+    };
+  }, [portal, modalId]);
+
+  if (portal) {
+    return null;
+  }
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="none"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={[
-          styles.backdrop,
-          position === 'center' ? styles.alignCenter : styles.alignBottom,
-        ]}
-      >
-        <Animated.View
-          entering={FadeIn.duration(160)}
-          exiting={FadeOut.duration(140)}
-          style={styles.dimLayer}
-        >
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        </Animated.View>
-
-        <Animated.View
-          entering={ZoomIn.springify().damping(16).stiffness(280).mass(0.85)}
-          style={position === 'center' ? styles.centerCardWrap : styles.bottomSheetWrap}
-        >
-          <LiquidGlassSurface
-            variant="sheet"
-            radius={Radii.modal}
-            contentStyle={styles.sheetContent}
-          >
-            {children}
-          </LiquidGlassSurface>
-        </Animated.View>
-      </KeyboardAvoidingView>
+      {overlayNode}
     </Modal>
   );
 }
@@ -131,7 +196,11 @@ export function GlassConfirmModal({
 
 const styles = StyleSheet.create({
   backdrop: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     paddingHorizontal: 16,
   },
   alignCenter: {
@@ -140,7 +209,6 @@ const styles = StyleSheet.create({
   },
   alignBottom: {
     justifyContent: 'flex-end',
-    paddingBottom: 24,
   },
   dimLayer: {
     position: 'absolute',

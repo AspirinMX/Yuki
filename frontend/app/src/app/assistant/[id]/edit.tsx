@@ -1,13 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
@@ -15,6 +8,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
+import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import {
@@ -117,10 +111,7 @@ export default function EditAssistantScreen() {
 
   return (
     <GlassStage overlay={topOverlay}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.flex}
-      >
+      <ImeAwareView style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -167,7 +158,7 @@ export default function EditAssistantScreen() {
             </View>
           </JellyPressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </ImeAwareView>
     </GlassStage>
   );
 }

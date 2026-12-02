@@ -1,18 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { GroupedInputRow } from '@/components/ui/glass-input';
+import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -49,10 +43,7 @@ export default function LoginScreen() {
 
   return (
     <GlassStage>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.flex}
-      >
+      <ImeAwareView style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
@@ -116,7 +107,7 @@ export default function LoginScreen() {
             </Text>
           </JellyPressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </ImeAwareView>
     </GlassStage>
   );
 }

@@ -1,9 +1,10 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -69,6 +70,13 @@ export function GlassComposer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useEffect(() => {
+    if (replyTarget) {
+      inputRef.current?.focus();
+    }
+  }, [replyTarget]);
 
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !uploading && !sending;
 
@@ -319,7 +327,13 @@ export function GlassComposer({
       >
         <JellyPressable
           compact
-          onPress={() => setMenuOpen((prev) => !prev)}
+          onPress={() => {
+            setMenuOpen((prev) => {
+              const next = !prev;
+              if (next) Keyboard.dismiss();
+              return next;
+            });
+          }}
         >
           <View
             key={menuOpen ? 'open' : 'closed'}
@@ -343,11 +357,13 @@ export function GlassComposer({
         </JellyPressable>
 
         <TextInput
+          ref={inputRef}
           placeholder="发消息…"
           placeholderTextColor={palette.textTertiary}
           multiline
           value={text}
           onChangeText={setText}
+          onFocus={() => setMenuOpen(false)}
           style={[styles.input, { color: palette.text }]}
         />
 

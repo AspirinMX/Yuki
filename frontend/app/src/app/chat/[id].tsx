@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -16,7 +15,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassComposer } from '@/components/chat/glass-composer';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -27,6 +26,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { LiveIsland } from '@/components/glass/live-island';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
+import { useIme } from '@/components/ui/ime-provider';
 import { dotApi } from '@/lib/api/dot';
 import { formatAssistantLiveStatus } from '@/lib/formatters/chat';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
@@ -46,6 +46,16 @@ export default function ChatScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
+  const { height: keyboardHeight } = useIme();
+  const restBottom = Math.max(insets.bottom, 10);
+
+  const dockImeStyle = useAnimatedStyle(() => ({
+    bottom: Math.max(0, keyboardHeight.get() - restBottom),
+  }));
+
+  const contentImeStyle = useAnimatedStyle(() => ({
+    paddingBottom: Math.max(0, keyboardHeight.get() - restBottom),
+  }));
 
   const {
     assistants,
@@ -336,12 +346,8 @@ export default function ChatScreen() {
         ) : null}
       </View>
 
-      {/* 底部悬浮回底按钮 + 液态玻璃输入岛 */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        pointerEvents="box-none"
-        style={styles.bottomDock}
-      >
+      {/* 底部悬浮回底按钮 + 液态玻璃输入岛（120fps 紧贴 IME 上缘） */}
+      <Animated.View pointerEvents="box-none" style={[styles.bottomDock, dockImeStyle]}>
         {showScrollBottom ? (
           <Animated.View
             entering={FadeIn.duration(160)}
@@ -379,16 +385,13 @@ export default function ChatScreen() {
           }}
           onError={showToast}
         />
-      </KeyboardAvoidingView>
+      </Animated.View>
     </View>
   );
 
   return (
     <GlassStage overlay={overlay}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.flex}
-      >
+      <Animated.View style={[styles.flex, contentImeStyle]}>
         {loadingInitial && messages.length === 0 ? (
           <View style={styles.centerLoading}>
             <ActivityIndicator size="small" color={palette.accent} />
@@ -432,6 +435,7 @@ export default function ChatScreen() {
             inverted
             keyExtractor={(item) => item.id}
             keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
             onScroll={handleScroll}
             scrollEventThrottle={16}
             onEndReached={() => void handleLoadOlder()}
@@ -482,7 +486,7 @@ export default function ChatScreen() {
             }}
           />
         )}
-      </KeyboardAvoidingView>
+      </Animated.View>
 
       {/* 长按消息快捷操作菜单 */}
       <GlassModal

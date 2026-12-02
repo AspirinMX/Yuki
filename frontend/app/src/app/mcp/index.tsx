@@ -353,7 +353,11 @@ export default function MCPServersScreen() {
         onClose={() => setEditorOpen(false)}
         position="bottom"
       >
-        <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalStack}>
+        <ScrollView
+          style={styles.modalScroll}
+          contentContainerStyle={styles.modalStack}
+          keyboardShouldPersistTaps="handled"
+        >
           <Text style={[styles.modalTitle, { color: palette.text }]}>
             {editing ? '编辑 MCP 扩展' : '添加 MCP 扩展'}
           </Text>

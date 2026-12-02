@@ -2,8 +2,6 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -18,6 +16,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
+import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import {
@@ -199,10 +198,7 @@ export default function NewAssistantScreen() {
 
   return (
     <GlassStage overlay={topOverlay}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.flex}
-      >
+      <ImeAwareView style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -408,7 +404,7 @@ export default function NewAssistantScreen() {
             </View>
           </JellyPressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </ImeAwareView>
     </GlassStage>
   );
 }

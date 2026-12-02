@@ -4,6 +4,8 @@ import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ModalPortalProvider } from '@/components/glass/modal-portal';
+import { ImeProvider } from '@/components/ui/ime-provider';
 import { AuthProvider, useAuth } from '@/stores/auth-store';
 import { ChatProvider } from '@/stores/chat-store';
 import { AppThemeProvider, useAppTheme } from '@/theme/theme-provider';
@@ -58,13 +60,17 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <AppThemeProvider>
-          <AuthProvider>
-            <ChatProvider>
-              <RootNavigator />
-            </ChatProvider>
-          </AuthProvider>
-        </AppThemeProvider>
+        <ImeProvider>
+          <AppThemeProvider>
+            <AuthProvider>
+              <ChatProvider>
+                <ModalPortalProvider>
+                  <RootNavigator />
+                </ModalPortalProvider>
+              </ChatProvider>
+            </AuthProvider>
+          </AppThemeProvider>
+        </ImeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
