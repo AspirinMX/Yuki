@@ -8,10 +8,12 @@
     "scheme": "dotapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "app.pagefault.dot",
       "icon": "./assets/expo.icon",
       "supportsTablet": true
     },
     "android": {
+      "package": "app.pagefault.dot",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
