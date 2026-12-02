@@ -8,7 +8,7 @@ Load these documents when their trigger branch applies:
 - **[docs/backend-architecture.md](docs/backend-architecture.md)** — read before changing backend architecture, module boundaries, database schema, Agent Loop behavior, working memory, or OpenAI Responses API integration.
 - **`docs/api/`** — read and keep in sync whenever REST endpoints (`openapi.yaml`) or client WebSocket events (`ws-events.yaml`) change. OpenAPI specs live under `docs/api/`, never under `backend/`.
 - **`docs/{phase}/todo.md`** (`m0`, `m1`, `m2`, `m3`, `m4`, `phase2`) — read before every coding round on a phase and update both before and after coding.
-- **[frontend/app/AGENTS.md](frontend/app/AGENTS.md)** — read before modifying the Expo client.
+- **[frontend/app/AGENTS.md](frontend/app/AGENTS.md)** & **[docs/app/design-and-guidelines.md](docs/app/design-and-guidelines.md)** — read before modifying the Expo client (Android-first Apple aesthetic: floating islands, liquid glass via shared `BlurTargetView`, Reanimated 4 jelly springs, Bento grids, and consumer-only Telegram + MCP + Schedules surface).
 - **[frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)** & **[docs/admin/frontend-guidelines.md](docs/admin/frontend-guidelines.md)** — read before modifying the Next.js admin console (Arco Design UI system, zero-code-leak copy rules, self-explanatory UI discipline, and structured settings/risk forms).
 
 ## Mandatory Round Workflow

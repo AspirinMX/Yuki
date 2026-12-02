@@ -39,3 +39,11 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Dot Client Guidelines
+
+Before modifying or adding any screen, component, animation, or copy in `frontend/app/`, you MUST read **[docs/app/design-and-guidelines.md](../../docs/app/design-and-guidelines.md)** and **[docs/app/todo.md](../../docs/app/todo.md)**:
+
+- Target a consumer-facing **Telegram + Custom MCP + Schedules** experience; never expose developer panels (run traces, token/compact gauges, L1/L2/L3 jargon, sandbox VM controls, raw Cron strings, UUIDs, or HTTP codes).
+- Android-first Apple craftsmanship: Floating Islands, Liquid Glass (`<GlassStage>` shared `BlurTargetView` + `expo-blur` + rim gradient on Android, native `GlassView` on iOS 26+), Reanimated 4 Jelly Springs (`<JellyPressable>`, no `android_ripple`), and Bento Grids with concentric radii.
+- Keep UI self-explanatory without redundant helper paragraphs (except 1-sentence impact confirmations for destructive actions).
