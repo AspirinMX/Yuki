@@ -1,0 +1,38 @@
+import { NextResponse, type NextRequest } from 'next/server';
+
+const ACCESS_COOKIE = 'dot_admin_access';
+const REFRESH_COOKIE = 'dot_admin_refresh';
+
+export function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  if (
+    pathname.startsWith('/api') ||
+    pathname.startsWith('/_next') ||
+    pathname === '/favicon.ico' ||
+    pathname.includes('.')
+  ) {
+    return NextResponse.next();
+  }
+
+  const hasSessionCookie =
+    request.cookies.has(ACCESS_COOKIE) || request.cookies.has(REFRESH_COOKIE);
+
+  if (pathname === '/login') {
+    return NextResponse.next();
+  }
+
+  if (!hasSessionCookie) {
+    const loginUrl = new URL('/login', request.url);
+    if (pathname !== '/') {
+      loginUrl.searchParams.set('next', pathname);
+    }
+    return NextResponse.redirect(loginUrl);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+};

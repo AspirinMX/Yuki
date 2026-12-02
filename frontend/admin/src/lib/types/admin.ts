@@ -1,0 +1,282 @@
+export type UserRole = 'user' | 'admin';
+export type UserStatus = 'active' | 'suspended';
+
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ReviewPolicy = 'default' | 'strict';
+export type RunTriggerType = 'user_message' | 'schedule';
+export type RunStatus = 'running' | 'completed' | 'force_stopped' | 'failed' | 'cancelled';
+export type ToolCallStatus = 'running' | 'succeeded' | 'failed' | 'blocked_by_reviewer';
+export type ReviewDecision = 'skipped' | 'allow' | 'deny';
+export type AuditSeverity = 'info' | 'warn' | 'high' | 'critical';
+export type AuditOutcome = 'success' | 'denied' | 'failure';
+export type AuditActorType = 'user' | 'admin' | 'agent' | 'sandbox' | 'system';
+
+export interface UserSettings {
+  timezone?: string;
+  locale?: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  username: string;
+  display_name: string;
+  avatar_asset_id?: string | null;
+  role: UserRole;
+  status: UserStatus;
+  invited_by_code?: string;
+  settings?: UserSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_at: string;
+  user: User;
+}
+
+export interface AdminOverview {
+  total_users: number;
+  active_users: number;
+  total_invite_codes: number;
+  redeemed_invites: number;
+  total_assistants: number;
+  running_loops: number;
+  force_stopped_runs: number;
+  reviewed_denied_tools: number;
+  avg_cache_hit_ratio: number;
+}
+
+export interface InviteCode {
+  id: string;
+  code: string;
+  created_by?: string | null;
+  note: string;
+  max_uses?: number | null;
+  used_count: number;
+  disabled: boolean;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+export interface InviteRedemption {
+  id: number;
+  invite_code_id: string;
+  user_id: string;
+  username?: string;
+  email?: string;
+  redeemed_at: string;
+}
+
+export interface CreateInviteCodesPayload {
+  code?: string;
+  prefix?: string;
+  count?: number;
+  note?: string;
+  max_uses?: number | null;
+  expires_at?: string | null;
+}
+
+export interface UpdateInviteCodePayload {
+  disabled?: boolean;
+  max_uses?: number | null;
+  expires_at?: string | null;
+  note?: string;
+}
+
+export interface ModelConfig {
+  max_input_tokens: number;
+  max_output_tokens: number;
+  compact_ratio: number;
+  reasoning_effort: ReasoningEffort;
+  soft_step_warn: number;
+  hard_step_grace: number;
+  coalesce_ms: number;
+}
+
+export interface ToolConfig {
+  tavily_enabled: boolean;
+  mcp_ids: string[];
+  review_policy: ReviewPolicy;
+}
+
+export interface AssistantTemplate {
+  id: string;
+  name: string;
+  avatar_url: string;
+  bio: string;
+  system_prompt: string;
+  default_model_name: string;
+  default_model_config: ModelConfig;
+  default_tool_config: ToolConfig;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssistantTemplateInput {
+  name: string;
+  avatar_url: string;
+  bio: string;
+  system_prompt: string;
+  default_model_name: string;
+  default_model_config: ModelConfig;
+  default_tool_config: ToolConfig;
+  sort_order: number;
+}
+
+export interface AgentRun {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  workflow_id: string;
+  trigger_type: RunTriggerType | string;
+  status: RunStatus | string;
+  total_steps: number;
+  soft_warned_at?: number | null;
+  last_input_tokens: number;
+  last_cached_tokens: number;
+  last_output_tokens: number;
+  error_info?: unknown;
+  started_at: string;
+  finished_at?: string | null;
+}
+
+export interface SystemReminderRecord {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  run_id?: string | null;
+  epoch: number;
+  step_no: number;
+  trigger_kinds: string[];
+  working_rev_from?: number | null;
+  working_rev_to?: number | null;
+  schedule_ids?: string[];
+  user_msg_seqs?: number[];
+  rendered_content: string;
+  created_at: string;
+}
+
+export interface ToolCallRecord {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  run_id?: string | null;
+  epoch: number;
+  step_no: number;
+  provider_call_id: string;
+  tool_name: string;
+  arguments?: unknown;
+  status: ToolCallStatus | string;
+  review_decision: ReviewDecision | string;
+  review_reason: string;
+  output_content: string;
+  sent_message_id?: string | null;
+  duration_ms: number;
+  started_at: string;
+  finished_at?: string | null;
+}
+
+export interface RunTrace {
+  run: AgentRun;
+  system_reminders: SystemReminderRecord[];
+  tool_calls: ToolCallRecord[];
+}
+
+export interface ToolAVCConfig {
+  denied_tools: string[];
+  review_required_tools: string[];
+  max_calls_per_run: number;
+  blocked_arg_patterns: string[];
+}
+
+export interface SandboxEgressConfig {
+  blocked_domains: string[];
+  blocked_ips: string[];
+  blocked_ports: string[];
+  block_bittorrent: boolean;
+  allowed_rustfs_hosts: string[];
+}
+
+export interface SELinuxAVCConfig {
+  auto_kill_on_avc: boolean;
+  alert_threshold: number;
+}
+
+export interface LLMAuditConfig {
+  capture_raw_request: boolean;
+  strip_base64: boolean;
+}
+
+export interface UserRiskOverride {
+  disable_sandbox?: boolean;
+  denied_tools?: string[];
+  review_required_tools?: string[];
+  max_calls_per_run?: number | null;
+}
+
+export interface RiskPolicySpec {
+  tool_avc: ToolAVCConfig;
+  sandbox_egress: SandboxEgressConfig;
+  selinux_avc: SELinuxAVCConfig;
+  llm_audit: LLMAuditConfig;
+  user_overrides?: Record<string, UserRiskOverride>;
+}
+
+export interface RiskPolicy {
+  version: number;
+  active: boolean;
+  spec: RiskPolicySpec;
+  note: string;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export interface AuditEvent {
+  seq?: number;
+  event_id: string;
+  ts: string;
+  category: string;
+  action: string;
+  severity: AuditSeverity | string;
+  outcome: AuditOutcome | string;
+  actor_type: AuditActorType | string;
+  actor_id: string;
+  target_user_id?: string;
+  assistant_id?: string;
+  run_id?: string;
+  sandbox_id?: string;
+  resource_type?: string;
+  resource_id?: string;
+  request_id?: string;
+  trace_id?: string;
+  ip?: string;
+  user_agent?: string;
+  payload_ref?: string;
+  payload_sha256?: string;
+  payload_bytes?: number;
+  metadata?: Record<string, unknown>;
+  prev_hash?: string;
+  event_hash?: string;
+}
+
+export interface SystemSettingsMap {
+  default_model?: string;
+  default_reasoning_effort?: ReasoningEffort;
+  reviewer_model?: string;
+  reviewer_reasoning_effort?: ReasoningEffort;
+  curator_model?: string;
+  curator_reasoning_effort?: ReasoningEffort;
+  compact_model?: string;
+  compact_reasoning_effort?: ReasoningEffort;
+  max_input_tokens?: number;
+  max_output_tokens?: number;
+  compact_ratio?: number;
+  soft_step_warn?: number;
+  hard_step_grace?: number;
+  coalesce_ms?: number;
+  [key: string]: unknown;
+}
