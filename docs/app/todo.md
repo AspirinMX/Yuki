@@ -290,3 +290,33 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机逐项验收**：请真机验证 5 项修复（分段/日历圆角保形、聊天/弹窗/表单跟随 IME 升降、消息无右侧图标、新「我的」页面排版与线性马达触感手感）。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 7（贯彻无限单流聊天形态，彻底移除「新建话题」交互）— 2026-12-03
+
+#### 本轮计划（Plan）
+遵循产品「无限聊天（每位助手一条永续时间线，由后端静默压缩与工作记忆承接）」核心定位，彻底移除移动端一切「新建话题 / 开启新话题」交互与展示：
+1. `frontend/app/src/components/chat/glass-composer.tsx`：从 `+` 快捷功能盘移除「新话题」按钮及 `onNewTopic` 属性（保留相册、拍照、文件、定提醒 4 项）。
+2. `frontend/app/src/app/chat/[id].tsx`：移除 `handleNewTopic` 与 `resetConversation` 绑定。
+3. `frontend/app/src/app/assistant/[id]/index.tsx`：从助手资料页底部操作组移除「开启新话题」行及冗余分割线，仅保留「删除助手」。
+4. `frontend/app/src/components/chat/message-bubble.tsx` & `src/lib/formatters/chat.ts`：彻底隐藏历史遗留的 `context_boundary` 分割线（不再渲染「新话题」或预览「开启了新话题」），真实系统提示按中性提示展示。
+5. `frontend/app/src/stores/chat-store.tsx` & `src/lib/api/dot.ts`：清理未使用的 `resetConversation` / `resetContext` 调用。
+6. `docs/app/design-and-guidelines.md` & `frontend/app/AGENTS.md`：明文写入「无限单流聊天」禁令（严禁出现新建话题/重置上下文入口或分割线）。
+
+#### 本轮改动
+1. **彻底移除「新建话题 / 开启新话题」交互与展示**：
+   - `frontend/app/src/components/chat/glass-composer.tsx`：移除 `onNewTopic` 属性及 `+` 快捷功能盘中的「新话题」按钮，仅保留「相册 / 拍照 / 文件 / 定提醒」4 项。
+   - `frontend/app/src/app/chat/[id].tsx`：移除 `handleNewTopic` 与 `resetConversation` 绑定。
+   - `frontend/app/src/app/assistant/[id]/index.tsx`：移除助手资料页的「开启新话题」行及冗余分割线，底部危险操作卡仅保留「删除助手」。
+   - `frontend/app/src/components/chat/message-bubble.tsx` & `src/lib/formatters/chat.ts`：静默隐藏历史遗留的 `context_boundary` 边界记录（不渲染「新话题」分割线，也不在会话预览展示「开启了新话题」），真实系统提示文本居中中性展示。
+   - `frontend/app/src/stores/chat-store.tsx` & `src/lib/api/dot.ts`：清理未使用的 `resetConversation` / `resetContext` 调用。
+   - `docs/app/design-and-guidelines.md` & `frontend/app/AGENTS.md`：补充「Telegram 无限单流聊天」核心心智约束，严禁任何新建话题或上下文重置交互。
+2. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 全仓扫描 `新话题` / `resetConversation` / `onNewTopic` / `resetContext`：**CLEAN**（0 命中）。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机实测验收**：确认 `+` 快捷功能盘、助手资料页与对话时间线均无「新话题」入口或分割线。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

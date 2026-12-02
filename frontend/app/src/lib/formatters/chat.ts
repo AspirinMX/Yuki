@@ -78,7 +78,7 @@ export function formatAssistantLiveStatus(
 export function formatMessagePreview(msg?: Message | null): string {
   if (!msg) return '打个招呼开始聊天';
   if (msg.parts?.some((p) => p.type === 'context_boundary')) {
-    return '开启了新话题';
+    return '打个招呼开始聊天';
   }
   const text = msg.content_text?.trim();
   if (text) return text;

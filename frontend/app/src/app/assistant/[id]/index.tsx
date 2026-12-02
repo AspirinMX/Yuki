@@ -36,7 +36,7 @@ export default function AssistantDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
-  const { assistants, upsertAssistantLocal, removeAssistantLocal, resetConversation } = useChat();
+  const { assistants, upsertAssistantLocal, removeAssistantLocal } = useChat();
 
   const [detail, setDetail] = useState<Assistant | null>(null);
   const [scheduleCount, setScheduleCount] = useState<number>(0);
@@ -118,12 +118,6 @@ export default function AssistantDetailScreen() {
     } finally {
       setSavingMcp(false);
     }
-  };
-
-  const handleNewTopic = async () => {
-    if (!assistant) return;
-    await resetConversation(assistant.id).catch(() => undefined);
-    router.back();
   };
 
   const handleDelete = async () => {
@@ -344,17 +338,8 @@ export default function AssistantDetailScreen() {
             </View>
           </View>
 
-          {/* 底部动作分组卡（扁平发丝线行） */}
+          {/* 底部危险动作卡 */}
           <BentoCard padding={0} radius={Radii.card}>
-            <JellyPressable onPress={() => void handleNewTopic()}>
-              <View style={styles.actionRow}>
-                <AppIcon name="sparkles" size={18} color={palette.accent} />
-                <Text style={[styles.actionRowText, { color: palette.text }]}>开启新话题</Text>
-              </View>
-            </JellyPressable>
-
-            <View style={[styles.sep, { backgroundColor: palette.divider }]} />
-
             <JellyPressable onPress={() => setDeleteOpen(true)}>
               <View style={styles.actionRow}>
                 <AppIcon name="trash" size={18} color={palette.danger} />
@@ -573,10 +558,6 @@ const styles = StyleSheet.create({
   actionRowText: {
     fontSize: 15.5,
     fontWeight: '500',
-  },
-  sep: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 46,
   },
   sheetBox: {
     paddingTop: 2,

@@ -49,7 +49,6 @@ interface GlassComposerProps {
   replySenderName?: string;
   onCancelReply?: () => void;
   onSend: (text: string, parts: MessagePart[], replyToSeq?: number) => Promise<void>;
-  onNewTopic: () => void;
   onOpenSchedules: () => void;
   onError?: (msg: string) => void;
 }
@@ -60,7 +59,6 @@ export function GlassComposer({
   replySenderName,
   onCancelReply,
   onSend,
-  onNewTopic,
   onOpenSchedules,
   onError,
 }: GlassComposerProps) {
@@ -235,19 +233,6 @@ export function GlassComposer({
                 <AppIcon name="clock" size={20} color={palette.warning} />
               </View>
               <Text style={[styles.trayLabel, { color: palette.text }]}>定提醒</Text>
-            </JellyPressable>
-
-            <JellyPressable
-              onPress={() => {
-                setMenuOpen(false);
-                onNewTopic();
-              }}
-              style={styles.trayItem}
-            >
-              <View style={[styles.trayIcon, { backgroundColor: palette.fillSubtle }]}>
-                <AppIcon name="sparkles" size={20} color={palette.text} />
-              </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>新话题</Text>
             </JellyPressable>
           </LiquidGlassSurface>
         </Animated.View>

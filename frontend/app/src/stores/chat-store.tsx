@@ -43,7 +43,6 @@ interface ChatContextValue {
   retryMessage: (assistantId: string, optimisticId: string) => Promise<void>;
   markRead: (assistantId: string, seq: number) => void;
   cancelActiveRun: (assistantId: string) => Promise<void>;
-  resetConversation: (assistantId: string) => Promise<void>;
   upsertAssistantLocal: (assistant: Assistant) => void;
   removeAssistantLocal: (assistantId: string) => void;
   setActiveChatId: (assistantId: string | null) => void;
@@ -446,16 +445,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeRuns],
   );
 
-  const resetConversation = useCallback(async (assistantId: string) => {
-    const res = await dotApi.resetContext(assistantId);
-    if (res.message) {
-      setMessagesByAssistant((prev) => ({
-        ...prev,
-        [assistantId]: mergeMessages(prev[assistantId] ?? [], [res.message]),
-      }));
-    }
-  }, []);
-
   const upsertAssistantLocal = useCallback((assistant: Assistant) => {
     setAssistants((prev) => {
       const exists = prev.some((a) => a.id === assistant.id);
@@ -494,7 +483,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       retryMessage,
       markRead,
       cancelActiveRun,
-      resetConversation,
       upsertAssistantLocal,
       removeAssistantLocal,
       setActiveChatId,
@@ -512,7 +500,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       retryMessage,
       markRead,
       cancelActiveRun,
-      resetConversation,
       upsertAssistantLocal,
       removeAssistantLocal,
       setActiveChatId,

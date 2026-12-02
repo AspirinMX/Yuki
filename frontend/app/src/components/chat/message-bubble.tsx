@@ -98,17 +98,17 @@ export const MessageBubble = memo(function MessageBubble({
 }: MessageBubbleProps) {
   const { palette } = useAppTheme();
 
-  // 对话新话题分割线（绝不暴露后端 Epoch 文本）
-  const isBoundary =
-    message.role === 'system_event' ||
-    message.parts?.some((p) => p.type === 'context_boundary');
+  // 无限单流聊天：静默隐藏历史上下文边界项，仅展示真实系统提示文本
+  if (message.parts?.some((p) => p.type === 'context_boundary')) {
+    return null;
+  }
 
-  if (isBoundary) {
+  if (message.role === 'system_event') {
+    const notice = message.content_text?.trim();
+    if (!notice) return null;
     return (
       <View style={styles.boundaryRow}>
-        <View style={[styles.boundaryLine, { backgroundColor: palette.divider }]} />
-        <Text style={[styles.boundaryText, { color: palette.textTertiary }]}>新话题</Text>
-        <View style={[styles.boundaryLine, { backgroundColor: palette.divider }]} />
+        <Text style={[styles.boundaryText, { color: palette.textTertiary }]}>{notice}</Text>
       </View>
     );
   }
@@ -445,18 +445,14 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   boundaryRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
     paddingHorizontal: 28,
-    marginVertical: 16,
-  },
-  boundaryLine: {
-    flex: 1,
-    height: 1,
+    marginVertical: 14,
   },
   boundaryText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
+    textAlign: 'center',
   },
 });

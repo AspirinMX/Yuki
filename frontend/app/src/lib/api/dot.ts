@@ -132,11 +132,6 @@ export const dotApi = {
 
   deleteAssistant: (id: string) => apiRequest<void>(`/assistants/${id}`, { method: 'DELETE' }),
 
-  resetContext: (id: string) =>
-    apiRequest<{ current_epoch: number; message: Message }>(`/assistants/${id}/context/reset`, {
-      method: 'POST',
-    }),
-
   listMessages: (id: string, params?: { before_seq?: number; after_seq?: number; limit?: number }) =>
     apiRequest<{ items: Message[] }>(`/assistants/${id}/messages`, { query: params }),
 

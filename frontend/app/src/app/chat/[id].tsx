@@ -66,7 +66,6 @@ export default function ChatScreen() {
     retryMessage,
     markRead,
     cancelActiveRun,
-    resetConversation,
     upsertAssistantLocal,
     setActiveChatId,
   } = useChat();
@@ -184,16 +183,6 @@ export default function ChatScreen() {
       await sendMessage(assistantId, text, parts, replyToSeq);
     } catch {
       showToast('发送失败，轻点红色图标可重试');
-    }
-  };
-
-  const handleNewTopic = async () => {
-    if (!assistantId) return;
-    try {
-      await resetConversation(assistantId);
-      showToast('已开启新话题');
-    } catch {
-      showToast('操作失败，请稍后再试');
     }
   };
 
@@ -371,7 +360,6 @@ export default function ChatScreen() {
           replySenderName={assistant?.name}
           onCancelReply={() => setReplyTarget(null)}
           onSend={handleSend}
-          onNewTopic={() => void handleNewTopic()}
           onOpenSchedules={() => {
             if (assistantId) {
               router.push({
