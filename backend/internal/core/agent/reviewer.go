@@ -79,7 +79,7 @@ func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (Re
 		},
 		MaxOutputTokens:   512,
 		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("u:%s:reviewer", req.UserID.String()),
+		PromptCacheKey:    fmt.Sprintf("dot:review:%s", req.UserID.String()),
 		ParallelToolCalls: false,
 	}, nil, nil)
 	if err != nil {

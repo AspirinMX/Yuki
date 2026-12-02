@@ -81,7 +81,7 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		},
 		MaxOutputTokens:   min(8192, assembled.Assistant.ModelConfig.MaxOutputTokens),
 		ReasoningEffort:   compactEffort,
-		PromptCacheKey:    fmt.Sprintf("u:%s:a:%s:compact", userID.String(), assistantID.String()),
+		PromptCacheKey:    fmt.Sprintf("dot:compact:%s", assistantID.String()),
 		ParallelToolCalls: false,
 	}, nil, nil)
 	if err != nil {

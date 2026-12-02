@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,7 +57,7 @@ func (e *Engine) runStreamAndTools(
 		Tools:             toolSpecs,
 		MaxOutputTokens:   assembled.Assistant.ModelConfig.MaxOutputTokens,
 		ReasoningEffort:   assembled.Assistant.ModelConfig.ReasoningEffort,
-		PromptCacheKey:    fmt.Sprintf("u:%s:a:%s:ep:%d", userID.String(), assistantID.String(), assembled.Epoch),
+		PromptCacheKey:    fmt.Sprintf("dot:chat:%s:e%d", assistantID.String(), assembled.Epoch),
 		ParallelToolCalls: true,
 		AuditUserID:       userID.String(),
 		AuditAssistantID:  assistantID.String(),
@@ -416,6 +417,9 @@ func (e *Engine) resolveStepTools(ctx context.Context, asst chat.Assistant) (map
 	}
 	if e.dynamicTools != nil {
 		if dynTools, err := e.dynamicTools.ListUserTools(ctx, asst.UserID, asst.ToolConfig.MCPIDs); err == nil {
+			slices.SortFunc(dynTools, func(a, b Tool) int {
+				return strings.Compare(a.Spec().Name, b.Spec().Name)
+			})
 			for _, t := range dynTools {
 				spec := t.Spec()
 				if _, exists := toolMap[spec.Name]; !exists {

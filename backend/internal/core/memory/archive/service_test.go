@@ -157,7 +157,7 @@ type fakeVisualCaller struct {
 	text string
 }
 
-func (f *fakeVisualCaller) ExtractFromDataURI(_ context.Context, _ string, _ domain.ReasoningEffort, _, _, dataURI, _ string) (string, error) {
+func (f *fakeVisualCaller) ExtractFromDataURI(_ context.Context, _ uuid.UUID, _ string, _ domain.ReasoningEffort, _, _, dataURI, _ string) (string, error) {
 	if !strings.HasPrefix(dataURI, "data:") {
 		return "", domain.ValidationError("not base64")
 	}

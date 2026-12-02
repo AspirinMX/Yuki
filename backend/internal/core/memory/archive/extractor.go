@@ -25,7 +25,7 @@ type Base64Hydrator interface {
 // VisualLLMCaller calls gpt-6.2-astra via OpenAI Responses API with an image or PDF Base64 Data URI
 // and returns the extracted structured text / OCR transcription.
 type VisualLLMCaller interface {
-	ExtractFromDataURI(ctx context.Context, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error)
+	ExtractFromDataURI(ctx context.Context, userID uuid.UUID, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error)
 }
 
 const visualExtractionPrompt = `Extract all searchable factual content from this image or PDF document for a long-term knowledge archive.
@@ -93,7 +93,7 @@ func (e *UnifiedVisualExtractor) ExtractVisualDocument(ctx context.Context, user
 			}
 		}
 	}
-	text, err := e.caller.ExtractFromDataURI(ctx, model, effort, mimeType, filename, dataURI, visualExtractionPrompt)
+	text, err := e.caller.ExtractFromDataURI(ctx, userID, model, effort, mimeType, filename, dataURI, visualExtractionPrompt)
 	if err != nil {
 		return "", "", "", fmt.Errorf("extract visual document %s: %w", assetID.String(), err)
 	}

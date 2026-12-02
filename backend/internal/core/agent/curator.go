@@ -202,7 +202,7 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		Tools:             specs,
 		MaxOutputTokens:   2048,
 		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("u:%s:a:%s:curator", userID.String(), assistantID.String()),
+		PromptCacheKey:    fmt.Sprintf("dot:curator:%s", assistantID.String()),
 		ParallelToolCalls: true,
 	}, nil, nil)
 	if err != nil {

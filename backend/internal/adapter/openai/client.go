@@ -16,7 +16,11 @@ import (
 	"github.com/AspirinMX/dot/internal/core/agent"
 	"github.com/AspirinMX/dot/internal/core/audit"
 	"github.com/AspirinMX/dot/internal/core/domain"
+	"github.com/AspirinMX/dot/pkg/crypto"
 )
+
+// maxPromptCacheKeyLen is OpenAI Responses API's maximum length for prompt_cache_key.
+const maxPromptCacheKeyLen = 64
 
 // LLMAuditRecord carries a captured raw upstream OpenAI Responses API request/response
 // pair alongside latency and token usage metadata. Downstream audit service strips all
@@ -133,9 +137,8 @@ func (c *Client) StreamResponse(
 	if req.MaxOutputTokens > 0 {
 		params.MaxOutputTokens = sdk.Int(int64(req.MaxOutputTokens))
 	}
-	if strings.TrimSpace(req.PromptCacheKey) != "" {
-		params.PromptCacheKey = sdk.String(req.PromptCacheKey)
-	}
+	cacheKey := normalizePromptCacheKey(req.PromptCacheKey, req.Model, req.Instructions)
+	params.PromptCacheKey = sdk.String(cacheKey)
 	if req.ReasoningEffort != "" {
 		rp := shared.ReasoningParam{
 			Effort: shared.ReasoningEffort(req.ReasoningEffort),
@@ -197,7 +200,7 @@ func (c *Client) StreamResponse(
 					StepNo:          req.AuditStepNo,
 					Model:           req.Model,
 					ReasoningEffort: string(req.ReasoningEffort),
-					PromptCacheKey:  req.PromptCacheKey,
+					PromptCacheKey:  cacheKey,
 					StatusCode:      statusCode,
 					LatencyMS:       time.Since(startedAt).Milliseconds(),
 					InputTokens:     res.Usage.InputTokens,
@@ -448,6 +451,21 @@ func decodeOutputItem(out responses.ResponseOutputItemUnion) (agent.LLMInputItem
 
 func isBase64DataURI(s string) bool {
 	return strings.HasPrefix(s, "data:") && strings.Contains(s, ";base64,")
+}
+
+// normalizePromptCacheKey guarantees every outbound POST /v1/responses request carries a
+// deterministic, non-empty prompt_cache_key within OpenAI's 64-character specification limit.
+func normalizePromptCacheKey(raw, model, instructions string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		sum := crypto.SHA256Hex([]byte(model + "\n" + instructions))
+		return "dot:auto:" + sum[:32]
+	}
+	if len(trimmed) > maxPromptCacheKeyLen {
+		sum := crypto.SHA256Hex([]byte(trimmed))
+		return "dot:" + sum[:48]
+	}
+	return trimmed
 }
 
 func itemDedupKey(item agent.LLMInputItem, idx int) string {

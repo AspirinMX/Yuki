@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -52,7 +53,7 @@ type visualLLMBridge struct {
 	llm agent.LLMClient
 }
 
-func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error) {
+func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, userID uuid.UUID, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error) {
 	var mediaPart agent.ContentPart
 	if strings.HasPrefix(strings.ToLower(mimeType), "image/") {
 		mediaPart = agent.ContentPart{
@@ -82,7 +83,9 @@ func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, model string, e
 		},
 		MaxOutputTokens:   4096,
 		ReasoningEffort:   effort,
+		PromptCacheKey:    fmt.Sprintf("dot:visual:%s", userID.String()),
 		ParallelToolCalls: false,
+		AuditUserID:       userID.String(),
 	}, nil, nil)
 	if err != nil {
 		return "", err

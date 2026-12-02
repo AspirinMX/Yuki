@@ -246,3 +246,36 @@
 1. **多节点写后即时失效广播**：当前 `api` 进程写后即时失效本地缓存，`worker` 与 `indexer` 依赖 5s 内存缓存自然刷新（最多 5s 延迟）；如需亚秒级全集群同步，后续可复用 Redis Pub/Sub 广播 `provider.updated` 失效事件。
 2. **移动端（`frontend/app`）新建/编辑助手模型选择器对接**：后端已开放用户态 `GET /api/v1/models`，`frontend/app` 后续可在助手设置页直接下拉拉取管理员启用的对话模型列表。
 3. **非 OpenAI 协议驱动扩展**：当前 LLM 驱动遵循平台红线 #4 严格限定 `openai_responses`（支持 OpenAI 官方及兼容网关），搜索驱动支持 `tavily`；后续如需多协议网关或额外搜索源，可基于 `category + driver` 直接扩展。
+
+---
+
+### Round 5（全量补齐并规范上游 Responses API `prompt_cache_key` ≤ 64 字符与确定性缓存路由）— 2026-12-03
+
+#### 本轮计划（Plan）
+核查所有发往上游 OpenAI Responses API（`POST /v1/responses`）的调用链，补齐遗漏的 `prompt_cache_key` 并消除超长（82~85 字符，超出 OpenAI 官方 64 字符上限）导致的缓存路由失效风险：
+1. `backend/internal/adapter/openai/client.go` & `client_test.go`：
+   - 新增 `normalizePromptCacheKey(raw, model, instructions)`：在适配器层强保证**每一次** `POST /v1/responses` 请求均必定携带非空且 `<= 64` 字符的 `prompt_cache_key`（空值自动按 `model + instructions` 确定性派生 `dot:auto:<sha256[:32]>`；超过 64 字符自动确定性哈希压缩为 `dot:<sha256[:48]>`），并将实际发出的规范化键值同步写入 `LLMAuditRecord.Meta.PromptCacheKey`。
+   - 补充单测验证空值自动派生、超长（>64 字符）自动确定性压缩与合规键值原样透传。
+2. `backend/internal/core/agent/{runner,compact,curator,reviewer}.go`：
+   - 将主循环、Compact、Curator、Reviewer 四个调用方的 `PromptCacheKey` 统一规范为紧凑且全局唯一的 `<= 64` 字符格式：`dot:chat:<assistantID>:e<epoch>`（48 字符）、`dot:compact:<assistantID>`（48 字符）、`dot:curator:<assistantID>`（48 字符）、`dot:review:<userID>`（47 字符）。
+   - 在 `runner.go` `resolveStepTools` 对动态 MCP 工具按名称稳定排序，防止工具列表顺序抖动击穿上游 KV Prefix Cache。
+3. `backend/internal/core/memory/archive/{extractor,service_test}.go` & `backend/internal/app/bridges.go`：
+   - 为 L3 图片/PDF 视觉提取链路（`visualLLMBridge.ExtractFromDataURI`）透传 `userID` 并显式补齐 `PromptCacheKey: dot:visual:<userID>`（47 字符），消除全仓唯一遗漏 `PromptCacheKey` 的上游 Responses 请求。
+4. 全量执行 `go -C backend build ./...`、`go -C backend vet ./...`、`go -C backend test -race -count=1 ./...`，并重编重启本地运行中的 `api`、`worker`、`indexer` 服务验证生效。
+
+#### 本轮改动
+1. **适配器层强约束（`backend/internal/adapter/openai/{client,client_test}.go`）**：
+   - 新增 `normalizePromptCacheKey(raw, model, instructions)`（上限 `64` 字符，严格符合 OpenAI Responses API `prompt_cache_key` 规范）：无条件为每一次 `POST /v1/responses` 请求设置 `prompt_cache_key`（调用方未传时按 `model + instructions` 确定性派生 `dot:auto:<sha256[:32]>`；超过 64 字符时确定性压缩为 `dot:<sha256[:48]>`），并同步记录规范化后的实际发送键至 `LLMAuditRecord.Meta.PromptCacheKey`。
+   - 新增 `TestStreamResponseAlwaysSendsCompliantPromptCacheKey` 覆盖空值派生、超长压缩与确定性复用。
+2. **全量上游调用方对齐 ≤ 64 字符键并消除遗漏**：
+   - `backend/internal/core/agent/runner.go`：主循环升级为 `dot:chat:<assistantID>:e<epoch>`（48 字符，原 82 字符），并在 `resolveStepTools` 中按工具名稳定排序动态 MCP 工具以防顺序抖动击穿 KV Prefix Cache。
+   - `backend/internal/core/agent/{compact,curator,reviewer}.go`：分别升级为 `dot:compact:<assistantID>`（48 字符，原 85 字符）、`dot:curator:<assistantID>`（48 字符，原 85 字符）、`dot:review:<userID>`（47 字符）。
+   - `backend/internal/core/memory/archive/{extractor,service_test}.go` & `backend/internal/app/bridges.go`：为 L3 图片/PDF 视觉提取请求（`visualLLMBridge.ExtractFromDataURI`）透传 `userID` 并补齐 `PromptCacheKey: dot:visual:<userID>`（47 字符）与 `AuditUserID`。
+3. **验证结果**：
+   - `go -C backend build ./...`：**PASS**
+   - `go -C backend vet ./...`：**PASS**
+   - `go -C backend test -race -count=1 ./...`：**全部 29 个测试包 PASS**
+   - 重编并重启本地运行中的 `api`、`worker` 与 `indexer` 进程，实机生效。
+
+#### 距离架构设计提案的差距
+1. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~4，留待后续生产化阶段补齐。

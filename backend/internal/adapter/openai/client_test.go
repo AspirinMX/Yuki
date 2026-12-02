@@ -118,6 +118,68 @@ func TestStreamResponseRejectsRawURLMultimodalInput(t *testing.T) {
 	require.Contains(t, err.Error(), "Base64")
 }
 
+func TestStreamResponseAlwaysSendsCompliantPromptCacheKey(t *testing.T) {
+	var receivedKeys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		key, _ := body["prompt_cache_key"].(string)
+		receivedKeys = append(receivedKeys, key)
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_ck\",\"usage\":{\"input_tokens\":10,\"output_tokens\":2}}}\n\n")
+	}))
+	defer srv.Close()
+
+	client := openai.NewClient(openai.Config{APIKey: "sk-test", BaseURL: srv.URL + "/v1"})
+	baseInput := []agent.LLMInputItem{{
+		Type:    "message",
+		Role:    "user",
+		Content: []agent.ContentPart{{Type: "input_text", Text: "hello"}},
+	}}
+
+	// 1. Omitted PromptCacheKey -> deterministic auto key <= 64 chars.
+	_, err := client.StreamResponse(context.Background(), agent.LLMRequest{
+		Model:        domain.DefaultModelName,
+		Instructions: "stable instructions",
+		Input:        baseInput,
+	}, nil, nil)
+	require.NoError(t, err)
+
+	_, err = client.StreamResponse(context.Background(), agent.LLMRequest{
+		Model:        domain.DefaultModelName,
+		Instructions: "stable instructions",
+		Input:        baseInput,
+	}, nil, nil)
+	require.NoError(t, err)
+
+	// 2. Oversized (> 64 chars) PromptCacheKey -> deterministically hashed <= 64 chars.
+	oversized := "u:01a23469-9ffc-78a4-bb6c-79a875053d3c:a:01a23765-8186-7026-bbbb-fc5fedb7cebb:curator"
+	require.Greater(t, len(oversized), 64)
+	_, err = client.StreamResponse(context.Background(), agent.LLMRequest{
+		Model:          domain.DefaultModelName,
+		PromptCacheKey: oversized,
+		Input:          baseInput,
+	}, nil, nil)
+	require.NoError(t, err)
+
+	_, err = client.StreamResponse(context.Background(), agent.LLMRequest{
+		Model:          domain.DefaultModelName,
+		PromptCacheKey: oversized,
+		Input:          baseInput,
+	}, nil, nil)
+	require.NoError(t, err)
+
+	require.Len(t, receivedKeys, 4)
+	require.NotEmpty(t, receivedKeys[0])
+	require.LessOrEqual(t, len(receivedKeys[0]), 64)
+	require.Equal(t, receivedKeys[0], receivedKeys[1], "auto-derived prompt_cache_key must be deterministic")
+
+	require.NotEmpty(t, receivedKeys[2])
+	require.LessOrEqual(t, len(receivedKeys[2]), 64)
+	require.Equal(t, receivedKeys[2], receivedKeys[3], "hashed oversized prompt_cache_key must be deterministic")
+}
+
 type memEmbedCache struct {
 	mu   sync.Mutex
 	data map[string][]byte
