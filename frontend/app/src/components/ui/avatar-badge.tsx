@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
+import { useAppTheme } from '@/theme/theme-provider';
 import { pickAvatarGradient } from '@/theme/tokens';
 
 interface AvatarBadgeProps {
@@ -20,6 +21,7 @@ export function AvatarBadge({
   online = false,
   dotColor = '#30D158',
 }: AvatarBadgeProps) {
+  const { palette } = useAppTheme();
   const initial = (name.trim().charAt(0) || 'D').toUpperCase();
   const gradient = pickAvatarGradient(seed || name || 'dot');
 
@@ -54,6 +56,7 @@ export function AvatarBadge({
             styles.statusDot,
             {
               backgroundColor: dotColor,
+              borderColor: palette.cardSurface,
               width: Math.max(11, Math.round(size * 0.24)),
               height: Math.max(11, Math.round(size * 0.24)),
               borderRadius: Math.max(6, Math.round(size * 0.12)),
@@ -79,6 +82,5 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
   },
 });

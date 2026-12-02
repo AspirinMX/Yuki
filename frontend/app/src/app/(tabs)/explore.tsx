@@ -102,15 +102,7 @@ export default function ExploreScreen() {
       <View style={styles.headerRow}>
         <Text style={[styles.screenTitle, { color: palette.text }]}>发现</Text>
         <JellyPressable onPress={() => router.push('/assistant/new')}>
-          <View
-            style={[
-              styles.createPill,
-              {
-                backgroundColor: palette.cardSurface,
-                borderColor: palette.cardBorder,
-              },
-            ]}
-          >
+          <View style={[styles.createPill, { backgroundColor: palette.cardSurface }]}>
             <AppIcon name="plus" size={16} color={palette.accent} />
             <Text style={[styles.createPillText, { color: palette.accent }]}>自定义助手</Text>
           </View>
@@ -267,7 +259,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     height: 36,
     borderRadius: Radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   createPillText: {
     fontSize: 13,

@@ -19,19 +19,19 @@ import type { MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric } from '@/theme/tokens';
 
-// 同心圆角几何推导：
-// 1. 底部输入岛：按钮直径 36 (R=18)，均匀内边距 6，1px 玻璃描边 -> R_outer = 18 + 6 + 1 = 25
+// 同心圆角几何推导（无边框悬浮岛）：
+// 1. 底部输入岛：按钮直径 36 (R=18)，均匀内边距 6 -> R_outer = 18 + 6 = 24
 const COMPOSER_PAD = 6;
 const CIRCLE_BTN_SIZE = 36;
-const COMPOSER_OUTER_RADIUS = CIRCLE_BTN_SIZE / 2 + COMPOSER_PAD + 1;
-// 2. 快捷功能盘：R_outer = 25 (1px 描边内径 24)，内边距 12 -> 子图标 R = concentric(24, 12) = 12
-const TRAY_OUTER_RADIUS = 25;
+const COMPOSER_OUTER_RADIUS = CIRCLE_BTN_SIZE / 2 + COMPOSER_PAD;
+// 2. 快捷功能盘：R_outer = 24，内边距 12 -> 子图标 R = concentric(24, 12) = 12
+const TRAY_OUTER_RADIUS = 24;
 const TRAY_PAD = 12;
-const TRAY_ICON_RADIUS = concentric(TRAY_OUTER_RADIUS - 1, TRAY_PAD);
-// 3. 待发附件胶囊：R_outer = 16 (1px 描边内径 15)，内边距 5 -> 缩略图 R = concentric(15, 5) = 10
-const ATTACH_OUTER_RADIUS = 16;
+const TRAY_ICON_RADIUS = concentric(TRAY_OUTER_RADIUS, TRAY_PAD);
+// 3. 待发附件胶囊：R_outer = 15，内边距 5 -> 缩略图 R = concentric(15, 5) = 10
+const ATTACH_OUTER_RADIUS = 15;
 const ATTACH_PAD = 5;
-const ATTACH_THUMB_RADIUS = concentric(ATTACH_OUTER_RADIUS - 1, ATTACH_PAD);
+const ATTACH_THUMB_RADIUS = concentric(ATTACH_OUTER_RADIUS, ATTACH_PAD);
 
 export interface PendingAttachment {
   assetId: string;

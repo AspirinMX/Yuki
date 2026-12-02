@@ -12,18 +12,18 @@ interface LiquidGlassSurfaceProps {
   variant?: GlassVariant;
   radius?: number;
   interactive?: boolean;
-  /** 仅悬浮于 BlurTargetView 之上（即 overlay 层）时开启实时背景模糊；普通内容卡走纯净苹果实体卡层 */
+  /** 仅悬浮于 BlurTargetView 之上（即 overlay 层）时开启实时背景模糊；普通内容卡走无边框纯净实体卡 */
   floating?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   children: ReactNode;
 }
 
-const VARIANT_DEFAULTS: Record<GlassVariant, { radius: number; intensity: number; elevation: number }> = {
-  island: { radius: Radii.island, intensity: 46, elevation: 8 },
-  bento: { radius: Radii.card, intensity: 0, elevation: 0 },
-  chip: { radius: Radii.pill, intensity: 36, elevation: 3 },
-  sheet: { radius: Radii.modal, intensity: 52, elevation: 12 },
+const VARIANT_DEFAULTS: Record<GlassVariant, { radius: number; intensity: number }> = {
+  island: { radius: Radii.island, intensity: 46 },
+  bento: { radius: Radii.card, intensity: 0 },
+  chip: { radius: Radii.pill, intensity: 36 },
+  sheet: { radius: Radii.modal, intensity: 52 },
 };
 
 export function LiquidGlassSurface({
@@ -40,7 +40,7 @@ export function LiquidGlassSurface({
   const preset = VARIANT_DEFAULTS[variant];
   const borderRadius = radius ?? preset.radius;
 
-  // 非悬浮的普通 Bento 卡片：纯净苹果实体卡片层（无背景图依赖、无多余嵌套描边层）
+  // 非悬浮的普通 Bento 卡片：无边框纯净苹果实体卡片层（靠画布与卡片色阶差建立层级）
   if (!floating && variant === 'bento') {
     return (
       <View
@@ -49,7 +49,6 @@ export function LiquidGlassSurface({
           {
             borderRadius,
             backgroundColor: palette.cardSurface,
-            borderColor: palette.cardBorder,
           },
           style,
           contentStyle,
@@ -60,22 +59,23 @@ export function LiquidGlassSurface({
     );
   }
 
-  // iOS 26+ 悬浮岛屿自动升级为原生 Liquid Glass
+  const boxShadow = variant === 'sheet' ? palette.sheetShadow : palette.islandShadow;
+
+  // iOS 26+ 悬浮岛屿自动升级为原生 Liquid Glass（无边框）
   if (Platform.OS === 'ios' && floating && isLiquidGlassAvailable()) {
     return (
       <GlassView
         glassEffectStyle="regular"
         isInteractive={interactive}
         style={[
-          styles.shadowBase,
           {
             borderRadius,
-            shadowColor: palette.glassShadow,
+            boxShadow,
           },
           style,
         ]}
       >
-        <View style={[styles.iosContent, { borderRadius }, contentStyle]}>{children}</View>
+        <View style={[styles.clipLayer, { borderRadius }, contentStyle]}>{children}</View>
       </GlassView>
     );
   }
@@ -85,62 +85,54 @@ export function LiquidGlassSurface({
 
   const canAndroidBlur = Platform.OS === 'android' && floating && blurTarget != null;
 
+  // 无边框悬浮岛屿：外层承载柔和弥散阴影，内层负责圆角裁切与实时毛玻璃折射
   return (
     <View
       style={[
-        styles.shadowBase,
         {
           borderRadius,
-          shadowColor: palette.glassShadow,
-          elevation: Platform.OS === 'android' ? preset.elevation : 0,
-          borderWidth: 1,
-          borderColor: palette.glassBorder,
-          overflow: 'hidden',
+          boxShadow,
         },
         style,
       ]}
     >
-      {canAndroidBlur ? (
-        <BlurView
-          blurTarget={blurTarget}
-          blurMethod="dimezisBlurViewSdk31Plus"
-          intensity={preset.intensity}
-          blurReductionFactor={4}
-          tint={mode === 'dark' ? 'dark' : 'light'}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : Platform.OS === 'ios' && floating ? (
-        <BlurView
-          intensity={preset.intensity}
-          tint={mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
+      <View style={[styles.clipLayer, { borderRadius }]}>
+        {canAndroidBlur ? (
+          <BlurView
+            blurTarget={blurTarget}
+            blurMethod="dimezisBlurViewSdk31Plus"
+            intensity={preset.intensity}
+            blurReductionFactor={4}
+            tint={mode === 'dark' ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : Platform.OS === 'ios' && floating ? (
+          <BlurView
+            intensity={preset.intensity}
+            tint={mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
 
-      <View
-        pointerEvents="none"
-        style={[StyleSheet.absoluteFill, { backgroundColor: tintColor }]}
-      />
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: tintColor }]}
+        />
 
-      <View style={[styles.contentLayer, contentStyle]}>{children}</View>
+        <View style={[styles.contentLayer, contentStyle]}>{children}</View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   solidCard: {
-    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
-  shadowBase: {
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 1,
-    shadowRadius: 16,
+  clipLayer: {
+    overflow: 'hidden',
   },
   contentLayer: {
     position: 'relative',
-  },
-  iosContent: {
-    overflow: 'hidden',
   },
 });

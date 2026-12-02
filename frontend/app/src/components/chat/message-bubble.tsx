@@ -238,13 +238,9 @@ export const MessageBubble = memo(function MessageBubble({
               style={[
                 hasImages ? styles.bubbleBoxMedia : styles.bubbleBox,
                 cornerRadii,
-                isMine
-                  ? { backgroundColor: palette.bubbleMineBg }
-                  : {
-                      backgroundColor: palette.bubblePeerBg,
-                      borderWidth: StyleSheet.hairlineWidth,
-                      borderColor: palette.bubblePeerBorder,
-                    },
+                {
+                  backgroundColor: isMine ? palette.bubbleMineBg : palette.bubblePeerBg,
+                },
               ]}
             >
               {innerContent}
@@ -266,10 +262,7 @@ export const MessageBubble = memo(function MessageBubble({
                 <View
                   style={[
                     styles.sourceChip,
-                    {
-                      backgroundColor: palette.cardSurface,
-                      borderColor: palette.cardBorder,
-                    },
+                    { backgroundColor: palette.cardSurface },
                   ]}
                 >
                   <AppIcon name="link" size={12} color={palette.accent} />
@@ -384,7 +377,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.pill,
-    borderWidth: StyleSheet.hairlineWidth,
     maxWidth: 200,
   },
   sourceText: {

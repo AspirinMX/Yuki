@@ -5,10 +5,9 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface AppPalette {
   mode: ColorMode;
-  // 纯净苹果系统画布与单层实体卡片
+  // 纯净苹果系统画布与无边框单层实体卡片
   canvasBase: string;
   cardSurface: string;
-  cardBorder: string;
   fillSubtle: string;
   fillSecondary: string;
   // 文本层级
@@ -27,16 +26,15 @@ export interface AppPalette {
   dangerSoft: string;
   purple: string;
   purpleSoft: string;
-  // 悬浮岛屿与弹窗的液态玻璃层（仅用于 floating 悬浮层）
+  // 悬浮岛屿与弹窗的无边框液态玻璃层（仅用于 floating 悬浮层，靠模糊与柔和阴影悬浮）
   glassIslandTint: string;
   glassSheetTint: string;
-  glassBorder: string;
-  glassShadow: string;
-  // 聊天气泡
+  islandShadow: string;
+  sheetShadow: string;
+  // 聊天气泡（无边框）
   bubbleMineBg: string;
   bubbleMineText: string;
   bubblePeerBg: string;
-  bubblePeerBorder: string;
   bubblePeerText: string;
   // 分割线
   divider: string;
@@ -47,7 +45,6 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     mode: 'light',
     canvasBase: '#F2F2F7',
     cardSurface: '#FFFFFF',
-    cardBorder: 'rgba(60, 60, 67, 0.08)',
     fillSubtle: 'rgba(118, 118, 128, 0.12)',
     fillSecondary: 'rgba(118, 118, 128, 0.08)',
     text: '#000000',
@@ -64,14 +61,13 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     dangerSoft: 'rgba(255, 59, 48, 0.12)',
     purple: '#AF52DE',
     purpleSoft: 'rgba(175, 82, 222, 0.13)',
-    glassIslandTint: 'rgba(255, 255, 255, 0.80)',
-    glassSheetTint: 'rgba(255, 255, 255, 0.96)',
-    glassBorder: 'rgba(60, 60, 67, 0.10)',
-    glassShadow: 'rgba(0, 0, 0, 0.08)',
+    glassIslandTint: 'rgba(255, 255, 255, 0.84)',
+    glassSheetTint: 'rgba(255, 255, 255, 0.98)',
+    islandShadow: '0 8px 24px rgba(0, 0, 0, 0.09), 0 1px 4px rgba(0, 0, 0, 0.04)',
+    sheetShadow: '0 14px 36px rgba(0, 0, 0, 0.14)',
     bubbleMineBg: '#007AFF',
     bubbleMineText: '#FFFFFF',
     bubblePeerBg: '#FFFFFF',
-    bubblePeerBorder: 'rgba(60, 60, 67, 0.08)',
     bubblePeerText: '#000000',
     divider: 'rgba(60, 60, 67, 0.12)',
   },
@@ -79,7 +75,6 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     mode: 'dark',
     canvasBase: '#000000',
     cardSurface: '#1C1C1E',
-    cardBorder: 'rgba(255, 255, 255, 0.08)',
     fillSubtle: 'rgba(118, 118, 128, 0.24)',
     fillSecondary: 'rgba(118, 118, 128, 0.16)',
     text: '#FFFFFF',
@@ -96,14 +91,13 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     dangerSoft: 'rgba(255, 69, 58, 0.18)',
     purple: '#BF5AF2',
     purpleSoft: 'rgba(191, 90, 242, 0.20)',
-    glassIslandTint: 'rgba(28, 28, 30, 0.82)',
-    glassSheetTint: 'rgba(28, 28, 30, 0.96)',
-    glassBorder: 'rgba(255, 255, 255, 0.12)',
-    glassShadow: 'rgba(0, 0, 0, 0.45)',
+    glassIslandTint: 'rgba(36, 36, 40, 0.86)',
+    glassSheetTint: 'rgba(28, 28, 30, 0.98)',
+    islandShadow: '0 10px 28px rgba(0, 0, 0, 0.48)',
+    sheetShadow: '0 16px 40px rgba(0, 0, 0, 0.62)',
     bubbleMineBg: '#0A84FF',
     bubbleMineText: '#FFFFFF',
     bubblePeerBg: '#1C1C1E',
-    bubblePeerBorder: 'rgba(255, 255, 255, 0.08)',
     bubblePeerText: '#FFFFFF',
     divider: 'rgba(84, 84, 88, 0.48)',
   },

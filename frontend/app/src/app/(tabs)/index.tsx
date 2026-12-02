@@ -170,15 +170,7 @@ export default function ChatsScreen() {
         </View>
 
         <JellyPressable compact onPress={() => router.push('/assistant/new')}>
-          <View
-            style={[
-              styles.addBtn,
-              {
-                backgroundColor: palette.cardSurface,
-                borderColor: palette.cardBorder,
-              },
-            ]}
-          >
+          <View style={[styles.addBtn, { backgroundColor: palette.cardSurface }]}>
             <AppIcon name="plus" size={20} color={palette.accent} />
           </View>
         </JellyPressable>
@@ -403,7 +395,6 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },

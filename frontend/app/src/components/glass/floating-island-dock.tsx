@@ -32,9 +32,9 @@ const TAB_ITEMS: readonly TabItemDef[] = [
 const ITEM_WIDTH = 94;
 const DOCK_PAD = 5;
 const TAB_HEIGHT = 50;
-// 同心圆角：内胶囊高度 50 -> R_inner = 25；外框含 5px 内边距与 1px 边框 -> R_outer = 25 + 5 + 1 = 31
-const DOCK_OUTER_RADIUS = TAB_HEIGHT / 2 + DOCK_PAD + 1;
-const ACTIVE_PILL_RADIUS = concentric(DOCK_OUTER_RADIUS - 1, DOCK_PAD);
+// 同心圆角（无边框）：内胶囊高度 50 -> R_inner = 25；外框均匀内边距 5 -> R_outer = 25 + 5 = 30
+const DOCK_OUTER_RADIUS = TAB_HEIGHT / 2 + DOCK_PAD;
+const ACTIVE_PILL_RADIUS = concentric(DOCK_OUTER_RADIUS, DOCK_PAD);
 
 interface FloatingIslandDockProps {
   activeTab: MainTabKey;

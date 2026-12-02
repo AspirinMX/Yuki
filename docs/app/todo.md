@@ -146,3 +146,34 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机人工视觉验收**：已按约定不执行自动截图，等待用户在已连接的 `app.pagefault.dot` 设备上逐页验收纯色画布质感、同心圆角细节与单层卡片层级，再按反馈微调。
 2. **大文件 3 步预签名上传与离线本地持久化**：沿用 Round 1 规划，大文件（>20 MB）分片/预签名上传、SQLite 本地消息缓存、气泡内 Markdown 富文本与 iOS 原生 `GlassView` 实机调优留待后续迭代按需补齐。
+
+---
+
+### Round 3（消除 AI-slop 组件描边：去框化浮岛与纯色阶实体卡）— 2026-12-02
+
+#### 本轮计划（Plan）
+消除大面积给组件套边框的典型 AI-slop 视觉习惯——不靠生硬描边硬凑层级，而是让悬浮岛屿依托毛玻璃折射与柔和阴影、实体卡片与气泡依托画布色阶差自然分离：
+1. **清除令牌与渲染层默认外框描边**：在 `src/theme/tokens.ts` 删除 `cardBorder`、`glassBorder`、`bubblePeerBorder`，改用 `islandShadow` / `sheetShadow`（RN 0.88 原生 `boxShadow`）；在 `src/components/glass/liquid-glass-surface.tsx` 移除非悬浮卡片与悬浮岛屿/弹窗的 `borderWidth` / `borderColor`，悬浮层拆分为外层阴影容器 + 内层圆角毛玻璃裁切容器。
+2. **清理页面及组件残留描边**：移除 `(tabs)/index.tsx` 新建按钮、`(tabs)/explore.tsx` 自定义胶囊、`message-bubble.tsx` 对手气泡与网页来源胶囊、`schedules.tsx` 时间步进器的 `borderWidth`；将 `avatar-badge.tsx` 在线圆点切口改用主题 `cardSurface`。
+3. **无描边后的同心圆角再校准**：去掉此前为 `1px` 玻璃描边预留的 `+1` 补偿（`FloatingIslandDock` `30 -> 25`、`GlassComposer` `24 -> 18` / `24 -> 12` / `15 -> 10`、`chat/[id].tsx` 顶部胶囊 `padding: 6` 对齐 `32px` 头像）。
+
+#### 本轮改动
+1. **规范文档更新**：更新 `frontend/app/AGENTS.md` 与 `docs/app/design-and-guidelines.md`，明确“大面积给组件套边框属于 AI-slop”，统一通过色阶对比、毛玻璃折射与柔和阴影建立层级。
+2. **核心渲染与主题去边框**：
+   - `src/theme/tokens.ts`：删除 `cardBorder`、`glassBorder`、`bubblePeerBorder`、`glassShadow`；新增 `islandShadow` / `sheetShadow`（RN 0.88 原生 `boxShadow`），微调暗色浮岛染色为 `rgba(36, 36, 40, 0.86)`。
+   - `src/components/glass/liquid-glass-surface.tsx`：移除非悬浮 `BentoCard` 的 `hairlineWidth` 描边；移除悬浮岛屿/弹窗的 `1px` 描边与 `elevation`，拆分为外层 `boxShadow` 容器 + 内层 `overflow: 'hidden'` 毛玻璃裁切容器。
+   - `src/components/chat/message-bubble.tsx`、`src/app/(tabs)/{index,explore}.tsx`、`src/app/assistant/[id]/schedules.tsx`：彻底移除对手气泡、网页来源胶囊、顶部新建按钮、自定义助手胶囊、时间步进器的 `borderWidth`/`borderColor`。
+   - `src/components/ui/avatar-badge.tsx`：在线状态点防粘连切口改用 `palette.cardSurface` 适配深浅色。
+3. **无边框同心圆角精确再对齐**：
+   - `src/components/glass/floating-island-dock.tsx`：`DOCK_OUTER_RADIUS = 30`、`ACTIVE_PILL_RADIUS = 25`（`30 - 5 = 25`）。
+   - `src/components/chat/glass-composer.tsx`：`COMPOSER_OUTER_RADIUS = 24`（`24 - 6 = 18`）、`TRAY_OUTER_RADIUS = 24`（`24 - 12 = 12`）、`ATTACH_OUTER_RADIUS = 15`（`15 - 5 = 10`）。
+   - `src/app/chat/[id].tsx`：顶部悬浮头像胶囊 `paddingLeft: 6, paddingVertical: 6`（总高 `44 -> R = 22`，`22 - 6 = 16` 精确对齐 `32px` 头像）。
+4. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 全量边框扫描确认：除 `avatar-badge.tsx` 在线圆点切口外，全站零 `borderWidth` / `borderColor`。
+   - Metro（`:8081`）已触发热重载推送至已连接的 Android 真机。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机人工验收**：重点由用户在真机上确认无边框悬浮岛屿（`boxShadow` + `BlurView` 组合）在浅色与深色模式下的层次与通透度。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

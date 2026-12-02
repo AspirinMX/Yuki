@@ -426,8 +426,9 @@ export default function SchedulesScreen() {
             />
           ) : null}
 
-          {/* 扁平发丝线时间步进器（零灰盒嵌套） */}
-          <View style={[styles.clockRow, { borderColor: palette.divider }]}>
+          {/* 扁平发丝线时间步进器（零边框盒嵌套） */}
+          <View style={[styles.clockSep, { backgroundColor: palette.divider }]} />
+          <View style={styles.clockRow}>
             <View style={styles.clockCol}>
               <JellyPressable compact onPress={() => setHour((h) => (h + 1) % 24)}>
                 <Text style={[styles.clockArrow, { color: palette.accent }]}>+</Text>
@@ -454,6 +455,7 @@ export default function SchedulesScreen() {
               </JellyPressable>
             </View>
           </View>
+          <View style={[styles.clockSep, { backgroundColor: palette.divider }]} />
 
           <View style={styles.presetRow}>
             {QUICK_HOURS.map((h) => (
@@ -666,14 +668,15 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     ...Typography.tabular,
   },
+  clockSep: {
+    height: StyleSheet.hairlineWidth,
+  },
   clockRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 20,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
   },
   clockCol: {
     alignItems: 'center',

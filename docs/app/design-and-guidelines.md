@@ -35,13 +35,13 @@
 1. **纯净系统画布，严禁 AI-slop 背景图（【强制】）**：
    - 每个页面外层由 `<GlassStage>` 包裹：画布必须是**极简克制的苹果系统纯色底**（浅色 `#F2F2F7` / 深色 `#000000` OLED 纯黑），**严禁**铺设彩色渐变壁纸、弥散光球（Orb/Blob）、装饰纹理或假高光背景图；
    - 悬浮液态玻璃（顶部导航岛、灵动岛、底部悬浮导航岛、聊天输入岛、弹窗）通过共享 `<BlurTargetView ref={stageRef}>` 折射其下方真实滑过的卡片、头像与气泡内容，绝不靠画假背景制造玻璃感；
-   - 非悬浮的页面内容 Bento 卡片使用纯净高质感实体卡片层（浅色 `#FFFFFF` / 深色 `#1C1C1E` + 极细 1px 柔和描边），禁止在普通卡片上叠加灰蒙透明雾面或夸张渐变按钮。
-2. **三层光学玻璃结构**：
+   - 非悬浮的页面内容 Bento 卡片使用纯净实体卡片层（浅色 `#FFFFFF` / 深色 `#1C1C1E`），依靠与画布的色阶对比建立层级；避免给卡片/胶囊/气泡泛滥套边框、叠加灰蒙透明雾面或夸张渐变按钮。
+2. **去 AI-slop 描边的光学浮岛结构（【强制】）**：
+   - **避免 AI-slop 式泛滥描边**：大量给组件套边框属于典型的 AI-slop 廉价视觉习惯——岛屿（`island` / `chip` / `sheet`）、Bento 卡片、聊天对手气泡与动作按钮不应靠生硬的 `borderWidth` / `borderColor` 描边硬凑边界，而应依托实时毛玻璃折射 + 柔和 `boxShadow`（悬浮层）以及纯色画布与卡片色阶差（实体层）建立自然层次（分组列表行间使用 `StyleSheet.hairlineWidth` 内部分割线）。
    - **iOS 26+ 分支**：检测 `isLiquidGlassAvailable()`，自动渲染原生 `expo-glass-effect` `<GlassView glassEffectStyle="regular" isInteractive>`。
    - **Android（及旧版降级）分支**：
-     - **Layer 1（真实折射模糊）**：`expo-blur` `<BlurView blurTarget={stageRef} blurMethod="dimezisBlurViewSdk31Plus" intensity={32~48} />`（Android 12+ 走硬件 `RenderNode`，低版本自动优雅降级为高通透奶霜层）。
-     - **Layer 2（液态通透染色层）**：浅色 `rgba(255,255,255,0.60~0.74)` / 深色 `rgba(28,32,44,0.58~0.72)`，兼顾通透感与文字高对比度可读性。
-     - **Layer 3（镜面折射高光边 Rim Highlight）**：`expo-linear-gradient` 1px 渐变边框（左上高光 → 右下微弱反光），配合柔和弥散阴影，呈现厚润透亮的玻璃质感。
+     - **外层阴影容器**：应用无边框柔和 `boxShadow`（不设 `borderWidth` 与 `overflow: 'hidden'`，避免裁剪外弥散阴影与 Android `elevation` 灰底透出）；
+     - **内层裁切容器（`overflow: 'hidden'`）**：承载 `expo-blur` `<BlurView blurTarget={stageRef} blurMethod="dimezisBlurViewSdk31Plus" intensity={36~52} />` 与通透染色层（浅色 `rgba(255,255,255,0.84)` / 深色 `rgba(36,36,40,0.86)`）。
 3. **四档标准变体**：`island`（悬浮胶囊岛）、`bento`（Bento 磁贴卡）、`chip`（状态/来源小胶囊）、`sheet`（底部面板与长按悬浮菜单）。
 
 ### 2.2 岛屿风（Floating Island Architecture）
@@ -68,7 +68,7 @@
 
 - **严格同心圆角定律（`R_inner = R_outer - inset`）**：
   - 凡是被圆角容器包裹的任何内嵌元素（图标底块、分段控件、输入区、弹窗按钮、图片、胶囊指示条），其圆角**必须严格通过 `concentric(R_outer, padding)` 计算等于 `R_outer - padding`**，严禁在圆角卡片内随意放不匹配圆角或硬塞 `pill` 圆角。
-  - 标准基准：`BentoCard` 统一 `R = 24`（`padding = 14` → 内嵌圆角 `10`；`padding = 12` → 内嵌圆角 `12`）；`GlassModal` 统一 `R = 28`（`padding = 16` → 内嵌按钮/输入圆角 `12`）；`GlassComposer` 内嵌 36px 圆形按钮（`R = 18`）+ 6px 内边距 → 外框严格 `R = 24`；`FloatingIslandDock` 外框 `32` → 1px 描边内裁 `31` → 5px 内边距 → 52px 选中胶囊 `26`。
+  - 标准基准：`BentoCard` 统一 `R = 24`（`padding = 14` → 内嵌圆角 `10`；`padding = 12` → 内嵌圆角 `12`）；`GlassModal` 统一 `R = 28`（`padding = 16` → 内嵌按钮/输入圆角 `12`）；`GlassComposer` 内嵌 36px 圆形按钮（`R = 18`）+ 6px 内边距（无边框）→ 外框严格 `R = 24`；`FloatingIslandDock` 无边框外框 `R = 30` → 5px 内边距 → 50px 选中胶囊 `R = 25`。
 - **多层嵌套卡片禁令（Max 1 Surface Layer）**：
   - 整个画面自画布往上**最多允许一层卡片**（`画布 → 单层卡片 → 扁平分割线行 / 无框控件`），**严禁出现“卡片套卡片”**（如表单卡内再套带白底/边框的输入框卡片、联系人主卡内再套 3 个小按钮卡片、弹窗卡片内再套灰色大块卡片或带底色的行卡片）。
   - 表单页采用 Apple Inset Grouped 风格：单张圆角白卡内以 `1px` 极细分割线分隔扁平无框输入行，主操作按钮独立置于卡片外部的画布上；联系人资料页头像与昵称直接置于纯净画布上，下方操作磁贴作为平级一层 Bento 卡片排布。
