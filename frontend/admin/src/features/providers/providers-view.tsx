@@ -861,7 +861,7 @@ export function ProvidersView() {
               placeholder={
                 providerDrawerCategory === 'llm'
                   ? 'https://api.openai.com/v1'
-                  : 'https://api.tavily.com'
+                  : 'https://api.tavily.com 或 https://mcp.tavily.com/mcp'
               }
             />
           </Form.Item>

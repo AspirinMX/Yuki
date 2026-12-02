@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/dot/internal/adapter/tavily"
@@ -83,4 +84,110 @@ func TestTavilySearchAndExtractWithCache(t *testing.T) {
 	require.Len(t, ext.Results, 1)
 	require.Equal(t, "Full article text", ext.Results[0].RawContent)
 	require.Equal(t, int32(2), hits.Load())
+}
+
+func TestTavilyMCPSearchExtractAndProbe(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		seenAuth string
+		hits     atomic.Int32
+	)
+
+	mcpServer := mcpsdk.NewServer(&mcpsdk.Implementation{
+		Name:    "tavily-mcp-test",
+		Version: "1.0.0",
+	}, nil)
+
+	mcpServer.AddTool(&mcpsdk.Tool{
+		Name:        "tavily_search",
+		Description: "Search the web",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(_ context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+		hits.Add(1)
+		mu.Lock()
+		auth := seenAuth
+		mu.Unlock()
+		if auth != "Bearer tvly-secret" {
+			return &mcpsdk.CallToolResult{
+				IsError: true,
+				Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: "Unauthorized: invalid API key"}},
+			}, nil
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"query": "mcp test",
+			"results": []map[string]any{
+				{"title": "Tavily MCP", "url": "https://docs.tavily.com/mcp", "content": "MCP works", "score": 0.98},
+			},
+		})
+		return &mcpsdk.CallToolResult{
+			Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(payload)}},
+		}, nil
+	})
+
+	mcpServer.AddTool(&mcpsdk.Tool{
+		Name:        "tavily_extract",
+		Description: "Extract web pages",
+		InputSchema: map[string]any{"type": "object"},
+	}, func(_ context.Context, _ *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+		hits.Add(1)
+		payload, _ := json.Marshal(map[string]any{
+			"results": []map[string]any{
+				{"url": "https://docs.tavily.com/mcp", "raw_content": "Extracted MCP doc"},
+			},
+		})
+		return &mcpsdk.CallToolResult{
+			Content: []mcpsdk.Content{&mcpsdk.TextContent{Text: string(payload)}},
+		}, nil
+	})
+
+	handler := mcpsdk.NewStreamableHTTPHandler(func(_ *http.Request) *mcpsdk.Server {
+		return mcpServer
+	}, &mcpsdk.StreamableHTTPOptions{Stateless: true})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seenAuth = r.Header.Get("Authorization")
+		mu.Unlock()
+		handler.ServeHTTP(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	mcpURL := srv.URL + "/mcp"
+
+	// Valid key probe succeeds with MCP message.
+	ok, _, msg := tavily.ProbeTavily(context.Background(), mcpURL, "tvly-secret", 5*time.Second)
+	require.True(t, ok, msg)
+	require.Contains(t, msg, "MCP")
+
+	// Invalid key probe surfaces MCP error cleanly.
+	okBad, _, msgBad := tavily.ProbeTavily(context.Background(), mcpURL, "tvly-wrong", 5*time.Second)
+	require.False(t, okBad)
+	require.Contains(t, msgBad, "Unauthorized")
+
+	// Search + Redis cache hit + Extract over Streamable HTTP MCP.
+	hitsBefore := hits.Load()
+	client := tavily.NewClient(tavily.Config{
+		APIKey:  "tvly-secret",
+		BaseURL: mcpURL,
+	}, &memCache{})
+
+	res1, err := client.Search(context.Background(), tavily.SearchRequest{Query: "mcp test"})
+	require.NoError(t, err)
+	require.False(t, res1.Cached)
+	require.Len(t, res1.Results, 1)
+	require.Equal(t, "Tavily MCP", res1.Results[0].Title)
+	require.Equal(t, hitsBefore+1, hits.Load())
+
+	res2, err := client.Search(context.Background(), tavily.SearchRequest{Query: "mcp test"})
+	require.NoError(t, err)
+	require.True(t, res2.Cached)
+	require.Equal(t, hitsBefore+1, hits.Load())
+
+	ext, err := client.Extract(context.Background(), tavily.ExtractRequest{URLs: []string{"https://docs.tavily.com/mcp"}})
+	require.NoError(t, err)
+	require.Len(t, ext.Results, 1)
+	require.Equal(t, "Extracted MCP doc", ext.Results[0].RawContent)
+	require.Equal(t, hitsBefore+2, hits.Load())
 }

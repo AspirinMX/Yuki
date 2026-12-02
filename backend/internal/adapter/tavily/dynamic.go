@@ -133,5 +133,8 @@ func ProbeTavily(ctx context.Context, baseURL, apiKey string, timeout time.Durat
 	if err != nil {
 		return false, latency, err.Error()
 	}
+	if isMCPEndpoint(baseURL) {
+		return true, latency, "MCP connection verified"
+	}
 	return true, latency, "connection verified"
 }

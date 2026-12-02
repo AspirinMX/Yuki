@@ -132,6 +132,19 @@ func (c *Client) Search(ctx context.Context, req SearchRequest) (SearchResponse,
 		}
 	}
 
+	if isMCPEndpoint(c.baseURL) {
+		out, err := c.searchViaMCP(ctx, req)
+		if err != nil {
+			return SearchResponse{}, err
+		}
+		if c.cache != nil {
+			if b, err := json.Marshal(out); err == nil {
+				_ = c.cache.SetCachedBytes(ctx, cacheKey, b, c.cacheTTL)
+			}
+		}
+		return out, nil
+	}
+
 	bodyMap := map[string]any{
 		"api_key":        c.apiKey,
 		"query":          req.Query,
@@ -217,6 +230,19 @@ func (c *Client) Extract(ctx context.Context, req ExtractRequest) (ExtractRespon
 				return cached, nil
 			}
 		}
+	}
+
+	if isMCPEndpoint(c.baseURL) {
+		out, err := c.extractViaMCP(ctx, req)
+		if err != nil {
+			return ExtractResponse{}, err
+		}
+		if c.cache != nil {
+			if b, err := json.Marshal(out); err == nil {
+				_ = c.cache.SetCachedBytes(ctx, cacheKey, b, c.cacheTTL)
+			}
+		}
+		return out, nil
 	}
 
 	bodyMap := map[string]any{

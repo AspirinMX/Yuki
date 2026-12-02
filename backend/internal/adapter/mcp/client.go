@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/cookiejar"
 	"os/exec"
 	"strings"
 	"time"
@@ -53,8 +54,10 @@ func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[s
 
 	switch strings.ToLower(strings.TrimSpace(srv.Transport)) {
 	case "http", "":
+		jar, _ := cookiejar.New(nil)
 		hc := &http.Client{
 			Timeout: c.timeout,
+			Jar:     jar,
 			Transport: &headerRoundTripper{
 				base:    http.DefaultTransport,
 				headers: headers,

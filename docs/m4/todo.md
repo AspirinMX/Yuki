@@ -55,3 +55,27 @@
 - MCP 传输层当前完整实现了生产主流的无状态 Streamable HTTP JSON-RPC 2.0 客户端，`stdio` 本地子进程传输在 Schema 与校验中已预留，如需在服务器拉起本地子进程 MCP 可在 `adapter/mcp` 增量补充。
 - 真实容器联调集成测试（实际连库跑 `cmd/migrate up`、真实 RustFS 预签名上传、真实 OpenAI/Tavily 外网调用）依赖运行态 Docker 与 API Keys，待部署/本地起 `docker compose up -d` 后执行端到端冒烟验证。
 - Phase 2 的 `core/memory/episodic` 与 `core/memory/archive` 按架构提案规划留待后续阶段实施（见 `docs/phase2/todo.md`）。
+
+---
+
+### 补充修复（Tavily Streamable HTTP MCP 双协议兼容 + MCP CookieJar + 聊天页重复轮询修复）— 2026-12-02
+
+#### 本轮计划（Plan）
+1. 在 `backend/internal/adapter/tavily/` 新增 Streamable HTTP MCP 支持（`mcp.go`、`client.go`、`dynamic.go`、`client_test.go`）：自动识别 `https://mcp.tavily.com/mcp` 等 MCP 端点，通过官方 `github.com/modelcontextprotocol/go-sdk/mcp` 的 `StreamableClientTransport` + `Authorization: Bearer` + `cookiejar` 粘性会话调用 `tavily_search` / `tavily_extract`（兼容 `tavily-search` / `tavily-extract`），同时保留原有 `https://api.tavily.com` REST API 支持，使管理后台「测试连接」与 Agent Loop 联网工具对两种接入方式无缝通过。
+2. 在 `backend/internal/adapter/mcp/client.go` 为通用远程 HTTP MCP 客户端补充 `cookiejar.New(nil)`，避免 AWS ALB 等负载均衡粘性会话丢 Session。
+3. 更新 `frontend/admin/src/features/providers/providers-view.tsx` 搜索服务商地址占位提示，并修复 `frontend/app/src/app/chat/[id].tsx` 中因 `assistants` 依赖导致的重复拉取消息/已读循环。
+
+#### 本轮改动
+1. `backend/internal/adapter/tavily/{mcp.go,client.go,dynamic.go,client_test.go}`：
+   - 新增 `isMCPEndpoint` 自动检测 MCP 端点（主机前缀 `mcp.` 或路径含 `/mcp`），对 `Search` / `Extract` 自动走 Streamable HTTP MCP（含 `cookiejar.New(nil)` 保持 `AWSALB` 粘性会话 + `Authorization: Bearer` 鉴权 + 自动发现 `tavily_search`/`tavily-search` 与 `tavily_extract`/`tavily-extract` 工具名 + JSON/纯文本双解析 + Redis 缓存）；对标准 REST 端点（`https://api.tavily.com`）保持原逻辑不变。
+   - 新增单元测试 `TestTavilyMCPSearchExtractAndProbe` 覆盖有效/无效 Key 探测、缓存命中与 Extract 流程。
+2. `backend/internal/adapter/mcp/client.go`：为通用 Streamable HTTP MCP 客户端增加 `cookiejar.New(nil)`，防止远程负载均衡粘性会话失效。
+3. `frontend/admin/src/features/providers/providers-view.tsx`：搜索服务商地址占位提示更新为 `https://api.tavily.com 或 https://mcp.tavily.com/mcp`。
+4. `frontend/app/src/app/chat/[id].tsx`：使用 ref 读取 `assistants` 缓存状态，避免 `markRead` 更新 `assistants` 导致聊天页循环请求 `GET /messages` 与 `POST /read`。
+5. **验证结果**：
+   - `go -C backend test -v ./internal/adapter/tavily/... ./internal/adapter/mcp/... ./internal/core/provider/...`：**PASS**
+   - `pnpm --dir frontend/admin exec tsc --noEmit` & `pnpm --dir frontend/app exec tsc --noEmit && eslint src/app/chat/[id].tsx`：**PASS**
+   - 重编并重启 `api`（`:8080`）与 `worker`，实测调用管理后台 `POST /api/v1/admin/providers/01950000-0000-7000-8000-000000000002/test` 真实连接 `https://mcp.tavily.com/mcp` 返回 `{"ok":true,"latency_ms":1365,"message":"MCP connection verified"}`。
+
+#### 距离架构设计提案的差距
+- 无新增架构偏离；Tavily 现已同时支持 REST 与 Streamable HTTP MCP 两种官方接入方式，Phase 2 记忆检索仍按原规划保留在 `docs/phase2/todo.md`。
