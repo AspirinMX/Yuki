@@ -203,6 +203,11 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Request cancellation of an active agent run
       responses: { "202": { description: Cancel requested } }
+  /api/v1/schedules:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List all proactive schedules across every assistant owned by the current user
+      responses: { "200": { description: Schedule list } }
   /api/v1/assistants/{id}/schedules:
     get:
       security: [{ bearerAuth: [] }]

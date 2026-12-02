@@ -586,6 +586,10 @@ func (s *Service) ListSchedules(ctx context.Context, userID, assistantID uuid.UU
 	return s.repo.ListSchedules(ctx, userID, assistantID)
 }
 
+func (s *Service) ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]AssistantSchedule, error) {
+	return s.repo.ListUserSchedules(ctx, userID)
+}
+
 type UpdateScheduleInput struct {
 	Name          *string    `json:"name"`
 	CronExpr      *string    `json:"cron_expr"`

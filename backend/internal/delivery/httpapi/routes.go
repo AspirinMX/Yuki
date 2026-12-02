@@ -132,6 +132,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.POST("/runs/:run_id/cancel", agh.cancelRun)
 
 		// Proactive schedules
+		authed.GET("/schedules", ch.listUserSchedules)
 		authed.GET("/assistants/:id/schedules", ch.listSchedules)
 		authed.POST("/assistants/:id/schedules", ch.createSchedule)
 		authed.PATCH("/schedules/:schedule_id", ch.updateSchedule)

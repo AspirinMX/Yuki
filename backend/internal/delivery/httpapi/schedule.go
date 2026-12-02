@@ -9,6 +9,19 @@ import (
 	"github.com/AspirinMX/dot/internal/core/domain"
 )
 
+func (h *chatHandler) listUserSchedules(c *gin.Context) {
+	claims := mustClaims(c)
+	list, err := h.svc.ListUserSchedules(c.Request.Context(), claims.UserID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if list == nil {
+		list = []chat.AssistantSchedule{}
+	}
+	c.JSON(http.StatusOK, gin.H{"items": list})
+}
+
 func (h *chatHandler) listSchedules(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")

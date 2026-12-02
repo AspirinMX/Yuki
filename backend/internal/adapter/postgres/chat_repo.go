@@ -397,6 +397,27 @@ func (r *ChatRepository) ListSchedules(ctx context.Context, userID, assistantID 
 	return out, rows.Err()
 }
 
+func (r *ChatRepository) ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]chat.AssistantSchedule, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		FROM assistant_schedules WHERE user_id = $1
+		ORDER BY enabled DESC, created_at DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]chat.AssistantSchedule, 0)
+	for rows.Next() {
+		s, err := r.scanSchedule(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
 func (r *ChatRepository) UpdateSchedule(ctx context.Context, s chat.AssistantSchedule) (chat.AssistantSchedule, error) {
 	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
 		UPDATE assistant_schedules

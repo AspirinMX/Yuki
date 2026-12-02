@@ -264,6 +264,18 @@ func (m *memChatRepo) ListSchedules(ctx context.Context, userID, assistantID uui
 	return out, nil
 }
 
+func (m *memChatRepo) ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]chat.AssistantSchedule, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []chat.AssistantSchedule
+	for _, s := range m.schedules {
+		if s.UserID == userID {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
 func (m *memChatRepo) UpdateSchedule(ctx context.Context, sched chat.AssistantSchedule) (chat.AssistantSchedule, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -344,4 +356,53 @@ func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 	require.Len(t, deltas, 1)
 	require.Len(t, deltas[0].Messages, 1)
 	require.Equal(t, int64(2), deltas[0].Messages[0].Seq)
+}
+
+func TestListUserSchedulesAcrossAssistantsAndIsolation(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemChatRepo()
+	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+
+	userA := id.New()
+	userB := id.New()
+
+	a1, err := svc.CreateAssistant(ctx, userA, chat.CreateAssistantInput{Name: "Morning"})
+	require.NoError(t, err)
+	a2, err := svc.CreateAssistant(ctx, userA, chat.CreateAssistantInput{Name: "Night"})
+	require.NoError(t, err)
+	b1, err := svc.CreateAssistant(ctx, userB, chat.CreateAssistantInput{Name: "Other"})
+	require.NoError(t, err)
+
+	_, err = svc.CreateSchedule(ctx, userA, a1.ID, chat.CreateScheduleInput{
+		Name:          "早报",
+		ScheduleType:  chat.ScheduleTypeCron,
+		CronExpr:      "0 30 8 * * *",
+		PromptPayload: "汇总早间新闻",
+	})
+	require.NoError(t, err)
+
+	_, err = svc.CreateSchedule(ctx, userA, a2.ID, chat.CreateScheduleInput{
+		Name:          "复盘",
+		ScheduleType:  chat.ScheduleTypeCron,
+		CronExpr:      "0 0 21 * * *",
+		PromptPayload: "陪我复盘今天",
+	})
+	require.NoError(t, err)
+
+	_, err = svc.CreateSchedule(ctx, userB, b1.ID, chat.CreateScheduleInput{
+		Name:          "B 的任务",
+		ScheduleType:  chat.ScheduleTypeCron,
+		CronExpr:      "0 0 9 * * *",
+		PromptPayload: "提醒 B",
+	})
+	require.NoError(t, err)
+
+	allA, err := svc.ListUserSchedules(ctx, userA)
+	require.NoError(t, err)
+	require.Len(t, allA, 2)
+
+	allB, err := svc.ListUserSchedules(ctx, userB)
+	require.NoError(t, err)
+	require.Len(t, allB, 1)
+	require.Equal(t, b1.ID, allB[0].AssistantID)
 }

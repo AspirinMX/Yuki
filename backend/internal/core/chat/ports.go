@@ -37,6 +37,7 @@ type Repository interface {
 	CreateSchedule(ctx context.Context, sched AssistantSchedule) (AssistantSchedule, error)
 	GetSchedule(ctx context.Context, userID, scheduleID uuid.UUID) (AssistantSchedule, error)
 	ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]AssistantSchedule, error)
+	ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]AssistantSchedule, error)
 	UpdateSchedule(ctx context.Context, sched AssistantSchedule) (AssistantSchedule, error)
 	DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error
 	MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error
