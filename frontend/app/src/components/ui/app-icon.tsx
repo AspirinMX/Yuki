@@ -1,0 +1,109 @@
+import { Ionicons } from '@expo/vector-icons';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import type { ComponentProps } from 'react';
+import { Platform } from 'react-native';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
+
+export type AppIconName =
+  | 'chat'
+  | 'chat-filled'
+  | 'compass'
+  | 'compass-filled'
+  | 'person'
+  | 'person-filled'
+  | 'plus'
+  | 'search'
+  | 'back'
+  | 'chevron-right'
+  | 'send'
+  | 'attach'
+  | 'image'
+  | 'camera'
+  | 'document'
+  | 'pin'
+  | 'pin-filled'
+  | 'clock'
+  | 'sparkles'
+  | 'globe'
+  | 'extension'
+  | 'bell'
+  | 'sun'
+  | 'moon'
+  | 'contrast'
+  | 'trash'
+  | 'edit'
+  | 'check'
+  | 'close'
+  | 'stop'
+  | 'refresh'
+  | 'logout'
+  | 'lock'
+  | 'mail'
+  | 'key'
+  | 'brain'
+  | 'more'
+  | 'link';
+
+const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
+  chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
+  'chat-filled': { ion: 'chatbubble-ellipses', sf: 'bubble.left.and.bubble.right.fill' },
+  compass: { ion: 'compass-outline', sf: 'safari' },
+  'compass-filled': { ion: 'compass', sf: 'safari.fill' },
+  person: { ion: 'person-circle-outline', sf: 'person.crop.circle' },
+  'person-filled': { ion: 'person-circle', sf: 'person.crop.circle.fill' },
+  plus: { ion: 'add', sf: 'plus' },
+  search: { ion: 'search', sf: 'magnifyingglass' },
+  back: { ion: 'chevron-back', sf: 'chevron.left' },
+  'chevron-right': { ion: 'chevron-forward', sf: 'chevron.right' },
+  send: { ion: 'arrow-up', sf: 'arrow.up' },
+  attach: { ion: 'add-circle-outline', sf: 'plus.circle' },
+  image: { ion: 'image-outline', sf: 'photo' },
+  camera: { ion: 'camera-outline', sf: 'camera' },
+  document: { ion: 'document-text-outline', sf: 'doc.text' },
+  pin: { ion: 'pin-outline', sf: 'pin' },
+  'pin-filled': { ion: 'pin', sf: 'pin.fill' },
+  clock: { ion: 'alarm-outline', sf: 'alarm' },
+  sparkles: { ion: 'sparkles-outline', sf: 'sparkles' },
+  globe: { ion: 'globe-outline', sf: 'globe' },
+  extension: { ion: 'extension-puzzle-outline', sf: 'puzzlepiece.extension' },
+  bell: { ion: 'notifications-outline', sf: 'bell' },
+  sun: { ion: 'sunny-outline', sf: 'sun.max' },
+  moon: { ion: 'moon-outline', sf: 'moon' },
+  contrast: { ion: 'contrast-outline', sf: 'circle.lefthalf.filled' },
+  trash: { ion: 'trash-outline', sf: 'trash' },
+  edit: { ion: 'create-outline', sf: 'pencil' },
+  check: { ion: 'checkmark', sf: 'checkmark' },
+  close: { ion: 'close', sf: 'xmark' },
+  stop: { ion: 'stop-circle', sf: 'stop.circle.fill' },
+  refresh: { ion: 'refresh', sf: 'arrow.clockwise' },
+  logout: { ion: 'log-out-outline', sf: 'rectangle.portrait.and.arrow.right' },
+  lock: { ion: 'lock-closed-outline', sf: 'lock' },
+  mail: { ion: 'mail-outline', sf: 'envelope' },
+  key: { ion: 'key-outline', sf: 'key' },
+  brain: { ion: 'bulb-outline', sf: 'brain.head.profile' },
+  more: { ion: 'ellipsis-horizontal', sf: 'ellipsis' },
+  link: { ion: 'link-outline', sf: 'link' },
+};
+
+interface AppIconProps {
+  name: AppIconName;
+  size?: number;
+  color: string;
+}
+
+export function AppIcon({ name, size = 20, color }: AppIconProps) {
+  const entry = ICON_MAP[name];
+  if (Platform.OS === 'ios') {
+    return (
+      <SymbolView
+        name={entry.sf}
+        size={size}
+        tintColor={color}
+        resizeMode="scaleAspectFit"
+        fallback={<Ionicons name={entry.ion} size={size} color={color} />}
+      />
+    );
+  }
+  return <Ionicons name={entry.ion} size={size} color={color} />;
+}

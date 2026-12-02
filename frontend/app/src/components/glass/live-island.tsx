@@ -1,0 +1,171 @@
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  FadeInUp,
+  FadeOutUp,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { JellyPressable } from '@/components/glass/jelly-pressable';
+import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
+import { AppIcon } from '@/components/ui/app-icon';
+import { useAppTheme } from '@/theme/theme-provider';
+import { Radii } from '@/theme/tokens';
+
+interface LiveIslandProps {
+  visible: boolean;
+  label: string;
+  tone?: 'accent' | 'warning';
+  canStop?: boolean;
+  stopping?: boolean;
+  onStop?: () => void;
+}
+
+export function LiveIsland({
+  visible,
+  label,
+  tone = 'accent',
+  canStop = false,
+  stopping = false,
+  onStop,
+}: LiveIslandProps) {
+  const { palette } = useAppTheme();
+  const [expanded, setExpanded] = useState(false);
+  const pulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+    pulse.set(
+      withRepeat(
+        withSequence(
+          withTiming(0.42, { duration: 750 }),
+          withTiming(1, { duration: 750 }),
+        ),
+        -1,
+        false,
+      ),
+    );
+  }, [visible, pulse]);
+
+  const isExpanded = visible && expanded;
+
+  const dotStyle = useAnimatedStyle(() => ({
+    opacity: pulse.value,
+    transform: [{ scale: 0.85 + pulse.value * 0.2 }],
+  }));
+
+  if (!visible) {
+    return null;
+  }
+
+  const dotColor = tone === 'warning' ? palette.warning : palette.accent;
+
+  return (
+    <Animated.View
+      entering={FadeInUp.springify().damping(16).stiffness(280)}
+      exiting={FadeOutUp.duration(180)}
+      layout={LinearTransition.springify().damping(16).stiffness(260)}
+      style={styles.centerWrap}
+    >
+      <JellyPressable
+        onPress={canStop ? () => setExpanded((prev) => !prev) : undefined}
+        haptic="light"
+      >
+        <LiquidGlassSurface
+          variant="island"
+          radius={isExpanded ? 22 : Radii.pill}
+          floating
+          interactive={canStop}
+          contentStyle={[styles.islandBody, isExpanded ? styles.islandExpanded : null]}
+        >
+          <View style={styles.row}>
+            <Animated.View style={[styles.pulseDot, { backgroundColor: dotColor }, dotStyle]} />
+            <Text numberOfLines={1} style={[styles.label, { color: palette.text }]}>
+              {label}
+            </Text>
+            {canStop ? (
+              <AppIcon
+                name={isExpanded ? 'close' : 'more'}
+                size={14}
+                color={palette.textSecondary}
+              />
+            ) : null}
+          </View>
+
+          {isExpanded && canStop && onStop ? (
+            <View style={styles.stopRow}>
+              <JellyPressable
+                onPress={() => {
+                  setExpanded(false);
+                  onStop();
+                }}
+                disabled={stopping}
+                haptic="medium"
+              >
+                <View style={[styles.stopBtn, { backgroundColor: palette.dangerSoft }]}>
+                  <AppIcon name="stop" size={15} color={palette.danger} />
+                  <Text style={[styles.stopText, { color: palette.danger }]}>
+                    {stopping ? '正在停止…' : '停止回答'}
+                  </Text>
+                </View>
+              </JellyPressable>
+            </View>
+          ) : null}
+        </LiquidGlassSurface>
+      </JellyPressable>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  centerWrap: {
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  islandBody: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  islandExpanded: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minWidth: 210,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pulseDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  label: {
+    fontSize: 13,
+    fontWeight: '600',
+    maxWidth: 210,
+  },
+  stopRow: {
+    marginTop: 10,
+    alignItems: 'center',
+  },
+  stopBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
+  },
+  stopText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+});

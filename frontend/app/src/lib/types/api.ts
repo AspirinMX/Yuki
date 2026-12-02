@@ -1,0 +1,202 @@
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AssistantStatus = 'idle' | 'typing' | 'running_tool' | 'compacting';
+
+export interface UserSettings {
+  timezone?: string;
+  locale?: string;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  username: string;
+  display_name: string;
+  avatar_asset_id?: string | null;
+  role: string;
+  status: string;
+  settings?: UserSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_at: string;
+  user: User;
+}
+
+export interface ModelConfig {
+  max_input_tokens: number;
+  max_output_tokens: number;
+  compact_ratio: number;
+  reasoning_effort: ReasoningEffort;
+  soft_step_warn: number;
+  hard_step_grace: number;
+  coalesce_ms: number;
+}
+
+export interface ToolConfig {
+  tavily_enabled: boolean;
+  mcp_ids: string[];
+  review_policy: 'default' | 'strict';
+}
+
+export interface MessagePart {
+  type: 'text' | 'image' | 'file' | 'audio' | 'web_sources' | 'context_boundary';
+  text?: string;
+  asset_id?: string;
+  mime_type?: string;
+  filename?: string;
+  data?: unknown;
+}
+
+export interface Message {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  seq: number;
+  client_msg_id?: string | null;
+  role: 'user' | 'assistant' | 'system_event';
+  sender_type: 'user' | 'send_message_tool' | 'system';
+  run_id?: string | null;
+  tool_call_id?: string | null;
+  content_text: string;
+  parts: MessagePart[];
+  reply_to_seq?: number | null;
+  created_at: string;
+  updated_at: string;
+  // 前端乐观态标记（非后端字段）
+  _optimistic?: boolean;
+  _failed?: boolean;
+}
+
+export interface Assistant {
+  id: string;
+  user_id: string;
+  name: string;
+  avatar_asset_id?: string | null;
+  bio: string;
+  system_prompt: string;
+  model_name: string;
+  model_config: ModelConfig;
+  tool_config: ToolConfig;
+  last_seq: number;
+  last_read_seq: number;
+  unread_count: number;
+  current_epoch: number;
+  working_memory_rev: number;
+  pinned: boolean;
+  archived: boolean;
+  last_message_at?: string | null;
+  status?: AssistantStatus;
+  last_message?: Message | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssistantTemplate {
+  id: string;
+  name: string;
+  avatar_url: string;
+  bio: string;
+  system_prompt: string;
+  default_model_name: string;
+  default_model_config: ModelConfig;
+  default_tool_config: ToolConfig;
+  sort_order: number;
+}
+
+export interface BootstrapPayload {
+  server_time: string;
+  assistants: Assistant[];
+}
+
+export interface AssistantDelta {
+  assistant_id: string;
+  last_seq: number;
+  last_read_seq: number;
+  unread_count: number;
+  messages: Message[];
+}
+
+export interface AssistantSchedule {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  name: string;
+  schedule_type: 'cron' | 'once';
+  cron_expr?: string;
+  run_at?: string | null;
+  timezone: string;
+  prompt_payload: string;
+  enabled: boolean;
+  last_triggered_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MCPServer {
+  id: string;
+  user_id: string;
+  name: string;
+  transport: 'http' | 'stdio';
+  endpoint_or_cmd: string;
+  args?: string[];
+  has_auth: boolean;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  risk: 'safe' | 'review_required';
+  source?: string;
+}
+
+export interface MediaAsset {
+  id: string;
+  mime_type: string;
+  filename: string;
+  size_bytes: number;
+  upload_status: string;
+}
+
+export interface MediaDownloadURLs {
+  asset_id: string;
+  url: string;
+  thumbnail_url?: string;
+  expires_at: string;
+}
+
+export interface WorkingMemoryEntry {
+  id: string;
+  section_id: string;
+  entry_key: string;
+  content: string;
+  updated_at: string;
+}
+
+export interface WorkingMemorySection {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  entries?: WorkingMemoryEntry[];
+}
+
+export interface WorkingMemoryTree {
+  assistant_id: string;
+  latest_rev: number;
+  sections: WorkingMemorySection[];
+}
+
+export interface WSEnvelope {
+  id?: string;
+  type: string;
+  ts?: string;
+  assistant_id?: string;
+  data?: Record<string, unknown>;
+}

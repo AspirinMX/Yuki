@@ -1,0 +1,127 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  clearAuthSession,
+  loadStoredSession,
+  registerSessionExpiredHandler,
+  saveAuthSession,
+  saveCachedUser,
+} from '@/lib/api/client';
+import { dotApi } from '@/lib/api/dot';
+import type { User, UserSettings } from '@/lib/types/api';
+
+interface AuthContextValue {
+  ready: boolean;
+  user: User | null;
+  login: (identifier: string, password: string) => Promise<void>;
+  register: (input: {
+    email: string;
+    username: string;
+    display_name?: string;
+    password: string;
+    invite_code: string;
+  }) => Promise<void>;
+  logout: () => Promise<void>;
+  updateProfile: (payload: { display_name?: string; settings?: UserSettings }) => Promise<User>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    registerSessionExpiredHandler(() => {
+      setUser(null);
+    });
+    return () => registerSessionExpiredHandler(null);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadStoredSession()
+      .then(async (stored) => {
+        if (!active) return;
+        if (!stored.accessToken && !stored.refreshToken) {
+          setUser(null);
+          return;
+        }
+        if (stored.user) {
+          setUser(stored.user);
+        }
+        try {
+          const fresh = await dotApi.getMe();
+          if (active) {
+            setUser(fresh);
+            await saveCachedUser(fresh);
+          }
+        } catch {
+          // 离线启动时保留缓存用户；若是 401 已由拦截器清空会话
+        }
+      })
+      .finally(() => {
+        if (active) setReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = useCallback(async (identifier: string, password: string) => {
+    const tokens = await dotApi.login(identifier, password);
+    await saveAuthSession(tokens);
+    setUser(tokens.user);
+  }, []);
+
+  const register = useCallback(
+    async (input: {
+      email: string;
+      username: string;
+      display_name?: string;
+      password: string;
+      invite_code: string;
+    }) => {
+      const tokens = await dotApi.register(input);
+      await saveAuthSession(tokens);
+      setUser(tokens.user);
+    },
+    [],
+  );
+
+  const logout = useCallback(async () => {
+    await dotApi.logout().catch(() => undefined);
+    await clearAuthSession();
+    setUser(null);
+  }, []);
+
+  const updateProfile = useCallback(
+    async (payload: { display_name?: string; settings?: UserSettings }) => {
+      const updated = await dotApi.updateMe(payload);
+      setUser(updated);
+      await saveCachedUser(updated);
+      return updated;
+    },
+    [],
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({ ready, user, login, register, logout, updateProfile }),
+    [ready, user, login, register, logout, updateProfile],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}
