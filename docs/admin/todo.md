@@ -82,3 +82,21 @@
 2. **部分列表接口的分页总数能力依赖后端增量补齐**：后端 `/admin/invite-codes`、`/admin/runs`、`/admin/tool-calls`、`/admin/audit-logs` 目前仅返回 `{ items }` 未返回 `total`，前端暂采用 Arco `simple` 分页（上/下一页）兜底，后续后端补充 `total` 后可无痛切回完整页码跳转。
 3. **大规模用户场景下的关联显示优化**：当前通过 `useUserDirectory` 缓存前 200 位用户将运行记录、工具审核、安全审计和单用户风控中的内部用户标识转为可读昵称/用户名；当平台用户规模超过 200 人时，建议后端在对应列表接口直接返回关联的用户展示信息或补充按 ID 批量查询接口。
 4. **前端自动化组件/E2E 测试待补充**：当前完成了 TypeScript、ESLint 与生产构建验证，尚未引入 Vitest/Playwright 对关键表单校验与 BFF 鉴权刷新链路做自动化测试。
+
+---
+
+### Round 2（真实后端联调与 Next.js 16 配置修复）— 2026-12-02
+
+#### 本轮改动
+1. **修复 Next.js 16 开发模式两个真实集成问题（`frontend/admin/next.config.ts`）**：
+   - 关闭 `experimental.agentFeedback`，避免 `next dev` 自动改写受控的 `frontend/admin/AGENTS.md`；
+   - 移除 `cacheComponents: true` 与 `partialPrefetching: true`：由于管理后台全部受保护页面均为基于 HttpOnly Cookie 的动态鉴权界面且 `AdminShell` 在鉴权检查期间返回加载态，启用实验性 `partialPrefetching` 会触发 Next.js 16 `instant-unrendered-segment` 报错；移除后全部 10 个路由开发与生产模式均零错误零告警。
+2. **真实前后端 BFF 全链路联调通过**：
+   - 启动 `frontend/admin`（`http://localhost:3001`）对接真实 `cmd/api`（`http://localhost:8080`）：验证未登录重定向 `/ -> /login`、管理员登录签发 `dot_admin_access` / `dot_admin_refresh` HttpOnly Cookie、非管理员账号登录返回 403 并自动吊销临时会话；
+   - 全部 9 个受保护页面（`/`、`/users`、`/invites`、`/templates`、`/runs`、`/tool-calls`、`/settings`、`/risk-policies`、`/audit-logs`）SSR 返回 200 且 dev 日志零错误；
+   - 全部 `/api/backend/admin/*` BFF 代理读写与 CRUD（邀请码生成、助手模板增改删、风控策略下发联动 Xray、审计日志回显）实测通过；
+   - `pnpm --dir frontend/admin exec tsc --noEmit`、`pnpm --dir frontend/admin lint`、`pnpm --dir frontend/admin build` 全部通过。
+
+#### 距离架构设计提案与规范的差距
+1. **浏览器端交互视觉与自动化 E2E 回归待补齐**：服务端 SSR 与 BFF 接口全链路已真机实测通过，后续可引入 Playwright 完成浏览器可视化交互与 Token 401 静默刷新自动化回归。
+2. **列表分页 `total` 与大规模用户目录优化**：同 Round 1，待后端补充 `total` 与关联展示信息后升级。
