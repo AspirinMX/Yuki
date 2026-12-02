@@ -1,5 +1,4 @@
 import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -7,7 +6,6 @@ import {
   ActivityIndicator,
   FlatList,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -29,6 +27,7 @@ import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
 import { dotApi } from '@/lib/api/dot';
 import { formatAssistantLiveStatus } from '@/lib/formatters/chat';
+import { hapticSuccess } from '@/lib/haptics';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -215,9 +214,7 @@ export default function ChatScreen() {
     const body = msg.content_text?.trim();
     if (!body) return;
     await Clipboard.setStringAsync(body);
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-    }
+    hapticSuccess();
     showToast('已复制文字');
   };
 

@@ -1,9 +1,7 @@
-import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   FlatList,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -25,6 +23,7 @@ import {
   formatMessagePreview,
   formatRelativeTime,
 } from '@/lib/formatters/chat';
+import { hapticToggle } from '@/lib/haptics';
 import type { Assistant } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -69,10 +68,8 @@ export default function ChatsScreen() {
 
   const handleTogglePin = async (assistant: Assistant) => {
     setMenuTarget(null);
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    }
     const nextPinned = !assistant.pinned;
+    hapticToggle(nextPinned);
     upsertAssistantLocal({ ...assistant, pinned: nextPinned });
     try {
       const updated = await dotApi.updateAssistant(assistant.id, { pinned: nextPinned });

@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { hapticSegment } from '@/lib/haptics';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
@@ -222,7 +223,13 @@ export function SegmentedPills<T extends string>({
         return (
           <JellyPressable
             key={opt.value}
-            onPress={() => onChange(opt.value)}
+            haptic="none"
+            onPress={() => {
+              if (!active) {
+                hapticSegment();
+                onChange(opt.value);
+              }
+            }}
             style={styles.segmentFlex}
           >
             <View style={styles.segmentItem}>

@@ -22,6 +22,7 @@ import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { dotApi } from '@/lib/api/dot';
+import { hapticToggle } from '@/lib/haptics';
 import { useAuth } from '@/stores/auth-store';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -121,6 +122,7 @@ export default function ProfileScreen() {
 
   const handleTogglePush = async (next: boolean) => {
     if (pushBusy) return;
+    hapticToggle(next);
     setPushBusy(true);
     try {
       if (next) {

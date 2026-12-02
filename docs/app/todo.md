@@ -261,3 +261,32 @@
 3. **修复 3（移除对话消息右侧左滑图标）**：从 `MessageBubble` 中移除透出在消息右侧的 `ReanimatedSwipeable` 图标，保留气泡内引用条与长按操作菜单（回复 / 复制 / 重发）。
 4. **修复 4（「我的」页面大幅重构，去除 Bento）**：将 `src/app/(tabs)/profile.tsx` 重构为纯正 Apple iOS Inset Grouped 设置页（画布居中大头像资料头 + 功能与扩展 / 偏好设置 / 退出登录三组扁平发丝线列表），彻底放弃不适配该场景的 Bento 方格磁贴。
 5. **修复 5（使用线性马达触感替代直接振动）**：封装 `src/lib/haptics.ts`，在 Android 全面改用 `Haptics.performAndroidHapticsAsync(AndroidHaptics.*)`（底层走 `View.performHapticFeedback` 硬件线性马达，彻底消除 `Vibrator.vibrate` 嗡嗡振动），并全量替换旧 `impactAsync`/`selectionAsync`/`notificationAsync` 调用。
+
+#### 本轮改动
+分 5 次独立原子提交完成全部修复：
+1. **Commit 1（`c558c79`）— Android 圆角切换保形修复**：
+   - `src/components/ui/glass-input.tsx`：`SegmentedPills` 改用单持久 Reanimated 弹性滑块（始终持稳 `backgroundColor` + `borderRadius` + `overflow: 'hidden'`），消除动态切换背景色触发 Android Fabric 圆角丢失变方形的问题。
+   - `src/components/schedules/calendar-picker.tsx`：`CalendarMonthPicker` / `MonthDayGridPicker` 的日期选中态与今日底圆改用带 `key` 的独立绝对定位圆角填充层。
+   - `src/components/glass/floating-island-dock.tsx`、`src/app/(tabs)/schedules.tsx`、`src/app/schedule/editor.tsx`、`src/app/assistant/new.tsx`、`src/components/schedules/wheel-time-picker.tsx`、`src/components/chat/glass-composer.tsx`：全站可切换圆角胶囊统一补齐显式尺寸、非空背景切换 `key` 与 `overflow: 'hidden'`。
+2. **Commit 2（`e3eb4b0`）— Android Edge-to-Edge IME 实时跟随**：
+   - 新增 `src/components/ui/ime-provider.tsx`（根级 `ImeProvider` 基于 Reanimated `useAnimatedKeyboard({ isStatusBarTranslucentAndroid: true, isNavigationBarTranslucentAndroid: true })` 逐帧跟踪原生 `WindowInsetsAnimationCompat`，并附 RN `Keyboard` 事件兜底，提供表单通用容器 `ImeAwareView`）。
+   - 新增 `src/components/glass/modal-portal.tsx` 并在 `src/app/_layout.tsx` 挂载 `ImeProvider` 与 `ModalPortalProvider`，使 `src/components/glass/glass-modal.tsx` 渲染于主 Activity 同一 Window 内共享 IME 高度回调与 Android 返回键监听。
+   - 更新 `src/app/chat/[id].tsx`、`src/components/chat/glass-composer.tsx`（悬浮输入岛与倒序消息列表 1:1 跟随 IME 升降，点引用自动聚焦、点 `+` 收起键盘、聚焦输入收起功能盘）及全部表单页（`login.tsx`、`register.tsx`、`assistant/new.tsx`、`assistant/[id]/edit.tsx`、`schedule/editor.tsx`、`mcp/index.tsx`）。
+3. **Commit 3（`ce7c70b`）— 移除对话消息右侧左滑回复图标**：
+   - 更新 `src/components/chat/message-bubble.tsx` 与 `src/app/chat/[id].tsx`，彻底移除包裹透明消息行的 `ReanimatedSwipeable` 与右侧 `swipeReplyCircle` 标志，保留气泡内引用条与长按操作菜单（回复 / 复制 / 重发）。
+4. **Commit 4（`11da897`）— 「我的」页面重构为 Apple Inset Grouped 设置列表**：
+   - 重写 `src/app/(tabs)/profile.tsx`：去除全部 Bento 方格磁贴，改为纯画布居中大头像资料头（含编辑资料胶囊）+ 三组无边框发丝线 Inset Grouped 列表（功能与扩展：MCP 扩展 / 定时任务实时统计 / 我的助手；偏好设置：消息通知开关 / 外观内嵌分段滑块；退出登录独立操作行）。
+   - 同步更新 `docs/app/design-and-guidelines.md` 明确个人中心与设置页遵循 Apple Inset Grouped 规范。
+5. **Commit 5 — Android 硬件线性马达（LRA）触感替换原始振动**：
+   - 新增 `src/lib/haptics.ts`：Android 全量改走 `Haptics.performAndroidHapticsAsync(AndroidHaptics.*)`（`Context_Click` / `Confirm` / `Reject` / `Long_Press` / `Toggle_On` / `Toggle_Off` / `Segment_Tick` / `Segment_Frequent_Tick` + Android API 34/30 分级回退到 `Clock_Tick`/`Context_Click`），彻底消除 `Vibrator.vibrate`；iOS 保持 Taptic Engine。
+   - 全量替换 `jelly-pressable.tsx`、`floating-island-dock.tsx`、`wheel-time-picker.tsx`、`calendar-picker.tsx`、`glass-input.tsx`、`(tabs)/index.tsx`、`(tabs)/schedules.tsx`、`(tabs)/profile.tsx`、`chat/[id].tsx`、`assistant/[id]/schedules.tsx`、`assistant/[id]/index.tsx`、`assistant/new.tsx`、`mcp/index.tsx` 中的触觉调用并补齐分段与开关线性马达反馈。
+   - 同步更新 `docs/app/design-and-guidelines.md` 与 `frontend/app/AGENTS.md` 记录线性马达触感铁律。
+6. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 全仓扫描 `expo-haptics` 仅在 `src/lib/haptics.ts` 单点引入；全仓扫描零残留 `KeyboardAvoidingView`。
+   - Metro（`:8081`）持续在线零报错，待真机连接刷新拉取最新 bundle。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机逐项验收**：请真机验证 5 项修复（分段/日历圆角保形、聊天/弹窗/表单跟随 IME 升降、消息无右侧图标、新「我的」页面排版与线性马达触感手感）。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

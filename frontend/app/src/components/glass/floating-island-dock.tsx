@@ -1,6 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -12,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { hapticSegment, hapticTap } from '@/lib/haptics';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Typography } from '@/theme/tokens';
@@ -77,20 +77,18 @@ export function FloatingIslandDock({
   }, [activeIndex, hoveredIndex, translateX, pillScaleX, pillScaleY]);
 
   const fireSelectionHaptic = useCallback(() => {
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => undefined);
-    }
+    hapticSegment();
   }, []);
 
   const commitTabByIndex = useCallback(
     (idx: number) => {
       const target = TAB_ITEMS[idx];
       if (!target) return;
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      }
       if (target.key !== activeTab) {
+        hapticSegment();
         onSelect(target.key);
+      } else {
+        hapticTap();
       }
     },
     [activeTab, onSelect],
@@ -192,11 +190,11 @@ export function FloatingIslandDock({
                   accessibilityRole="button"
                   accessibilityState={isFocused ? { selected: true } : {}}
                   onPress={() => {
-                    if (Platform.OS !== 'web') {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                    }
                     if (!isFocused) {
+                      hapticSegment();
                       onSelect(item.key);
+                    } else {
+                      hapticTap();
                     }
                   }}
                   style={styles.tabItem}

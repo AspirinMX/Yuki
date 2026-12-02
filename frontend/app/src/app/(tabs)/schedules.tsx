@@ -1,9 +1,7 @@
-import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -31,6 +29,7 @@ import {
   toDateKey,
   type SchedulePreset,
 } from '@/lib/formatters/chat';
+import { hapticToggle } from '@/lib/haptics';
 import type { Assistant, AssistantSchedule } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -166,9 +165,7 @@ export default function GlobalSchedulesScreen() {
   };
 
   const handleToggleEnabled = async (sched: AssistantSchedule, next: boolean) => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-    }
+    hapticToggle(next);
     setItems((prev) => prev.map((s) => (s.id === sched.id ? { ...s, enabled: next } : s)));
     try {
       await dotApi.updateSchedule(sched.id, { enabled: next });

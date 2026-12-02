@@ -24,6 +24,7 @@ import {
   thinkingStyleToEffort,
   type ThinkingStyle,
 } from '@/lib/formatters/chat';
+import { hapticToggle } from '@/lib/haptics';
 import type { AssistantTemplate, MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -329,7 +330,10 @@ export default function NewAssistantScreen() {
               <Text style={[styles.rowLabel, { color: palette.text }]}>联网搜索</Text>
               <Switch
                 value={webSearch}
-                onValueChange={setWebSearch}
+                onValueChange={(val) => {
+                  hapticToggle(val);
+                  setWebSearch(val);
+                }}
                 trackColor={{ false: palette.fillSubtle, true: palette.success }}
                 thumbColor="#FFFFFF"
               />

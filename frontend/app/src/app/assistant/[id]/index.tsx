@@ -21,6 +21,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { dotApi } from '@/lib/api/dot';
+import { hapticToggle } from '@/lib/haptics';
 import type { Assistant, MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -89,6 +90,7 @@ export default function AssistantDetailScreen() {
 
   const handleToggleWebSearch = async (next: boolean) => {
     if (!assistant) return;
+    hapticToggle(next);
     try {
       const updated = await dotApi.updateAssistant(assistant.id, {
         tool_config: { ...assistant.tool_config, tavily_enabled: next },

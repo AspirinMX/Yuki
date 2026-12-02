@@ -1,6 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -9,6 +8,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
+import { hapticSegment, hapticWheelTick } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
 
@@ -55,9 +55,7 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
 
   const handleTick = useCallback((idx: number) => {
     setDraggingIndex(idx);
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => undefined);
-    }
+    hapticWheelTick();
   }, []);
 
   const commitIndex = useCallback(
@@ -136,9 +134,7 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
                   onPress={() => {
                     offsetY.set(withSpring(item * ITEM_HEIGHT, WHEEL_SPRING));
                     lastTick.set(item);
-                    if (Platform.OS !== 'web') {
-                      Haptics.selectionAsync().catch(() => undefined);
-                    }
+                    hapticSegment();
                     setDraggingIndex(null);
                     onChange(item);
                   }}

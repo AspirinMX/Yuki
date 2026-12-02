@@ -59,10 +59,11 @@
 
 - **全面禁用 Android Material 水波纹**（严禁使用 `android_ripple`）。
 - 基于 Reanimated 4 UI 线程 Worklet 封装 **`<JellyPressable>`**，统一三套物理弹簧参数（集中于 `src/theme/motion.ts`）：
-  - `SPRING_JELLY_PRESS`（`damping: 12, stiffness: 320, mass: 0.75`）：按下瞬间非等比轻微压扁（`scaleX: 1.025, scaleY: 0.945`）并触发 `Haptics.impactAsync(Light)`，松手 Q 弹过冲回弹；
+  - `SPRING_JELLY_PRESS`（`damping: 12, stiffness: 320, mass: 0.75`）：按下瞬间非等比轻微压扁（`scaleX: 1.025, scaleY: 0.945`）并触发线性马达触感，松手 Q 弹过冲回弹；
   - `SPRING_ISLAND_MORPH`（`damping: 16, stiffness: 260, mass: 0.9`）：灵动岛展开/收起、底部悬浮菜单与弹窗形变；
   - `SPRING_BUBBLE_POP`（`damping: 14, stiffness: 280, mass: 0.7`）：新到达的短气泡果冻弹入。
-- 尊重系统无障碍设置 `useReducedMotion()`，开启减弱动效时平滑降级为轻柔淡入淡出。
+- **硬件线性马达触感铁律（【强制】）**：统一通过 `src/lib/haptics.ts` 触发触觉反馈；Android 端**严禁**调用 `Haptics.impactAsync` / `selectionAsync` / `notificationAsync`（其底层走 `Vibrator.vibrate` 产生嗡嗡振动），必须全部改走 `Haptics.performAndroidHapticsAsync(AndroidHaptics.*)`（底层走 `View.performHapticFeedback` 硬件 LRA 线性马达，含 API 34/30 分级回退）；iOS 端自动走 Taptic Engine。
+- **尊重系统无障碍设置** `useReducedMotion()`，开启减弱动效时平滑降级为轻柔淡入淡出。
 
 ### 2.4 Bento 布局、同心圆角铁律与零嵌套卡片禁令（【强制】）
 

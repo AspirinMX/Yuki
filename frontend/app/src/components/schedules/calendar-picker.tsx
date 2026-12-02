@@ -1,9 +1,9 @@
-import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { toDateKey } from '@/lib/formatters/chat';
+import { hapticSegment } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
 
@@ -80,9 +80,7 @@ export function CalendarMonthPicker({
     setViewYear(today.getFullYear());
     setViewMonth(today.getMonth());
     onMonthChange?.(today.getFullYear(), today.getMonth());
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => undefined);
-    }
+    hapticSegment();
     onSelectDate(today);
   };
 
@@ -146,9 +144,7 @@ export function CalendarMonthPicker({
               key={key}
               disabled={isDisabled}
               onPress={() => {
-                if (Platform.OS !== 'web') {
-                  Haptics.selectionAsync().catch(() => undefined);
-                }
+                hapticSegment();
                 onSelectDate(cellDate);
               }}
               style={styles.dayCell}
@@ -226,9 +222,7 @@ export function MonthDayGridPicker({ selectedDay, onSelectDay }: MonthDayGridPic
             <Pressable
               key={day}
               onPress={() => {
-                if (Platform.OS !== 'web') {
-                  Haptics.selectionAsync().catch(() => undefined);
-                }
+                hapticSegment();
                 onSelectDay(day);
               }}
               style={styles.domCell}

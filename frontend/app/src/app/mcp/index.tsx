@@ -25,6 +25,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { GlassInput } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
+import { hapticToggle } from '@/lib/haptics';
 import type { MCPServer, ToolSpec } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
@@ -120,6 +121,7 @@ export default function MCPServersScreen() {
   };
 
   const handleToggleEnabled = async (srv: MCPServer, next: boolean) => {
+    hapticToggle(next);
     setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, enabled: next } : s)));
     try {
       await dotApi.updateMCPServer(srv.id, { enabled: next });

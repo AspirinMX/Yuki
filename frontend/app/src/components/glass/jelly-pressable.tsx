@@ -1,7 +1,5 @@
-import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import {
-  Platform,
   Pressable,
   type GestureResponderEvent,
   type StyleProp,
@@ -14,6 +12,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { hapticConfirm, hapticLongPress, hapticTap } from '@/lib/haptics';
 import { SPRING_JELLY_PRESS, SPRING_JELLY_SQUISH } from '@/theme/motion';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -51,12 +50,12 @@ export function JellyPressable({
   }));
 
   const triggerHaptic = () => {
-    if (haptic === 'none' || Platform.OS === 'web') return;
-    const styleEnum =
-      haptic === 'medium'
-        ? Haptics.ImpactFeedbackStyle.Medium
-        : Haptics.ImpactFeedbackStyle.Light;
-    Haptics.impactAsync(styleEnum).catch(() => undefined);
+    if (haptic === 'none') return;
+    if (haptic === 'medium') {
+      hapticConfirm();
+    } else {
+      hapticTap();
+    }
   };
 
   const handlePressIn = () => {
@@ -91,9 +90,7 @@ export function JellyPressable({
 
   const handleLongPress = (event: GestureResponderEvent) => {
     if (disabled || !onLongPress) return;
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-    }
+    hapticLongPress();
     onLongPress(event);
   };
 
