@@ -9,7 +9,7 @@ Load these documents when their trigger branch applies:
 - **`docs/api/`** — read and keep in sync whenever REST endpoints (`openapi.yaml`) or client WebSocket events (`ws-events.yaml`) change. OpenAPI specs live under `docs/api/`, never under `backend/`.
 - **`docs/{phase}/todo.md`** (`m0`, `m1`, `m2`, `m3`, `m4`, `phase2`) — read before every coding round on a phase and update both before and after coding.
 - **[frontend/app/AGENTS.md](frontend/app/AGENTS.md)** — read before modifying the Expo client.
-- **[frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)** — read before modifying the Next.js admin console.
+- **[frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)** & **[docs/admin/frontend-guidelines.md](docs/admin/frontend-guidelines.md)** — read before modifying the Next.js admin console (Arco Design UI system, zero-code-leak copy rules, self-explanatory UI discipline, and structured settings/risk forms).
 
 ## Mandatory Round Workflow
 
