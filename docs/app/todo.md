@@ -214,3 +214,38 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机实测验收**：重点验证底部浮岛拖拽滑选、聊天/定时/MCP/记忆滑动手势、全局定时 Tab 跨助手筛选与聊天滑动引用回复的手感。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 5（精确日历组件 + 滚轮时间选择器 + 定时任务编辑全屏页重构）— 2026-12-02
+
+#### 本轮计划（Plan）
+响应用户真机反馈（“定时任务管理应更精确，需提供日历组件 + 时间滑动选择器；新增/编辑定时任务塞在底部 Sheet 里太长且需要反复滚动，极不合理”）：
+1. **核心精确时间与日历组件（`src/components/schedules/` & `src/lib/formatters/chat.ts`）**：
+   - 新增 `WheelTimePicker`（`wheel-time-picker.tsx`）：基于 RNGH `Gesture.Pan` + Reanimated 4 物理惯性吸附的 24 小时（`00–23`）× 60 分钟（`00–59`）精确到分钟的滚轮时间选择器，逐格跨越触发 `Haptics.selectionAsync()` 机械刻度震动，彻底规避 Android 嵌套 ScrollView 手势冲突，同时提供常用整点快捷跳转。
+   - 新增 `CalendarPicker`（`calendar-picker.tsx`）：包含完整跨月交互日历 `CalendarMonthPicker`（支持切月、回今天、禁用过去日期、任务圆点标记）与 `MonthDayGridPicker`（`1–31` 日月度网格点选）。
+   - 在 `src/lib/formatters/chat.ts` 开放 `1–31` 日 Cron 支持并补充 `doesScheduleFireOnDate` / 日期键解析与共享 `SCHEDULE_PRESETS`。
+2. **废弃底部 Sheet，升级为独立全屏路由 `src/app/schedule/editor.tsx`**：
+   - 删除 `schedule-editor-modal.tsx`，在 `_layout.tsx` 注册独立全屏页 `schedule/editor`；
+   - 顶栏悬浮操作岛（取消 / 标题 / 保存）+ 单层 Bento 布局（无嵌套卡片、无 AI-slop 边框、严格同心圆角）：顶部精确滚轮时间选择器、频率分段器、动态日历/星期/月日选择器、扁平 `GroupedInputRow` 任务名称与内容表单、底部纯色保存按钮。
+3. **全局「定时」Tab 集成日历视图**：
+   - 在 `(tabs)/schedules.tsx` 新增 `列表 / 日历` 切换：日历模式展示当月每日任务圆点，点击任意日期立即筛选该日触发的任务，点 `+` 自动携带当前选中日期进入全屏 `/schedule/editor`；
+   - 更新 `assistant/[id]/schedules.tsx` 同样跳转全屏 `/schedule/editor` 并在聚焦返回时自动刷新。
+
+#### 本轮改动
+1. **精确时间与日历组件**：
+   - 新增 `frontend/app/src/components/schedules/wheel-time-picker.tsx`（`WheelTimePicker`）：`00–23` 时 × `00–59` 分双滚轮（RNGH `Gesture.Pan` + Reanimated 4 惯性吸附 + 逐格 `Haptics.selectionAsync()` 机械震动 + 点击直达 + 常用整点快选），外层包裹 `<View collapsable={false}>` 杜绝 Android 视图展平告警与外层滚动冲突。
+   - 新增 `frontend/app/src/components/schedules/calendar-picker.tsx`（`CalendarMonthPicker` & `MonthDayGridPicker`）：支持跨月翻页、回今天、禁用过去日期、按月动态绘制定时任务圆点以及 `1–31` 日月度网格点选。
+   - 更新 `frontend/app/src/lib/formatters/chat.ts`：月度 Cron 开放 `1–31` 日范围，新增 `toDateKey`、`parseDateKey`、`formatChineseDate`、`doesScheduleFireOnDate` 与共享 `SCHEDULE_PRESETS`。
+2. **全屏定时任务编辑页与日历视图落地**：
+   - 删除底部 Sheet 版 `src/components/schedules/schedule-editor-modal.tsx`，新增独立全屏页面 `src/app/schedule/editor.tsx` 并在 `src/app/_layout.tsx` 注册。
+   - 更新 `src/app/(tabs)/schedules.tsx` 新增 `日历 / 全部列表` 双视图（默认进入直观的日历视图，点选任意日期实时过滤当日任务、点 `+` 携带日期进入全屏编辑页），更新 `src/app/assistant/[id]/schedules.tsx` 跳转全屏页并在返回时自动刷新。
+3. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 边框与旧引用扫描：**CLEAN**
+   - Metro（`:8081`）热重载零报错推送至真机。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机实测验收**：重点验证滚轮时间选择器滑动惯性与刻度震动、跨月日历切换/点选以及全屏定时编辑页的操作流畅度。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

@@ -112,8 +112,10 @@ frontend/app/src/app/
 ├── (tabs)/
 │   ├── _layout.tsx              # 底部悬浮液态玻璃岛屿导航（消息 / 定时 / 我的，支持点击与拖拽滑选）
 │   ├── index.tsx                # 消息（置顶头像条 + 左/右滑手势 Telegram 聊天列表 + `+` 新建入口）
-│   ├── schedules.tsx            # 定时（跨助手全局定时任务中心：筛选 / 快捷预设 / 实时开关 / 滑动操作）
+│   ├── schedules.tsx            # 定时（跨助手全局定时任务中心：列表/日历双视图 / 筛选 / 滑动操作）
 │   └── profile.tsx              # 我的（个人资料 / MCP 扩展 / 通知 / 外观 Bento 页）
+├── schedule/
+│   └── editor.tsx               # 全屏新建/编辑定时任务页（日历选择器 + 滚轮时间选择器，严禁塞进底部 Sheet）
 ├── chat/
 │   └── [id].tsx                 # Telegram 对话页（灵动状态岛 + 空对话快捷提问 + 滑动引用回复 + 回到底部）
 ├── assistant/

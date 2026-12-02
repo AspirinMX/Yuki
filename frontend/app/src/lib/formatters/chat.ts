@@ -111,6 +111,71 @@ const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周�
 
 export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly' | 'once';
 
+export interface SchedulePreset {
+  id: string;
+  label: string;
+  name: string;
+  prompt: string;
+  frequency: ScheduleFrequency;
+  hour: number;
+  minute: number;
+  weekdays?: number[];
+}
+
+export const SCHEDULE_PRESETS: readonly SchedulePreset[] = [
+  {
+    id: 'morning-brief',
+    label: '每日早报 08:30',
+    name: '每日早报',
+    prompt: '帮我整理今天值得关注的重点新闻与天气提醒，简洁发给我。',
+    frequency: 'daily',
+    hour: 8,
+    minute: 30,
+  },
+  {
+    id: 'noon-check',
+    label: '午间小休 12:00',
+    name: '午间小休',
+    prompt: '提醒我按时吃午饭、起身走动放松一下。',
+    frequency: 'weekly',
+    hour: 12,
+    minute: 0,
+    weekdays: [1, 2, 3, 4, 5],
+  },
+  {
+    id: 'night-review',
+    label: '晚间复盘 21:00',
+    name: '晚间复盘',
+    prompt: '问问我今天完成了哪些事，陪我花两分钟整理明天的重点待办。',
+    frequency: 'daily',
+    hour: 21,
+    minute: 0,
+  },
+];
+
+export function toDateKey(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function parseDateKey(key?: string | null): Date | null {
+  if (!key) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key.trim());
+  if (!match) return null;
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatChineseDate(date: Date): string {
+  const now = new Date();
+  const sameYear = date.getFullYear() === now.getFullYear();
+  const weekday = WEEKDAY_LABELS[date.getDay()] ?? '';
+  const base = `${date.getMonth() + 1}月${date.getDate()}日`;
+  return sameYear ? `${base} ${weekday}` : `${date.getFullYear()}年${base} ${weekday}`;
+}
+
 export function buildCronExpression(
   frequency: Exclude<ScheduleFrequency, 'once'>,
   hour: number,
@@ -128,8 +193,26 @@ export function buildCronExpression(
     const days = weekdays.length > 0 ? [...new Set(weekdays)].sort((a, b) => a - b) : [1];
     return `${m} ${h} * * ${days.join(',')}`;
   }
-  const dom = Math.max(1, Math.min(28, Math.floor(dayOfMonth)));
+  const dom = Math.max(1, Math.min(31, Math.floor(dayOfMonth)));
   return `${m} ${h} ${dom} * *`;
+}
+
+export function doesScheduleFireOnDate(sched: AssistantSchedule, date: Date): boolean {
+  if (sched.schedule_type === 'once') {
+    if (!sched.run_at) return false;
+    const target = new Date(sched.run_at);
+    if (Number.isNaN(target.getTime())) return false;
+    return toDateKey(target) === toDateKey(date);
+  }
+
+  const parsed = parseCronToPicker(sched.cron_expr);
+  if (parsed.frequency === 'daily') {
+    return true;
+  }
+  if (parsed.frequency === 'weekly') {
+    return parsed.weekdays.includes(date.getDay());
+  }
+  return parsed.dayOfMonth === date.getDate();
 }
 
 export function formatScheduleHuman(sched: AssistantSchedule): string {
@@ -197,7 +280,7 @@ export function parseCronToPicker(expr?: string): {
       hour,
       minute,
       weekdays: [1, 2, 3, 4, 5],
-      dayOfMonth: Math.max(1, Math.min(28, Number(dom))),
+      dayOfMonth: Math.max(1, Math.min(31, Number(dom))),
     };
   }
   if (dow !== '*') {

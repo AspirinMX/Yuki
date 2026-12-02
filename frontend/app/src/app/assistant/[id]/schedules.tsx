@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -19,16 +19,14 @@ import { GlassConfirmModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
-import {
-  SCHEDULE_PRESETS,
-  ScheduleEditorModal,
-  type SchedulePreset,
-} from '@/components/schedules/schedule-editor-modal';
 import { AppIcon } from '@/components/ui/app-icon';
 import { dotApi } from '@/lib/api/dot';
-import { formatScheduleHuman } from '@/lib/formatters/chat';
+import {
+  formatScheduleHuman,
+  SCHEDULE_PRESETS,
+  type SchedulePreset,
+} from '@/lib/formatters/chat';
 import type { AssistantSchedule } from '@/lib/types/api';
-import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
 
@@ -38,15 +36,10 @@ export default function AssistantSchedulesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
-  const { assistants } = useChat();
 
   const [items, setItems] = useState<AssistantSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editing, setEditing] = useState<AssistantSchedule | null>(null);
-  const [presetDraft, setPresetDraft] = useState<SchedulePreset | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<AssistantSchedule | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -66,33 +59,33 @@ export default function AssistantSchedulesScreen() {
     [assistantId],
   );
 
-  useEffect(() => {
-    if (!assistantId) return;
-    let active = true;
-    dotApi
-      .listSchedules(assistantId)
-      .then((res) => {
-        if (active) setItems(res.items ?? []);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [assistantId]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadList(false);
+    }, [loadList]),
+  );
 
-  const openCreate = (preset: SchedulePreset | null = null) => {
-    setEditing(null);
-    setPresetDraft(preset);
-    setEditorOpen(true);
+  const openCreate = (preset?: SchedulePreset) => {
+    if (!assistantId) return;
+    router.push({
+      pathname: '/schedule/editor',
+      params: {
+        assistantId,
+        locked: '1',
+        ...(preset ? { presetId: preset.id } : {}),
+      },
+    });
   };
 
   const openEdit = (sched: AssistantSchedule) => {
-    setEditing(sched);
-    setPresetDraft(null);
-    setEditorOpen(true);
+    router.push({
+      pathname: '/schedule/editor',
+      params: {
+        scheduleId: sched.id,
+        assistantId: sched.assistant_id,
+        locked: '1',
+      },
+    });
   };
 
   const handleToggleEnabled = async (sched: AssistantSchedule, next: boolean) => {
@@ -141,7 +134,7 @@ export default function AssistantSchedulesScreen() {
         <Text style={[styles.titlePillText, { color: palette.text }]}>定时任务</Text>
       </LiquidGlassSurface>
 
-      <JellyPressable compact onPress={() => openCreate(null)}>
+      <JellyPressable compact onPress={() => openCreate()}>
         <LiquidGlassSurface
           variant="island"
           radius={Radii.pill}
@@ -210,7 +203,7 @@ export default function AssistantSchedulesScreen() {
               ))}
             </View>
 
-            <JellyPressable onPress={() => openCreate(null)}>
+            <JellyPressable onPress={() => openCreate()}>
               <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
                 <Text style={styles.emptyBtnText}>添加定时任务</Text>
               </View>
@@ -295,16 +288,6 @@ export default function AssistantSchedulesScreen() {
           ))
         )}
       </ScrollView>
-
-      <ScheduleEditorModal
-        visible={editorOpen}
-        editing={editing}
-        assistants={assistants}
-        lockedAssistantId={assistantId}
-        initialPreset={presetDraft}
-        onClose={() => setEditorOpen(false)}
-        onSaved={() => void loadList(false)}
-      />
 
       <GlassConfirmModal
         visible={deleteTarget !== null}

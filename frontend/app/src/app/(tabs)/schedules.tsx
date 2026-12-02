@@ -18,19 +18,30 @@ import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
 import { GlassConfirmModal } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import {
-  SCHEDULE_PRESETS,
-  ScheduleEditorModal,
-  type SchedulePreset,
-} from '@/components/schedules/schedule-editor-modal';
+import { CalendarMonthPicker } from '@/components/schedules/calendar-picker';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
+import { SegmentedPills } from '@/components/ui/glass-input';
 import { dotApi } from '@/lib/api/dot';
-import { formatScheduleHuman } from '@/lib/formatters/chat';
+import {
+  doesScheduleFireOnDate,
+  formatChineseDate,
+  formatScheduleHuman,
+  SCHEDULE_PRESETS,
+  toDateKey,
+  type SchedulePreset,
+} from '@/lib/formatters/chat';
 import type { Assistant, AssistantSchedule } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
+
+type ScheduleViewMode = 'calendar' | 'list';
+
+const VIEW_MODE_OPTIONS: readonly { value: ScheduleViewMode; label: string }[] = [
+  { value: 'calendar', label: '日历' },
+  { value: 'list', label: '全部列表' },
+];
 
 export default function GlobalSchedulesScreen() {
   const { palette } = useAppTheme();
@@ -54,11 +65,15 @@ export default function GlobalSchedulesScreen() {
   const [items, setItems] = useState<AssistantSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [viewMode, setViewMode] = useState<ScheduleViewMode>('calendar');
   const [filterAssistantId, setFilterAssistantId] = useState<string>('all');
 
-  const [editorOpen, setEditorOpen] = useState(false);
-  const [editing, setEditing] = useState<AssistantSchedule | null>(null);
-  const [presetDraft, setPresetDraft] = useState<SchedulePreset | null>(null);
+  const [selectedDate, setSelectedDate] = useState<Date>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
+  const [calendarYear, setCalendarYear] = useState(() => new Date().getFullYear());
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date().getMonth());
 
   const [deleteTarget, setDeleteTarget] = useState<AssistantSchedule | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -82,7 +97,7 @@ export default function GlobalSchedulesScreen() {
     }, [loadAll]),
   );
 
-  const filteredItems = useMemo(() => {
+  const assistantScopedItems = useMemo(() => {
     const base =
       filterAssistantId === 'all'
         ? items
@@ -93,21 +108,61 @@ export default function GlobalSchedulesScreen() {
     });
   }, [items, filterAssistantId]);
 
+  const markedDateKeys = useMemo(() => {
+    const set = new Set<string>();
+    const activeScheds = assistantScopedItems.filter((s) => s.enabled);
+    if (activeScheds.length === 0) return set;
+
+    const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const d = new Date(calendarYear, calendarMonth, day);
+      if (activeScheds.some((s) => doesScheduleFireOnDate(s, d))) {
+        set.add(toDateKey(d));
+      }
+    }
+    return set;
+  }, [assistantScopedItems, calendarMonth, calendarYear]);
+
+  const displayedItems = useMemo(() => {
+    if (viewMode === 'list') return assistantScopedItems;
+    return assistantScopedItems.filter((s) => doesScheduleFireOnDate(s, selectedDate));
+  }, [assistantScopedItems, selectedDate, viewMode]);
+
   const enabledCount = useMemo(
     () => items.filter((s) => s.enabled).length,
     [items],
   );
 
-  const openCreate = (preset: SchedulePreset | null = null) => {
-    setEditing(null);
-    setPresetDraft(preset);
-    setEditorOpen(true);
+  const defaultCreateAssistantId =
+    filterAssistantId !== 'all' ? filterAssistantId : activeAssistants[0]?.id;
+
+  const openCreate = (preset?: SchedulePreset) => {
+    const today = new Date();
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const useDateParam =
+      !preset &&
+      viewMode === 'calendar' &&
+      selectedDate.getTime() >= todayStart.getTime() &&
+      toDateKey(selectedDate) !== toDateKey(todayStart);
+
+    router.push({
+      pathname: '/schedule/editor',
+      params: {
+        assistantId: defaultCreateAssistantId,
+        ...(preset ? { presetId: preset.id } : {}),
+        ...(useDateParam ? { date: toDateKey(selectedDate) } : {}),
+      },
+    });
   };
 
   const openEdit = (sched: AssistantSchedule) => {
-    setEditing(sched);
-    setPresetDraft(null);
-    setEditorOpen(true);
+    router.push({
+      pathname: '/schedule/editor',
+      params: {
+        scheduleId: sched.id,
+        assistantId: sched.assistant_id,
+      },
+    });
   };
 
   const handleToggleEnabled = async (sched: AssistantSchedule, next: boolean) => {
@@ -134,8 +189,103 @@ export default function GlobalSchedulesScreen() {
     }
   };
 
-  const defaultCreateAssistantId =
-    filterAssistantId !== 'all' ? filterAssistantId : activeAssistants[0]?.id;
+  const renderScheduleCard = (sched: AssistantSchedule) => {
+    const owner = assistantMap.get(sched.assistant_id);
+    return (
+      <View key={sched.id} style={styles.swipeContainer}>
+        <ReanimatedSwipeable
+          friction={2}
+          overshootLeft={false}
+          overshootRight={false}
+          renderLeftActions={(_progress, _translation, swipeable) => (
+            <Pressable
+              onPress={() => {
+                swipeable.close();
+                void handleToggleEnabled(sched, !sched.enabled);
+              }}
+              style={[
+                styles.swipeActionLeft,
+                {
+                  backgroundColor: sched.enabled ? palette.textTertiary : palette.success,
+                },
+              ]}
+            >
+              <AppIcon name={sched.enabled ? 'stop' : 'check'} size={19} color="#FFFFFF" />
+              <Text style={styles.swipeActionText}>{sched.enabled ? '暂停' : '启用'}</Text>
+            </Pressable>
+          )}
+          renderRightActions={(_progress, _translation, swipeable) => (
+            <Pressable
+              onPress={() => {
+                swipeable.close();
+                setDeleteTarget(sched);
+              }}
+              style={[styles.swipeActionRight, { backgroundColor: palette.danger }]}
+            >
+              <AppIcon name="trash" size={19} color="#FFFFFF" />
+              <Text style={styles.swipeActionText}>删除</Text>
+            </Pressable>
+          )}
+        >
+          <BentoCard padding={14} onPress={() => openEdit(sched)}>
+            <View style={styles.schedTop}>
+              <View style={styles.schedLeft}>
+                <Text
+                  style={[
+                    styles.schedTime,
+                    { color: sched.enabled ? palette.text : palette.textTertiary },
+                  ]}
+                >
+                  {formatScheduleHuman(sched)}
+                </Text>
+                <Text numberOfLines={1} style={[styles.schedName, { color: palette.text }]}>
+                  {sched.name}
+                </Text>
+              </View>
+
+              <Switch
+                value={sched.enabled}
+                onValueChange={(val) => void handleToggleEnabled(sched, val)}
+                trackColor={{ false: palette.fillSubtle, true: palette.success }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <Text
+              numberOfLines={2}
+              style={[styles.schedPayload, { color: palette.textSecondary }]}
+            >
+              {sched.prompt_payload}
+            </Text>
+
+            {owner ? (
+              <View style={styles.cardFooter}>
+                <JellyPressable
+                  compact
+                  onPress={() =>
+                    router.push({ pathname: '/chat/[id]', params: { id: owner.id } })
+                  }
+                >
+                  <View
+                    style={[styles.ownerChip, { backgroundColor: palette.fillSecondary }]}
+                  >
+                    <AvatarBadge name={owner.name} seed={owner.id} size={18} />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.ownerName, { color: palette.textSecondary }]}
+                    >
+                      {owner.name}
+                    </Text>
+                    <AppIcon name="chevron-right" size={12} color={palette.textTertiary} />
+                  </View>
+                </JellyPressable>
+              </View>
+            ) : null}
+          </BentoCard>
+        </ReanimatedSwipeable>
+      </View>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -155,7 +305,7 @@ export default function GlobalSchedulesScreen() {
           />
         }
       >
-        {/* 顶栏标题 + 活跃计数 + 快速新建 */}
+        {/* 顶栏标题 + 活跃计数 + 全屏新建入口 */}
         <View style={styles.topRow}>
           <View style={styles.titleCluster}>
             <Text style={[styles.screenTitle, { color: palette.text }]}>定时</Text>
@@ -169,13 +319,22 @@ export default function GlobalSchedulesScreen() {
           </View>
 
           {activeAssistants.length > 0 ? (
-            <JellyPressable compact onPress={() => openCreate(null)}>
+            <JellyPressable compact onPress={() => openCreate()}>
               <View style={[styles.addBtn, { backgroundColor: palette.cardSurface }]}>
                 <AppIcon name="plus" size={20} color={palette.accent} />
               </View>
             </JellyPressable>
           ) : null}
         </View>
+
+        {activeAssistants.length > 0 ? (
+          <SegmentedPills
+            options={VIEW_MODE_OPTIONS}
+            value={viewMode}
+            onChange={setViewMode}
+            outerRadius={Radii.control}
+          />
+        ) : null}
 
         {/* 按助手快速筛选条 */}
         {activeAssistants.length > 1 ? (
@@ -254,174 +413,84 @@ export default function GlobalSchedulesScreen() {
               </View>
             </JellyPressable>
           </View>
-        ) : filteredItems.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <View style={[styles.emptyIcon, { backgroundColor: palette.warningSoft }]}>
-              <AppIcon name="clock" size={28} color={palette.warning} />
-            </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
-
-            <View style={styles.quickPresetCol}>
-              {SCHEDULE_PRESETS.map((preset) => (
-                <JellyPressable
-                  key={preset.id}
-                  onPress={() => openCreate(preset)}
-                  style={styles.fullWidth}
-                >
-                  <View
-                    style={[styles.quickPresetRow, { backgroundColor: palette.cardSurface }]}
-                  >
-                    <View style={styles.quickPresetMeta}>
-                      <Text style={[styles.quickPresetTitle, { color: palette.text }]}>
-                        {preset.label}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.quickPresetSub, { color: palette.textSecondary }]}
-                      >
-                        {preset.prompt}
-                      </Text>
-                    </View>
-                    <AppIcon name="plus" size={18} color={palette.accent} />
-                  </View>
-                </JellyPressable>
-              ))}
-            </View>
-
-            <JellyPressable onPress={() => openCreate(null)}>
-              <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.emptyPrimaryText}>自定义定时任务</Text>
-              </View>
-            </JellyPressable>
-          </View>
         ) : (
-          filteredItems.map((sched) => {
-            const owner = assistantMap.get(sched.assistant_id);
-            return (
-              <View key={sched.id} style={styles.swipeContainer}>
-                <ReanimatedSwipeable
-                  friction={2}
-                  overshootLeft={false}
-                  overshootRight={false}
-                  renderLeftActions={(_progress, _translation, swipeable) => (
-                    <Pressable
-                      onPress={() => {
-                        swipeable.close();
-                        void handleToggleEnabled(sched, !sched.enabled);
-                      }}
-                      style={[
-                        styles.swipeActionLeft,
-                        {
-                          backgroundColor: sched.enabled
-                            ? palette.textTertiary
-                            : palette.success,
-                        },
-                      ]}
-                    >
-                      <AppIcon
-                        name={sched.enabled ? 'stop' : 'check'}
-                        size={19}
-                        color="#FFFFFF"
-                      />
-                      <Text style={styles.swipeActionText}>
-                        {sched.enabled ? '暂停' : '启用'}
-                      </Text>
-                    </Pressable>
-                  )}
-                  renderRightActions={(_progress, _translation, swipeable) => (
-                    <Pressable
-                      onPress={() => {
-                        swipeable.close();
-                        setDeleteTarget(sched);
-                      }}
-                      style={[styles.swipeActionRight, { backgroundColor: palette.danger }]}
-                    >
-                      <AppIcon name="trash" size={19} color="#FFFFFF" />
-                      <Text style={styles.swipeActionText}>删除</Text>
-                    </Pressable>
-                  )}
-                >
-                  <BentoCard padding={14} onPress={() => openEdit(sched)}>
-                    <View style={styles.schedTop}>
-                      <View style={styles.schedLeft}>
-                        <Text
+          <>
+            {/* 日历视图卡片 */}
+            {viewMode === 'calendar' ? (
+              <BentoCard padding={14}>
+                <CalendarMonthPicker
+                  selectedDate={selectedDate}
+                  markedDateKeys={markedDateKeys}
+                  onSelectDate={setSelectedDate}
+                  onMonthChange={(y, m) => {
+                    setCalendarYear(y);
+                    setCalendarMonth(m);
+                  }}
+                />
+              </BentoCard>
+            ) : null}
+
+            {viewMode === 'calendar' ? (
+              <View style={styles.daySectionHeader}>
+                <Text style={[styles.daySectionTitle, { color: palette.textSecondary }]}>
+                  {formatChineseDate(selectedDate)}
+                </Text>
+                <JellyPressable compact onPress={() => openCreate()}>
+                  <Text style={[styles.dayAddLink, { color: palette.accent }]}>+ 新建</Text>
+                </JellyPressable>
+              </View>
+            ) : null}
+
+            {displayedItems.length === 0 ? (
+              assistantScopedItems.length === 0 ? (
+                <View style={styles.emptyBoxCompact}>
+                  <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
+                  <View style={styles.quickPresetCol}>
+                    {SCHEDULE_PRESETS.map((preset) => (
+                      <JellyPressable
+                        key={preset.id}
+                        onPress={() => openCreate(preset)}
+                        style={styles.fullWidth}
+                      >
+                        <View
                           style={[
-                            styles.schedTime,
-                            { color: sched.enabled ? palette.text : palette.textTertiary },
+                            styles.quickPresetRow,
+                            { backgroundColor: palette.cardSurface },
                           ]}
                         >
-                          {formatScheduleHuman(sched)}
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.schedName, { color: palette.text }]}
-                        >
-                          {sched.name}
-                        </Text>
-                      </View>
-
-                      <Switch
-                        value={sched.enabled}
-                        onValueChange={(val) => void handleToggleEnabled(sched, val)}
-                        trackColor={{ false: palette.fillSubtle, true: palette.success }}
-                        thumbColor="#FFFFFF"
-                      />
-                    </View>
-
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.schedPayload, { color: palette.textSecondary }]}
-                    >
-                      {sched.prompt_payload}
-                    </Text>
-
-                    {owner ? (
-                      <View style={styles.cardFooter}>
-                        <JellyPressable
-                          compact
-                          onPress={() =>
-                            router.push({ pathname: '/chat/[id]', params: { id: owner.id } })
-                          }
-                        >
-                          <View
-                            style={[
-                              styles.ownerChip,
-                              { backgroundColor: palette.fillSecondary },
-                            ]}
-                          >
-                            <AvatarBadge name={owner.name} seed={owner.id} size={18} />
+                          <View style={styles.quickPresetMeta}>
+                            <Text style={[styles.quickPresetTitle, { color: palette.text }]}>
+                              {preset.label}
+                            </Text>
                             <Text
                               numberOfLines={1}
-                              style={[styles.ownerName, { color: palette.textSecondary }]}
+                              style={[
+                                styles.quickPresetSub,
+                                { color: palette.textSecondary },
+                              ]}
                             >
-                              {owner.name}
+                              {preset.prompt}
                             </Text>
-                            <AppIcon
-                              name="chevron-right"
-                              size={12}
-                              color={palette.textTertiary}
-                            />
                           </View>
-                        </JellyPressable>
-                      </View>
-                    ) : null}
-                  </BentoCard>
-                </ReanimatedSwipeable>
-              </View>
-            );
-          })
+                          <AppIcon name="plus" size={18} color={palette.accent} />
+                        </View>
+                      </JellyPressable>
+                    ))}
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.dayEmptyBox}>
+                  <Text style={[styles.dayEmptyText, { color: palette.textSecondary }]}>
+                    该日暂无安排的定时任务
+                  </Text>
+                </View>
+              )
+            ) : (
+              displayedItems.map(renderScheduleCard)
+            )}
+          </>
         )}
       </ScrollView>
-
-      <ScheduleEditorModal
-        visible={editorOpen}
-        editing={editing}
-        assistants={activeAssistants}
-        initialAssistantId={defaultCreateAssistantId}
-        initialPreset={presetDraft}
-        onClose={() => setEditorOpen(false)}
-        onSaved={() => void loadAll(false)}
-      />
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
@@ -503,7 +572,12 @@ const styles = StyleSheet.create({
   emptyBox: {
     alignItems: 'center',
     gap: 14,
-    paddingTop: 32,
+    paddingTop: 52,
+  },
+  emptyBoxCompact: {
+    alignItems: 'center',
+    gap: 12,
+    paddingTop: 12,
   },
   emptyIcon: {
     width: 60,
@@ -513,13 +587,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyTitle: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: '600',
+  },
+  daySectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
+    marginTop: 2,
+  },
+  daySectionTitle: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  dayAddLink: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  dayEmptyBox: {
+    paddingVertical: 28,
+    alignItems: 'center',
+  },
+  dayEmptyText: {
+    fontSize: 14,
   },
   quickPresetCol: {
     width: '100%',
     gap: 10,
-    marginTop: 4,
   },
   fullWidth: {
     width: '100%',
