@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -16,7 +15,7 @@ import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
-import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
+import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import {
@@ -27,7 +26,10 @@ import {
 import type { MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const CARD_PAD = 14;
+const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
 export default function NewAssistantScreen() {
   const { palette } = useAppTheme();
@@ -126,41 +128,44 @@ export default function NewAssistantScreen() {
             paddingTop: insets.top + 68,
             paddingHorizontal: 16,
             paddingBottom: insets.bottom + 36,
-            gap: 12,
+            gap: 14,
           }}
         >
-          <BentoCard padding={16} contentStyle={styles.cardStack}>
-            <GlassInput
+          <BentoCard padding={0} radius={Radii.card}>
+            <GroupedInputRow
               label="名字"
               placeholder="如 晨间播报员、旅行搭子"
               value={name}
               onChangeText={setName}
             />
-            <GlassInput
+            <GroupedInputRow
               label="简介"
               placeholder="一句话介绍 TA 的专长"
               value={bio}
               onChangeText={setBio}
             />
-            <GlassInput
+            <GroupedInputRow
               label="性格与设定"
               placeholder="描述你希望 TA 的说话风格与擅长方向"
               multiline
               value={prompt}
               onChangeText={setPrompt}
+              isLast
             />
           </BentoCard>
 
-          <BentoCard padding={16} contentStyle={styles.cardStack}>
+          <BentoCard padding={CARD_PAD} contentStyle={styles.cardStack}>
             <View style={styles.rowBetween}>
               <Text style={[styles.rowLabel, { color: palette.text }]}>联网搜索</Text>
               <Switch
                 value={webSearch}
                 onValueChange={setWebSearch}
-                trackColor={{ false: palette.divider, true: palette.success }}
+                trackColor={{ false: palette.fillSubtle, true: palette.success }}
                 thumbColor="#FFFFFF"
               />
             </View>
+
+            <View style={[styles.inlineSep, { backgroundColor: palette.divider }]} />
 
             <View style={styles.styleBlock}>
               <Text style={[styles.subLabel, { color: palette.textSecondary }]}>思考风格</Text>
@@ -168,46 +173,50 @@ export default function NewAssistantScreen() {
                 options={THINKING_STYLE_OPTIONS}
                 value={thinking}
                 onChange={setThinking}
+                outerRadius={CARD_INNER_RADIUS}
               />
             </View>
           </BentoCard>
 
           {mcpServers.length > 0 ? (
-            <BentoCard padding={16} contentStyle={styles.cardStack}>
-              <Text style={[styles.rowLabel, { color: palette.text }]}>启用 MCP 扩展</Text>
-              <View style={styles.chipWrap}>
-                {mcpServers.map((srv) => {
+            <View style={styles.sectionGroup}>
+              <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
+                启用 MCP 扩展
+              </Text>
+              <BentoCard padding={0} radius={Radii.card}>
+                {mcpServers.map((srv, idx) => {
                   const selected = selectedMcpIds.includes(srv.id);
+                  const isLast = idx === mcpServers.length - 1;
                   return (
-                    <JellyPressable key={srv.id} onPress={() => toggleMcp(srv.id)}>
-                      <View
-                        style={[
-                          styles.mcpChip,
-                          {
-                            backgroundColor: selected ? palette.accentSoft : palette.divider,
-                            borderColor: selected ? palette.accent : 'transparent',
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name={selected ? 'check' : 'extension'}
-                          size={14}
-                          color={selected ? palette.accent : palette.textSecondary}
+                    <View key={srv.id}>
+                      <JellyPressable onPress={() => toggleMcp(srv.id)}>
+                        <View style={styles.mcpRow}>
+                          <AppIcon
+                            name="extension"
+                            size={18}
+                            color={selected ? palette.accent : palette.textSecondary}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.mcpRowText, { color: palette.text }]}
+                          >
+                            {srv.name}
+                          </Text>
+                          {selected ? (
+                            <AppIcon name="check" size={18} color={palette.accent} />
+                          ) : null}
+                        </View>
+                      </JellyPressable>
+                      {!isLast ? (
+                        <View
+                          style={[styles.mcpDivider, { backgroundColor: palette.divider }]}
                         />
-                        <Text
-                          style={[
-                            styles.mcpChipText,
-                            { color: selected ? palette.accent : palette.text },
-                          ]}
-                        >
-                          {srv.name}
-                        </Text>
-                      </View>
-                    </JellyPressable>
+                      ) : null}
+                    </View>
                   );
                 })}
-              </View>
-            </BentoCard>
+              </BentoCard>
+            </View>
           ) : null}
 
           {errorMsg ? (
@@ -220,14 +229,9 @@ export default function NewAssistantScreen() {
             haptic="medium"
             style={styles.submitWrap}
           >
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.submitBtn}
-            >
+            <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.submitText}>{saving ? '创建中…' : '创建并开始聊天'}</Text>
-            </LinearGradient>
+            </View>
           </JellyPressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -268,7 +272,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   cardStack: {
-    gap: 14,
+    gap: 12,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -276,51 +280,60 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   rowLabel: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '600',
   },
+  inlineSep: {
+    height: StyleSheet.hairlineWidth,
+  },
   subLabel: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
     marginBottom: 8,
   },
   styleBlock: {
-    marginTop: 2,
+    gap: 0,
   },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  sectionGroup: {
     gap: 8,
   },
-  mcpChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
-  },
-  mcpChipText: {
+  sectionHeader: {
     fontSize: 13,
     fontWeight: '600',
+    marginLeft: 12,
+  },
+  mcpRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    height: 50,
+  },
+  mcpRowText: {
+    flex: 1,
+    fontSize: 15.5,
+    fontWeight: '500',
+  },
+  mcpDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 46,
   },
   errorText: {
     fontSize: 13,
     textAlign: 'center',
   },
   submitWrap: {
-    marginTop: 6,
+    marginTop: 4,
   },
   submitBtn: {
     height: 50,
-    borderRadius: Radii.pill,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

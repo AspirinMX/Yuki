@@ -426,8 +426,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingLeft: 5,
+    paddingRight: 14,
+    paddingVertical: 5,
   },
   titleMeta: {
     flex: 1,

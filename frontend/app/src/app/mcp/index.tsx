@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -11,7 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
-import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
+import {
+  GlassConfirmModal,
+  GlassModal,
+  MODAL_INNER_RADIUS,
+} from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -21,7 +24,10 @@ import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import type { MCPServer, ToolSpec } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const CARD_PAD = 14;
+const SRV_ICON_RADIUS = concentric(Radii.card, CARD_PAD);
 
 function slugifyServerName(name: string): string {
   return name
@@ -219,24 +225,22 @@ export default function MCPServersScreen() {
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
         ) : servers.length === 0 ? (
-          <BentoCard padding={28}>
-            <View style={styles.emptyBox}>
-              <View style={[styles.emptyIcon, { backgroundColor: palette.purpleSoft }]}>
-                <AppIcon name="extension" size={26} color={palette.purple} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有 MCP 扩展</Text>
-              <JellyPressable onPress={openCreate}>
-                <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
-                  <Text style={styles.emptyBtnText}>添加 MCP 扩展</Text>
-                </View>
-              </JellyPressable>
+          <View style={styles.emptyBox}>
+            <View style={[styles.emptyIcon, { backgroundColor: palette.purpleSoft }]}>
+              <AppIcon name="extension" size={26} color={palette.purple} />
             </View>
-          </BentoCard>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有 MCP 扩展</Text>
+            <JellyPressable onPress={openCreate}>
+              <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
+                <Text style={styles.emptyBtnText}>添加 MCP 扩展</Text>
+              </View>
+            </JellyPressable>
+          </View>
         ) : (
           servers.map((srv) => {
             const discovered = toolsForServer(srv);
             return (
-              <BentoCard key={srv.id} padding={16} onPress={() => openEdit(srv)}>
+              <BentoCard key={srv.id} padding={CARD_PAD} onPress={() => openEdit(srv)}>
                 <View style={styles.cardTop}>
                   <View style={[styles.srvIcon, { backgroundColor: palette.purpleSoft }]}>
                     <AppIcon name="extension" size={20} color={palette.purple} />
@@ -263,7 +267,7 @@ export default function MCPServersScreen() {
                   <Switch
                     value={srv.enabled}
                     onValueChange={(val) => void handleToggleEnabled(srv, val)}
-                    trackColor={{ false: palette.divider, true: palette.success }}
+                    trackColor={{ false: palette.fillSubtle, true: palette.success }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
@@ -273,7 +277,7 @@ export default function MCPServersScreen() {
                     {discovered.slice(0, 6).map((t) => (
                       <View
                         key={t}
-                        style={[styles.toolChip, { backgroundColor: palette.divider }]}
+                        style={[styles.toolChip, { backgroundColor: palette.fillSecondary }]}
                       >
                         <Text style={[styles.toolChipText, { color: palette.textSecondary }]}>
                           {t}
@@ -360,14 +364,9 @@ export default function MCPServersScreen() {
           ) : null}
 
           <JellyPressable onPress={() => void handleSave()} disabled={saving} haptic="medium">
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.saveBtn}
-            >
+            <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.saveBtnText}>{saving ? '保存中…' : '保存'}</Text>
-            </LinearGradient>
+            </View>
           </JellyPressable>
         </ScrollView>
       </GlassModal>
@@ -419,23 +418,24 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+    paddingTop: 72,
   },
   emptyIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   emptyBtn: {
-    height: 42,
-    paddingHorizontal: 20,
-    borderRadius: Radii.pill,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
   srvIcon: {
     width: 42,
     height: 42,
-    borderRadius: Radii.inner,
+    borderRadius: SRV_ICON_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -493,9 +493,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   toolChip: {
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: Radii.pill,
+    borderRadius: 8,
   },
   toolChipText: {
     fontSize: 11.5,
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     height: 48,
-    borderRadius: Radii.pill,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,

@@ -1,7 +1,6 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -18,6 +17,21 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { dotApi } from '@/lib/api/dot';
 import type { MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
+import { concentric } from '@/theme/tokens';
+
+// 同心圆角几何推导：
+// 1. 底部输入岛：按钮直径 36 (R=18)，均匀内边距 6，1px 玻璃描边 -> R_outer = 18 + 6 + 1 = 25
+const COMPOSER_PAD = 6;
+const CIRCLE_BTN_SIZE = 36;
+const COMPOSER_OUTER_RADIUS = CIRCLE_BTN_SIZE / 2 + COMPOSER_PAD + 1;
+// 2. 快捷功能盘：R_outer = 25 (1px 描边内径 24)，内边距 12 -> 子图标 R = concentric(24, 12) = 12
+const TRAY_OUTER_RADIUS = 25;
+const TRAY_PAD = 12;
+const TRAY_ICON_RADIUS = concentric(TRAY_OUTER_RADIUS - 1, TRAY_PAD);
+// 3. 待发附件胶囊：R_outer = 16 (1px 描边内径 15)，内边距 5 -> 缩略图 R = concentric(15, 5) = 10
+const ATTACH_OUTER_RADIUS = 16;
+const ATTACH_PAD = 5;
+const ATTACH_THUMB_RADIUS = concentric(ATTACH_OUTER_RADIUS - 1, ATTACH_PAD);
 
 export interface PendingAttachment {
   assetId: string;
@@ -168,7 +182,7 @@ export function GlassComposer({
         >
           <LiquidGlassSurface
             variant="island"
-            radius={24}
+            radius={TRAY_OUTER_RADIUS}
             floating
             contentStyle={styles.trayGrid}
           >
@@ -213,7 +227,7 @@ export function GlassComposer({
               }}
               style={styles.trayItem}
             >
-              <View style={[styles.trayIcon, { backgroundColor: palette.divider }]}>
+              <View style={[styles.trayIcon, { backgroundColor: palette.fillSubtle }]}>
                 <AppIcon name="sparkles" size={20} color={palette.text} />
               </View>
               <Text style={[styles.trayLabel, { color: palette.text }]}>新话题</Text>
@@ -232,7 +246,7 @@ export function GlassComposer({
             <LiquidGlassSurface
               key={att.assetId}
               variant="chip"
-              radius={16}
+              radius={ATTACH_OUTER_RADIUS}
               floating
               contentStyle={styles.attachChip}
             >
@@ -259,7 +273,7 @@ export function GlassComposer({
 
       <LiquidGlassSurface
         variant="island"
-        radius={28}
+        radius={COMPOSER_OUTER_RADIUS}
         floating
         interactive
         contentStyle={styles.composerRow}
@@ -267,13 +281,12 @@ export function GlassComposer({
         <JellyPressable
           compact
           onPress={() => setMenuOpen((prev) => !prev)}
-          style={styles.leftBtn}
         >
           <View
             style={[
               styles.iconCircle,
               {
-                backgroundColor: menuOpen ? palette.accentSoft : palette.divider,
+                backgroundColor: menuOpen ? palette.accentSoft : palette.fillSubtle,
               },
             ]}
           >
@@ -304,20 +317,18 @@ export function GlassComposer({
           onPress={() => void handleSubmit()}
           haptic="medium"
         >
-          <LinearGradient
-            colors={
-              canSend
-                ? [palette.accentGradient[0], palette.accentGradient[1]]
-                : [palette.divider, palette.divider]
-            }
-            style={styles.sendCircle}
+          <View
+            style={[
+              styles.sendCircle,
+              { backgroundColor: canSend ? palette.accent : palette.fillSubtle },
+            ]}
           >
             <AppIcon
               name="send"
               size={18}
               color={canSend ? '#FFFFFF' : palette.textTertiary}
             />
-          </LinearGradient>
+          </View>
         </JellyPressable>
       </LiquidGlassSurface>
     </View>
@@ -335,8 +346,7 @@ const styles = StyleSheet.create({
   trayGrid: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingVertical: 14,
-    paddingHorizontal: 8,
+    padding: TRAY_PAD,
   },
   trayItem: {
     alignItems: 'center',
@@ -346,7 +356,7 @@ const styles = StyleSheet.create({
   trayIcon: {
     width: 44,
     height: 44,
-    borderRadius: 15,
+    borderRadius: TRAY_ICON_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -362,13 +372,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    padding: ATTACH_PAD,
+    paddingRight: 10,
   },
   attachThumb: {
     width: 24,
     height: 24,
-    borderRadius: 6,
+    borderRadius: ATTACH_THUMB_RADIUS,
   },
   attachName: {
     fontSize: 12,
@@ -377,17 +387,13 @@ const styles = StyleSheet.create({
   composerRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    padding: COMPOSER_PAD,
     gap: 8,
   },
-  leftBtn: {
-    marginBottom: 1,
-  },
   iconCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: CIRCLE_BTN_SIZE,
+    height: CIRCLE_BTN_SIZE,
+    borderRadius: CIRCLE_BTN_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -400,11 +406,10 @@ const styles = StyleSheet.create({
     paddingBottom: 7,
   },
   sendCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: CIRCLE_BTN_SIZE,
+    height: CIRCLE_BTN_SIZE,
+    borderRadius: CIRCLE_BTN_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 1,
   },
 });

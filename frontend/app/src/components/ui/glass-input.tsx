@@ -8,14 +8,83 @@ import {
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const DEFAULT_MODAL_FIELD_RADIUS = concentric(Radii.modal, 16);
+const DEFAULT_SEGMENT_OUTER_RADIUS = concentric(Radii.card, 14);
+const SEGMENT_PAD = 3;
+
+interface GroupedInputRowProps extends TextInputProps {
+  label?: string;
+  icon?: AppIconName;
+  isLast?: boolean;
+}
+
+/**
+ * 苹果 iOS Inset Grouped 扁平表单行：
+ * 放置在单层 BentoCard(padding={0}) 内，无额外边框盒与嵌套背景，仅以发丝线分隔。
+ */
+export function GroupedInputRow({
+  label,
+  icon,
+  isLast = false,
+  style,
+  multiline,
+  ...rest
+}: GroupedInputRowProps) {
+  const { palette } = useAppTheme();
+
+  return (
+    <View style={styles.groupedWrap}>
+      <View style={[styles.groupedRow, multiline ? styles.groupedRowMultiline : null]}>
+        {label ? (
+          <Text style={[styles.groupedLabel, { color: palette.textSecondary }]}>{label}</Text>
+        ) : null}
+        <View style={[styles.groupedFieldLine, multiline ? styles.groupedFieldTop : null]}>
+          {icon ? (
+            <View style={multiline ? styles.iconTop : undefined}>
+              <AppIcon name={icon} size={18} color={palette.textTertiary} />
+            </View>
+          ) : null}
+          <TextInput
+            placeholderTextColor={palette.textTertiary}
+            multiline={multiline}
+            textAlignVertical={multiline ? 'top' : 'center'}
+            style={[
+              styles.input,
+              multiline ? styles.inputMultiline : null,
+              { color: palette.text },
+              style,
+            ]}
+            {...rest}
+          />
+        </View>
+      </View>
+      {!isLast ? (
+        <View style={[styles.groupedDivider, { backgroundColor: palette.divider }]} />
+      ) : null}
+    </View>
+  );
+}
 
 interface GlassInputProps extends TextInputProps {
   label?: string;
   icon?: AppIconName;
+  /** 同心圆角：位于 GlassModal(R=28, pad=16) 中时默认为 12 */
+  radius?: number;
 }
 
-export function GlassInput({ label, icon, style, multiline, ...rest }: GlassInputProps) {
+/**
+ * 弹窗/独立场景使用的无描边轻量输入框（杜绝“框中套框”）。
+ */
+export function GlassInput({
+  label,
+  icon,
+  radius = DEFAULT_MODAL_FIELD_RADIUS,
+  style,
+  multiline,
+  ...rest
+}: GlassInputProps) {
   const { palette } = useAppTheme();
 
   return (
@@ -28,8 +97,8 @@ export function GlassInput({ label, icon, style, multiline, ...rest }: GlassInpu
           styles.inputBox,
           multiline ? styles.inputBoxMultiline : null,
           {
-            backgroundColor: palette.inputBg,
-            borderColor: palette.inputBorder,
+            backgroundColor: palette.fillSecondary,
+            borderRadius: radius,
           },
         ]}
       >
@@ -60,17 +129,29 @@ interface SegmentedPillsProps<T extends string> {
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
+  /** 外槽圆角，应严格由外层容器 concentric(R_outer, pad) 传入，默认 10 */
+  outerRadius?: number;
 }
 
 export function SegmentedPills<T extends string>({
   options,
   value,
   onChange,
+  outerRadius = DEFAULT_SEGMENT_OUTER_RADIUS,
 }: SegmentedPillsProps<T>) {
   const { palette } = useAppTheme();
+  const innerRadius = concentric(outerRadius, SEGMENT_PAD);
 
   return (
-    <View style={[styles.segmentWrap, { backgroundColor: palette.divider }]}>
+    <View
+      style={[
+        styles.segmentWrap,
+        {
+          backgroundColor: palette.fillSubtle,
+          borderRadius: outerRadius,
+        },
+      ]}
+    >
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -82,15 +163,16 @@ export function SegmentedPills<T extends string>({
             <View
               style={[
                 styles.segmentItem,
-                active ? { backgroundColor: palette.glassSheetTint } : null,
+                { borderRadius: innerRadius },
+                active ? { backgroundColor: palette.cardSurface } : null,
               ]}
             >
               <Text
                 style={[
                   styles.segmentText,
                   {
-                    color: active ? palette.accent : palette.textSecondary,
-                    fontWeight: active ? '700' : '500',
+                    color: active ? palette.text : palette.textSecondary,
+                    fontWeight: active ? '600' : '500',
                   },
                 ]}
               >
@@ -105,22 +187,51 @@ export function SegmentedPills<T extends string>({
 }
 
 const styles = StyleSheet.create({
+  groupedWrap: {
+    width: '100%',
+  },
+  groupedRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 5,
+  },
+  groupedRowMultiline: {
+    paddingVertical: 14,
+  },
+  groupedLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  groupedFieldLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 28,
+  },
+  groupedFieldTop: {
+    alignItems: 'flex-start',
+  },
+  iconTop: {
+    marginTop: 2,
+  },
+  groupedDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+  },
   fieldWrap: {
     gap: 6,
   },
   label: {
     fontSize: 13,
     fontWeight: '600',
-    marginLeft: 4,
+    marginLeft: 2,
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1,
   },
   inputBoxMultiline: {
     alignItems: 'flex-start',
@@ -128,7 +239,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 15.5,
     paddingVertical: 0,
   },
   inputMultiline: {
@@ -137,21 +248,19 @@ const styles = StyleSheet.create({
   },
   segmentWrap: {
     flexDirection: 'row',
-    padding: 4,
-    borderRadius: Radii.pill,
-    gap: 4,
+    padding: SEGMENT_PAD,
+    gap: 3,
   },
   segmentFlex: {
     flex: 1,
   },
   segmentItem: {
-    height: 36,
-    borderRadius: Radii.pill,
+    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,
   },
   segmentText: {
-    fontSize: 13,
+    fontSize: 13.5,
   },
 });

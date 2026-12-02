@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -15,7 +14,7 @@ import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
-import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
+import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import {
@@ -26,7 +25,10 @@ import {
 } from '@/lib/formatters/chat';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const CARD_PAD = 14;
+const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
 export default function EditAssistantScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -125,26 +127,28 @@ export default function EditAssistantScreen() {
             paddingTop: insets.top + 68,
             paddingHorizontal: 16,
             paddingBottom: insets.bottom + 36,
-            gap: 12,
+            gap: 14,
           }}
         >
-          <BentoCard padding={16} contentStyle={styles.stack}>
-            <GlassInput label="名字" value={name} onChangeText={setName} />
-            <GlassInput label="简介" value={bio} onChangeText={setBio} />
-            <GlassInput
+          <BentoCard padding={0} radius={Radii.card}>
+            <GroupedInputRow label="名字" value={name} onChangeText={setName} />
+            <GroupedInputRow label="简介" value={bio} onChangeText={setBio} />
+            <GroupedInputRow
               label="性格与设定"
               multiline
               value={prompt}
               onChangeText={setPrompt}
+              isLast
             />
           </BentoCard>
 
-          <BentoCard padding={16} contentStyle={styles.stack}>
+          <BentoCard padding={CARD_PAD} contentStyle={styles.stack}>
             <Text style={[styles.subLabel, { color: palette.textSecondary }]}>思考风格</Text>
             <SegmentedPills
               options={THINKING_STYLE_OPTIONS}
               value={thinking}
               onChange={setThinking}
+              outerRadius={CARD_INNER_RADIUS}
             />
           </BentoCard>
 
@@ -158,14 +162,9 @@ export default function EditAssistantScreen() {
             haptic="medium"
             style={styles.submitWrap}
           >
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.submitBtn}
-            >
+            <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.submitText}>{saving ? '保存中…' : '保存'}</Text>
-            </LinearGradient>
+            </View>
           </JellyPressable>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -206,10 +205,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   stack: {
-    gap: 14,
+    gap: 10,
   },
   subLabel: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   errorText: {
@@ -217,17 +216,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   submitWrap: {
-    marginTop: 6,
+    marginTop: 4,
   },
   submitBtn: {
     height: 50,
-    borderRadius: Radii.pill,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

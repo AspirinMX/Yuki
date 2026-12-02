@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -11,7 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
-import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
+import {
+  GlassConfirmModal,
+  GlassModal,
+  MODAL_INNER_RADIUS,
+} from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -46,10 +49,10 @@ const WEEKDAYS = [
   { day: 0, label: '日' },
 ];
 
-const DAY_OFFSETS = [
-  { offset: 0, label: '今天' },
-  { offset: 1, label: '明天' },
-  { offset: 2, label: '后天' },
+const DAY_OFFSETS: readonly { value: string; label: string }[] = [
+  { value: '0', label: '今天' },
+  { value: '1', label: '明天' },
+  { value: '2', label: '后天' },
 ];
 
 const QUICK_HOURS = [8, 9, 12, 18, 21];
@@ -273,22 +276,20 @@ export default function SchedulesScreen() {
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
         ) : items.length === 0 ? (
-          <BentoCard padding={28}>
-            <View style={styles.emptyBox}>
-              <View style={[styles.emptyIcon, { backgroundColor: palette.warningSoft }]}>
-                <AppIcon name="clock" size={26} color={palette.warning} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
-              <JellyPressable onPress={openCreate}>
-                <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
-                  <Text style={styles.emptyBtnText}>添加定时任务</Text>
-                </View>
-              </JellyPressable>
+          <View style={styles.emptyBox}>
+            <View style={[styles.emptyIcon, { backgroundColor: palette.warningSoft }]}>
+              <AppIcon name="clock" size={26} color={palette.warning} />
             </View>
-          </BentoCard>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
+            <JellyPressable onPress={openCreate}>
+              <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
+                <Text style={styles.emptyBtnText}>添加定时任务</Text>
+              </View>
+            </JellyPressable>
+          </View>
         ) : (
           items.map((sched) => (
-            <BentoCard key={sched.id} padding={16} onPress={() => openEdit(sched)}>
+            <BentoCard key={sched.id} padding={14} onPress={() => openEdit(sched)}>
               <View style={styles.schedTop}>
                 <View style={styles.schedLeft}>
                   <Text
@@ -305,7 +306,7 @@ export default function SchedulesScreen() {
                 <Switch
                   value={sched.enabled}
                   onValueChange={(val) => void handleToggleEnabled(sched, val)}
-                  trackColor={{ false: palette.divider, true: palette.success }}
+                  trackColor={{ false: palette.fillSubtle, true: palette.success }}
                   thumbColor="#FFFFFF"
                 />
               </View>
@@ -360,6 +361,7 @@ export default function SchedulesScreen() {
               options={FREQ_OPTIONS}
               value={frequency}
               onChange={setFrequency}
+              outerRadius={MODAL_INNER_RADIUS}
             />
           ) : null}
 
@@ -372,7 +374,7 @@ export default function SchedulesScreen() {
                     <View
                       style={[
                         styles.dayCircle,
-                        { backgroundColor: active ? palette.accent : palette.divider },
+                        { backgroundColor: active ? palette.accent : palette.fillSubtle },
                       ]}
                     >
                       <Text
@@ -398,7 +400,7 @@ export default function SchedulesScreen() {
                   compact
                   onPress={() => setDayOfMonth((d) => (d <= 1 ? 28 : d - 1))}
                 >
-                  <View style={[styles.stepBtn, { backgroundColor: palette.divider }]}>
+                  <View style={[styles.stepBtn, { backgroundColor: palette.fillSubtle }]}>
                     <Text style={[styles.stepBtnText, { color: palette.text }]}>−</Text>
                   </View>
                 </JellyPressable>
@@ -407,7 +409,7 @@ export default function SchedulesScreen() {
                   compact
                   onPress={() => setDayOfMonth((d) => (d >= 28 ? 1 : d + 1))}
                 >
-                  <View style={[styles.stepBtn, { backgroundColor: palette.divider }]}>
+                  <View style={[styles.stepBtn, { backgroundColor: palette.fillSubtle }]}>
                     <Text style={[styles.stepBtnText, { color: palette.text }]}>+</Text>
                   </View>
                 </JellyPressable>
@@ -416,38 +418,16 @@ export default function SchedulesScreen() {
           ) : null}
 
           {frequency === 'once' ? (
-            <View style={styles.presetRow}>
-              {DAY_OFFSETS.map((item) => {
-                const active = onceDayOffset === item.offset;
-                return (
-                  <JellyPressable
-                    key={item.offset}
-                    onPress={() => setOnceDayOffset(item.offset)}
-                    style={styles.flexOne}
-                  >
-                    <View
-                      style={[
-                        styles.presetChip,
-                        { backgroundColor: active ? palette.accentSoft : palette.divider },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.presetText,
-                          { color: active ? palette.accent : palette.text },
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </View>
-                  </JellyPressable>
-                );
-              })}
-            </View>
+            <SegmentedPills
+              options={DAY_OFFSETS}
+              value={String(onceDayOffset)}
+              onChange={(val) => setOnceDayOffset(Number(val))}
+              outerRadius={MODAL_INNER_RADIUS}
+            />
           ) : null}
 
-          {/* 可视化大号时间步进器 */}
-          <View style={[styles.clockBox, { backgroundColor: palette.divider }]}>
+          {/* 扁平发丝线时间步进器（零灰盒嵌套） */}
+          <View style={[styles.clockRow, { borderColor: palette.divider }]}>
             <View style={styles.clockCol}>
               <JellyPressable compact onPress={() => setHour((h) => (h + 1) % 24)}>
                 <Text style={[styles.clockArrow, { color: palette.accent }]}>+</Text>
@@ -490,7 +470,7 @@ export default function SchedulesScreen() {
                     styles.quickTimeChip,
                     {
                       backgroundColor:
-                        hour === h && minute === 0 ? palette.accentSoft : palette.divider,
+                        hour === h && minute === 0 ? palette.accentSoft : palette.fillSecondary,
                     },
                   ]}
                 >
@@ -516,14 +496,9 @@ export default function SchedulesScreen() {
             disabled={saving}
             haptic="medium"
           >
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.saveBtn}
-            >
+            <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.saveBtnText}>{saving ? '保存中…' : '保存定时任务'}</Text>
-            </LinearGradient>
+            </View>
           </JellyPressable>
         </ScrollView>
       </GlassModal>
@@ -575,23 +550,24 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+    paddingTop: 72,
   },
   emptyIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   emptyBtn: {
-    height: 42,
-    paddingHorizontal: 20,
-    borderRadius: Radii.pill,
+    height: 44,
+    paddingHorizontal: 22,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
@@ -690,13 +666,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     ...Typography.tabular,
   },
-  clockBox: {
+  clockRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 18,
+    gap: 20,
     paddingVertical: 10,
-    borderRadius: 20,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   clockCol: {
     alignItems: 'center',
@@ -722,21 +699,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 6,
   },
-  flexOne: { flex: 1 },
-  presetChip: {
-    height: 36,
-    borderRadius: Radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  presetText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
   quickTimeChip: {
     paddingHorizontal: 11,
     paddingVertical: 6,
-    borderRadius: Radii.pill,
+    borderRadius: 10,
   },
   quickTimeText: {
     fontSize: 12,
@@ -749,7 +715,7 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     height: 48,
-    borderRadius: Radii.pill,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,

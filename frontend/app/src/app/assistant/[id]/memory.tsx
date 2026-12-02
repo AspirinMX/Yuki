@@ -111,36 +111,38 @@ export default function AssistantMemoryScreen() {
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
         ) : sections.length === 0 ? (
-          <BentoCard padding={28}>
-            <View style={styles.emptyBox}>
-              <View style={[styles.emptyIcon, { backgroundColor: palette.successSoft }]}>
-                <AppIcon name="brain" size={26} color={palette.success} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: palette.text }]}>暂无记住的内容</Text>
+          <View style={styles.emptyBox}>
+            <View style={[styles.emptyIcon, { backgroundColor: palette.successSoft }]}>
+              <AppIcon name="brain" size={26} color={palette.success} />
             </View>
-          </BentoCard>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>暂无记住的内容</Text>
+          </View>
         ) : (
           sections.map((sec) => (
-            <BentoCard key={sec.id} padding={16} contentStyle={styles.secStack}>
+            <View key={sec.id} style={styles.sectionGroup}>
               <Text style={[styles.secTitle, { color: palette.textSecondary }]}>{sec.title}</Text>
-              {(sec.entries ?? []).map((entry, idx) => (
-                <View key={entry.id}>
-                  {idx > 0 ? (
-                    <View style={[styles.sep, { backgroundColor: palette.divider }]} />
-                  ) : null}
-                  <View style={styles.entryRow}>
-                    <Text style={[styles.entryText, { color: palette.text }]}>{entry.content}</Text>
-                    <JellyPressable
-                      compact
-                      hitSlop={8}
-                      onPress={() => setDeleteTarget(entry)}
-                    >
-                      <AppIcon name="trash" size={16} color={palette.textTertiary} />
-                    </JellyPressable>
+              <BentoCard padding={0} radius={Radii.card}>
+                {(sec.entries ?? []).map((entry, idx) => (
+                  <View key={entry.id}>
+                    {idx > 0 ? (
+                      <View style={[styles.sep, { backgroundColor: palette.divider }]} />
+                    ) : null}
+                    <View style={styles.entryRow}>
+                      <Text style={[styles.entryText, { color: palette.text }]}>
+                        {entry.content}
+                      </Text>
+                      <JellyPressable
+                        compact
+                        hitSlop={8}
+                        onPress={() => setDeleteTarget(entry)}
+                      >
+                        <AppIcon name="trash" size={16} color={palette.textTertiary} />
+                      </JellyPressable>
+                    </View>
                   </View>
-                </View>
-              ))}
-            </BentoCard>
+                ))}
+              </BentoCard>
+            </View>
           ))
         )}
       </ScrollView>
@@ -194,34 +196,38 @@ const styles = StyleSheet.create({
   emptyBox: {
     alignItems: 'center',
     gap: 12,
+    paddingTop: 72,
   },
   emptyIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
-  secStack: {
-    gap: 10,
+  sectionGroup: {
+    gap: 8,
   },
   secTitle: {
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '600',
+    marginLeft: 12,
   },
   sep: {
-    height: 1,
-    marginBottom: 10,
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
   },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
   },
   entryText: {
     flex: 1,

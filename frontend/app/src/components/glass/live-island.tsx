@@ -14,7 +14,11 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const EXPANDED_RADIUS = 24;
+const EXPANDED_PAD = 10;
+const STOP_BTN_RADIUS = concentric(EXPANDED_RADIUS, EXPANDED_PAD);
 
 interface LiveIslandProps {
   visible: boolean;
@@ -79,7 +83,7 @@ export function LiveIsland({
       >
         <LiquidGlassSurface
           variant="island"
-          radius={isExpanded ? 22 : Radii.pill}
+          radius={isExpanded ? EXPANDED_RADIUS : Radii.pill}
           floating
           interactive={canStop}
           contentStyle={[styles.islandBody, isExpanded ? styles.islandExpanded : null]}
@@ -133,13 +137,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   islandExpanded: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    padding: EXPANDED_PAD,
     minWidth: 210,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
   },
   pulseDot: {
@@ -154,15 +158,16 @@ const styles = StyleSheet.create({
   },
   stopRow: {
     marginTop: 10,
-    alignItems: 'center',
+    width: '100%',
   },
   stopBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
+    paddingVertical: 8,
+    borderRadius: STOP_BTN_RADIUS,
   },
   stopText: {
     fontSize: 13,

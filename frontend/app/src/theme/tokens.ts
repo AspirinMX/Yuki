@@ -5,20 +5,20 @@ export type ThemePreference = 'system' | 'light' | 'dark';
 
 export interface AppPalette {
   mode: ColorMode;
-  // 背景氛围微光渐变（供液态玻璃背后折射出层次）
-  ambientGradient: readonly [string, string, string];
-  ambientOrbPrimary: string;
-  ambientOrbSecondary: string;
+  // 纯净苹果系统画布与单层实体卡片
   canvasBase: string;
+  cardSurface: string;
+  cardBorder: string;
+  fillSubtle: string;
+  fillSecondary: string;
   // 文本层级
   text: string;
   textSecondary: string;
   textTertiary: string;
   textInverse: string;
-  // 苹果核心语义强调色
+  // 苹果核心语义强调色（实心克制，无廉价渐变）
   accent: string;
   accentSoft: string;
-  accentGradient: readonly [string, string];
   success: string;
   successSoft: string;
   warning: string;
@@ -27,83 +27,67 @@ export interface AppPalette {
   dangerSoft: string;
   purple: string;
   purpleSoft: string;
-  // 液态玻璃材质层（Android 三层光学渲染 + iOS 兜底）
+  // 悬浮岛屿与弹窗的液态玻璃层（仅用于 floating 悬浮层）
   glassIslandTint: string;
-  glassBentoTint: string;
-  glassChipTint: string;
   glassSheetTint: string;
-  glassBorderTop: string;
-  glassBorderMid: string;
-  glassBorderBottom: string;
-  glassInnerHighlight: string;
+  glassBorder: string;
   glassShadow: string;
   // 聊天气泡
   bubbleMineBg: string;
-  bubbleMineBgEnd: string;
   bubbleMineText: string;
   bubblePeerBg: string;
   bubblePeerBorder: string;
   bubblePeerText: string;
-  // 输入与分割
-  inputBg: string;
-  inputBorder: string;
+  // 分割线
   divider: string;
 }
 
 export const PALETTES: Record<ColorMode, AppPalette> = {
   light: {
     mode: 'light',
-    ambientGradient: ['#EEF4FF', '#F6F7FB', '#F3F0FF'],
-    ambientOrbPrimary: 'rgba(10, 132, 255, 0.14)',
-    ambientOrbSecondary: 'rgba(175, 82, 222, 0.11)',
-    canvasBase: '#F2F5FA',
-    text: '#111827',
-    textSecondary: '#5B6475',
-    textTertiary: '#8E96A5',
+    canvasBase: '#F2F2F7',
+    cardSurface: '#FFFFFF',
+    cardBorder: 'rgba(60, 60, 67, 0.08)',
+    fillSubtle: 'rgba(118, 118, 128, 0.12)',
+    fillSecondary: 'rgba(118, 118, 128, 0.08)',
+    text: '#000000',
+    textSecondary: '#636366',
+    textTertiary: '#8E8E93',
     textInverse: '#FFFFFF',
     accent: '#007AFF',
     accentSoft: 'rgba(0, 122, 255, 0.12)',
-    accentGradient: ['#0A84FF', '#0066EE'],
-    success: '#24B45B',
-    successSoft: 'rgba(36, 180, 91, 0.13)',
-    warning: '#F59E0B',
-    warningSoft: 'rgba(245, 158, 11, 0.14)',
+    success: '#34C759',
+    successSoft: 'rgba(52, 199, 89, 0.14)',
+    warning: '#FF9500',
+    warningSoft: 'rgba(255, 149, 0, 0.14)',
     danger: '#FF3B30',
     dangerSoft: 'rgba(255, 59, 48, 0.12)',
     purple: '#AF52DE',
     purpleSoft: 'rgba(175, 82, 222, 0.13)',
-    glassIslandTint: 'rgba(255, 255, 255, 0.72)',
-    glassBentoTint: 'rgba(255, 255, 255, 0.66)',
-    glassChipTint: 'rgba(255, 255, 255, 0.58)',
-    glassSheetTint: 'rgba(250, 252, 255, 0.88)',
-    glassBorderTop: 'rgba(255, 255, 255, 0.92)',
-    glassBorderMid: 'rgba(255, 255, 255, 0.38)',
-    glassBorderBottom: 'rgba(15, 23, 42, 0.08)',
-    glassInnerHighlight: 'rgba(255, 255, 255, 0.55)',
-    glassShadow: 'rgba(15, 23, 42, 0.10)',
-    bubbleMineBg: '#0A84FF',
-    bubbleMineBgEnd: '#006AE6',
+    glassIslandTint: 'rgba(255, 255, 255, 0.80)',
+    glassSheetTint: 'rgba(255, 255, 255, 0.96)',
+    glassBorder: 'rgba(60, 60, 67, 0.10)',
+    glassShadow: 'rgba(0, 0, 0, 0.08)',
+    bubbleMineBg: '#007AFF',
     bubbleMineText: '#FFFFFF',
-    bubblePeerBg: 'rgba(255, 255, 255, 0.84)',
-    bubblePeerBorder: 'rgba(255, 255, 255, 0.92)',
-    bubblePeerText: '#111827',
-    inputBg: 'rgba(255, 255, 255, 0.78)',
-    inputBorder: 'rgba(15, 23, 42, 0.08)',
-    divider: 'rgba(15, 23, 42, 0.07)',
+    bubblePeerBg: '#FFFFFF',
+    bubblePeerBorder: 'rgba(60, 60, 67, 0.08)',
+    bubblePeerText: '#000000',
+    divider: 'rgba(60, 60, 67, 0.12)',
   },
   dark: {
     mode: 'dark',
-    ambientGradient: ['#0A0E1A', '#0E1322', '#141124'],
-    ambientOrbPrimary: 'rgba(10, 132, 255, 0.22)',
-    ambientOrbSecondary: 'rgba(191, 90, 242, 0.16)',
-    canvasBase: '#0A0E1A',
-    text: '#F8FAFC',
-    textSecondary: '#9CA6BA',
-    textTertiary: '#6B758A',
+    canvasBase: '#000000',
+    cardSurface: '#1C1C1E',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    fillSubtle: 'rgba(118, 118, 128, 0.24)',
+    fillSecondary: 'rgba(118, 118, 128, 0.16)',
+    text: '#FFFFFF',
+    textSecondary: '#AEAEB2',
+    textTertiary: '#8E8E93',
     textInverse: '#FFFFFF',
     accent: '#0A84FF',
     accentSoft: 'rgba(10, 132, 255, 0.20)',
-    accentGradient: ['#1C92FF', '#006BE6'],
     success: '#30D158',
     successSoft: 'rgba(48, 209, 88, 0.18)',
     warning: '#FF9F0A',
@@ -112,36 +96,35 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     dangerSoft: 'rgba(255, 69, 58, 0.18)',
     purple: '#BF5AF2',
     purpleSoft: 'rgba(191, 90, 242, 0.20)',
-    glassIslandTint: 'rgba(26, 32, 46, 0.72)',
-    glassBentoTint: 'rgba(28, 34, 48, 0.64)',
-    glassChipTint: 'rgba(34, 41, 58, 0.56)',
-    glassSheetTint: 'rgba(22, 27, 40, 0.90)',
-    glassBorderTop: 'rgba(255, 255, 255, 0.26)',
-    glassBorderMid: 'rgba(255, 255, 255, 0.10)',
-    glassBorderBottom: 'rgba(255, 255, 255, 0.05)',
-    glassInnerHighlight: 'rgba(255, 255, 255, 0.14)',
-    glassShadow: 'rgba(0, 0, 0, 0.42)',
+    glassIslandTint: 'rgba(28, 28, 30, 0.82)',
+    glassSheetTint: 'rgba(28, 28, 30, 0.96)',
+    glassBorder: 'rgba(255, 255, 255, 0.12)',
+    glassShadow: 'rgba(0, 0, 0, 0.45)',
     bubbleMineBg: '#0A84FF',
-    bubbleMineBgEnd: '#0066D6',
     bubbleMineText: '#FFFFFF',
-    bubblePeerBg: 'rgba(34, 41, 58, 0.86)',
-    bubblePeerBorder: 'rgba(255, 255, 255, 0.14)',
-    bubblePeerText: '#F8FAFC',
-    inputBg: 'rgba(30, 37, 52, 0.76)',
-    inputBorder: 'rgba(255, 255, 255, 0.12)',
-    divider: 'rgba(255, 255, 255, 0.08)',
+    bubblePeerBg: '#1C1C1E',
+    bubblePeerBorder: 'rgba(255, 255, 255, 0.08)',
+    bubblePeerText: '#FFFFFF',
+    divider: 'rgba(84, 84, 88, 0.48)',
   },
 };
 
 export const Radii = {
-  xs: 10,
-  inner: 12, // 同心圆角：bento(26) - padding(14) = 12
-  md: 18,
+  card: 24,
+  modal: 28,
+  island: 24,
   bubble: 20,
-  bento: 26,
-  island: 30,
+  control: 14,
   pill: 9999,
 } as const;
+
+/**
+ * 苹果同心圆角定律：R_inner = max(R_outer - inset, 4)
+ * 凡是嵌套在圆角容器内的子元素，必须使用此函数严格推导圆角。
+ */
+export function concentric(outerRadius: number, inset: number): number {
+  return Math.max(outerRadius - inset, 4);
+}
 
 export const Space = {
   xs: 4,
@@ -159,12 +142,12 @@ export const Typography = {
 } as const;
 
 export const AVATAR_GRADIENTS: readonly (readonly [string, string])[] = [
-  ['#4FACFE', '#007AFF'],
-  ['#A18CD1', '#7B61FF'],
-  ['#43E97B', '#24B45B'],
-  ['#FF9A9E', '#FF5E62'],
-  ['#F6D365', '#FF9F0A'],
-  ['#5EE7DF', '#30B0C7'],
+  ['#3B82F6', '#007AFF'],
+  ['#8B5CF6', '#6D28D9'],
+  ['#34C759', '#16A34A'],
+  ['#FB7185', '#E11D48'],
+  ['#F59E0B', '#D97706'],
+  ['#06B6D4', '#0284C7'],
 ];
 
 export function pickAvatarGradient(seed: string): readonly [string, string] {

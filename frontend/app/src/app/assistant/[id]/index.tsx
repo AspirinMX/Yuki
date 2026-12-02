@@ -10,7 +10,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
-import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
+import {
+  GlassConfirmModal,
+  GlassModal,
+  MODAL_INNER_RADIUS,
+} from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -20,7 +24,10 @@ import { dotApi } from '@/lib/api/dot';
 import type { Assistant, MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography } from '@/theme/tokens';
+import { concentric, Radii, Typography } from '@/theme/tokens';
+
+const CARD_PAD = 14;
+const TILE_ICON_RADIUS = concentric(Radii.card, CARD_PAD);
 
 export default function AssistantDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -184,69 +191,79 @@ export default function AssistantDetailScreen() {
       ) : (
         <ScrollView
           contentContainerStyle={{
-            paddingTop: insets.top + 68,
+            paddingTop: insets.top + 72,
             paddingHorizontal: 16,
             paddingBottom: insets.bottom + 36,
-            gap: 12,
+            gap: 14,
           }}
         >
-          {/* 2×1 联系人主卡 */}
-          <BentoCard padding={20}>
-            <View style={styles.heroCenter}>
-              <AvatarBadge name={assistant.name} seed={assistant.id} size={76} />
-              <Text style={[styles.heroName, { color: palette.text }]}>{assistant.name}</Text>
-              {assistant.bio ? (
-                <Text style={[styles.heroBio, { color: palette.textSecondary }]}>
-                  {assistant.bio}
-                </Text>
-              ) : null}
+          {/* 联系人头像与简介直接落于纯净画布（零卡片嵌套） */}
+          <View style={styles.heroCenter}>
+            <AvatarBadge name={assistant.name} seed={assistant.id} size={82} />
+            <Text style={[styles.heroName, { color: palette.text }]}>{assistant.name}</Text>
+            {assistant.bio ? (
+              <Text style={[styles.heroBio, { color: palette.textSecondary }]}>
+                {assistant.bio}
+              </Text>
+            ) : null}
+          </View>
 
-              <View style={styles.quickRow}>
-                <JellyPressable
-                  onPress={() =>
-                    router.replace({ pathname: '/chat/[id]', params: { id: assistant.id } })
-                  }
-                  style={styles.quickItem}
-                >
-                  <View style={[styles.quickBtn, { backgroundColor: palette.accentSoft }]}>
-                    <AppIcon name="chat-filled" size={20} color={palette.accent} />
-                    <Text style={[styles.quickLabel, { color: palette.accent }]}>发消息</Text>
-                  </View>
-                </JellyPressable>
+          {/* 3 个平级一层动作磁贴直接落于画布 */}
+          <View style={styles.quickRow}>
+            <BentoCard
+              padding={12}
+              radius={18}
+              style={styles.quickItem}
+              contentStyle={styles.quickTile}
+              onPress={() =>
+                router.replace({ pathname: '/chat/[id]', params: { id: assistant.id } })
+              }
+            >
+              <AppIcon name="chat-filled" size={20} color={palette.accent} />
+              <Text style={[styles.quickLabel, { color: palette.accent }]}>发消息</Text>
+            </BentoCard>
 
-                <JellyPressable onPress={() => void handleTogglePin()} style={styles.quickItem}>
-                  <View style={[styles.quickBtn, { backgroundColor: palette.divider }]}>
-                    <AppIcon
-                      name={assistant.pinned ? 'pin-filled' : 'pin'}
-                      size={20}
-                      color={assistant.pinned ? palette.accent : palette.text}
-                    />
-                    <Text style={[styles.quickLabel, { color: palette.text }]}>
-                      {assistant.pinned ? '已置顶' : '置顶'}
-                    </Text>
-                  </View>
-                </JellyPressable>
+            <BentoCard
+              padding={12}
+              radius={18}
+              style={styles.quickItem}
+              contentStyle={styles.quickTile}
+              onPress={() => void handleTogglePin()}
+            >
+              <AppIcon
+                name={assistant.pinned ? 'pin-filled' : 'pin'}
+                size={20}
+                color={assistant.pinned ? palette.accent : palette.text}
+              />
+              <Text
+                style={[
+                  styles.quickLabel,
+                  { color: assistant.pinned ? palette.accent : palette.text },
+                ]}
+              >
+                {assistant.pinned ? '已置顶' : '置顶'}
+              </Text>
+            </BentoCard>
 
-                <JellyPressable
-                  onPress={() =>
-                    router.push({ pathname: '/assistant/[id]/edit', params: { id: assistant.id } })
-                  }
-                  style={styles.quickItem}
-                >
-                  <View style={[styles.quickBtn, { backgroundColor: palette.divider }]}>
-                    <AppIcon name="edit" size={20} color={palette.text} />
-                    <Text style={[styles.quickLabel, { color: palette.text }]}>设定</Text>
-                  </View>
-                </JellyPressable>
-              </View>
-            </View>
-          </BentoCard>
+            <BentoCard
+              padding={12}
+              radius={18}
+              style={styles.quickItem}
+              contentStyle={styles.quickTile}
+              onPress={() =>
+                router.push({ pathname: '/assistant/[id]/edit', params: { id: assistant.id } })
+              }
+            >
+              <AppIcon name="edit" size={20} color={palette.text} />
+              <Text style={[styles.quickLabel, { color: palette.text }]}>设定</Text>
+            </BentoCard>
+          </View>
 
           {/* Bento 第一行：定时任务 + MCP 扩展 */}
           <View style={styles.bentoRow}>
             <View style={styles.bentoHalf}>
               <BentoCard
-                padding={16}
+                padding={CARD_PAD}
                 onPress={() =>
                   router.push({
                     pathname: '/assistant/[id]/schedules',
@@ -256,7 +273,7 @@ export default function AssistantDetailScreen() {
                 contentStyle={styles.squareTile}
               >
                 <View style={[styles.tileIconBox, { backgroundColor: palette.warningSoft }]}>
-                  <AppIcon name="clock" size={22} color={palette.warning} />
+                  <AppIcon name="clock" size={20} color={palette.warning} />
                 </View>
                 <View>
                   <Text style={[styles.tileMetric, { color: palette.text }]}>{scheduleCount}</Text>
@@ -267,12 +284,12 @@ export default function AssistantDetailScreen() {
 
             <View style={styles.bentoHalf}>
               <BentoCard
-                padding={16}
+                padding={CARD_PAD}
                 onPress={() => setMcpSheetOpen(true)}
                 contentStyle={styles.squareTile}
               >
                 <View style={[styles.tileIconBox, { backgroundColor: palette.purpleSoft }]}>
-                  <AppIcon name="extension" size={22} color={palette.purple} />
+                  <AppIcon name="extension" size={20} color={palette.purple} />
                 </View>
                 <View>
                   <Text style={[styles.tileMetric, { color: palette.text }]}>
@@ -287,15 +304,15 @@ export default function AssistantDetailScreen() {
           {/* Bento 第二行：联网搜索开关 + 助手记忆 */}
           <View style={styles.bentoRow}>
             <View style={styles.bentoHalf}>
-              <BentoCard padding={16} contentStyle={styles.squareTile}>
+              <BentoCard padding={CARD_PAD} contentStyle={styles.squareTile}>
                 <View style={styles.switchHeader}>
                   <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
-                    <AppIcon name="globe" size={22} color={palette.accent} />
+                    <AppIcon name="globe" size={20} color={palette.accent} />
                   </View>
                   <Switch
                     value={Boolean(assistant.tool_config?.tavily_enabled)}
                     onValueChange={(val) => void handleToggleWebSearch(val)}
-                    trackColor={{ false: palette.divider, true: palette.success }}
+                    trackColor={{ false: palette.fillSubtle, true: palette.success }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
@@ -305,7 +322,7 @@ export default function AssistantDetailScreen() {
 
             <View style={styles.bentoHalf}>
               <BentoCard
-                padding={16}
+                padding={CARD_PAD}
                 onPress={() =>
                   router.push({
                     pathname: '/assistant/[id]/memory',
@@ -315,7 +332,7 @@ export default function AssistantDetailScreen() {
                 contentStyle={styles.squareTile}
               >
                 <View style={[styles.tileIconBox, { backgroundColor: palette.successSoft }]}>
-                  <AppIcon name="brain" size={22} color={palette.success} />
+                  <AppIcon name="brain" size={20} color={palette.success} />
                 </View>
                 <View style={styles.memoryFooter}>
                   <Text style={[styles.tileTitleStrong, { color: palette.text }]}>助手记忆</Text>
@@ -325,8 +342,8 @@ export default function AssistantDetailScreen() {
             </View>
           </View>
 
-          {/* 底部动作卡 */}
-          <BentoCard padding={10} contentStyle={styles.actionGroup}>
+          {/* 底部动作分组卡（扁平发丝线行） */}
+          <BentoCard padding={0} radius={Radii.card}>
             <JellyPressable onPress={() => void handleNewTopic()}>
               <View style={styles.actionRow}>
                 <AppIcon name="sparkles" size={18} color={palette.accent} />
@@ -364,6 +381,7 @@ export default function AssistantDetailScreen() {
                   setMcpSheetOpen(false);
                   router.push('/mcp');
                 }}
+                style={styles.fullWidth}
               >
                 <View style={[styles.goMcpBtn, { backgroundColor: palette.accent }]}>
                   <Text style={styles.goMcpText}>前往添加</Text>
@@ -372,40 +390,37 @@ export default function AssistantDetailScreen() {
             </View>
           ) : (
             <>
-              <View style={styles.mcpList}>
+              <View>
                 {enabledMcpServers.map((srv) => {
                   const active = boundMcpIds.includes(srv.id);
                   return (
-                    <JellyPressable
-                      key={srv.id}
-                      onPress={() => void handleToggleMcpBinding(srv.id)}
-                      disabled={savingMcp}
-                    >
-                      <View
-                        style={[
-                          styles.mcpRow,
-                          {
-                            backgroundColor: active ? palette.accentSoft : palette.divider,
-                          },
-                        ]}
+                    <View key={srv.id}>
+                      <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+                      <JellyPressable
+                        onPress={() => void handleToggleMcpBinding(srv.id)}
+                        disabled={savingMcp}
                       >
-                        <AppIcon
-                          name="extension"
-                          size={18}
-                          color={active ? palette.accent : palette.textSecondary}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.mcpRowName, { color: palette.text }]}
-                        >
-                          {srv.name}
-                        </Text>
-                        {active ? <AppIcon name="check" size={18} color={palette.accent} /> : null}
-                      </View>
-                    </JellyPressable>
+                        <View style={styles.mcpRow}>
+                          <AppIcon
+                            name="extension"
+                            size={18}
+                            color={active ? palette.accent : palette.textSecondary}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.mcpRowName, { color: palette.text }]}
+                          >
+                            {srv.name}
+                          </Text>
+                          {active ? <AppIcon name="check" size={18} color={palette.accent} /> : null}
+                        </View>
+                      </JellyPressable>
+                    </View>
                   );
                 })}
               </View>
+
+              <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
 
               <JellyPressable
                 onPress={() => {
@@ -472,36 +487,36 @@ const styles = StyleSheet.create({
   },
   heroCenter: {
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    paddingVertical: 8,
   },
   heroName: {
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 6,
+    letterSpacing: -0.3,
   },
   heroBio: {
     fontSize: 14,
     textAlign: 'center',
     lineHeight: 20,
+    paddingHorizontal: 12,
   },
   quickRow: {
     flexDirection: 'row',
     gap: 10,
-    width: '100%',
-    marginTop: 12,
   },
   quickItem: {
     flex: 1,
   },
-  quickBtn: {
-    height: 58,
-    borderRadius: Radii.md,
+  quickTile: {
+    height: 62,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
   },
   quickLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
   },
   bentoRow: {
@@ -512,13 +527,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   squareTile: {
-    minHeight: 132,
+    minHeight: 128,
     justifyContent: 'space-between',
   },
   tileIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: Radii.inner,
+    width: 40,
+    height: 40,
+    borderRadius: TILE_ICON_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -546,74 +561,74 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  actionGroup: {
-    gap: 2,
-  },
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 12,
-    height: 46,
+    paddingHorizontal: 16,
+    height: 50,
   },
   actionRowText: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 15.5,
+    fontWeight: '500',
   },
   sep: {
-    height: 1,
-    marginHorizontal: 12,
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 46,
   },
   sheetBox: {
-    gap: 14,
+    paddingTop: 2,
   },
   sheetTitle: {
     fontSize: 17,
     fontWeight: '700',
     textAlign: 'center',
+    paddingBottom: 12,
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   emptyMcp: {
     alignItems: 'center',
     gap: 14,
-    paddingVertical: 12,
+    paddingTop: 8,
   },
   emptyMcpText: {
     fontSize: 14,
   },
+  fullWidth: {
+    width: '100%',
+  },
   goMcpBtn: {
-    height: 42,
-    paddingHorizontal: 22,
-    borderRadius: Radii.pill,
+    height: 46,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
   goMcpText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
-  },
-  mcpList: {
-    gap: 8,
   },
   mcpRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
-    height: 48,
-    borderRadius: 16,
+    gap: 12,
+    paddingHorizontal: 4,
+    height: 50,
   },
   mcpRowName: {
     flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 15.5,
+    fontWeight: '500',
   },
   manageMcpLink: {
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingTop: 12,
+    paddingBottom: 2,
   },
   manageMcpText: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '600',
   },
 });

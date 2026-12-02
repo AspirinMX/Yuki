@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   AndroidImportance,
   getExpoPushTokenAsync,
@@ -13,7 +12,11 @@ import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
-import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
+import {
+  GlassConfirmModal,
+  GlassModal,
+  MODAL_INNER_RADIUS,
+} from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
@@ -22,7 +25,10 @@ import { dotApi } from '@/lib/api/dot';
 import { useAuth } from '@/stores/auth-store';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography, type ThemePreference } from '@/theme/tokens';
+import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tokens';
+
+const CARD_PAD = 14;
+const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
 const PUSH_PREF_KEY = 'dot_app_push_enabled';
 
@@ -146,7 +152,7 @@ export default function ProfileScreen() {
 
       {/* 2×1 个人名片主卡 */}
       <BentoCard
-        padding={18}
+        padding={CARD_PAD}
         onPress={() => {
           setDisplayName(user?.display_name ?? user?.username ?? '');
           setEditOpen(true);
@@ -156,7 +162,7 @@ export default function ProfileScreen() {
           <AvatarBadge
             name={user?.display_name || user?.username || 'D'}
             seed={user?.id || 'me'}
-            size={60}
+            size={56}
           />
           <View style={styles.profileMeta}>
             <Text numberOfLines={1} style={[styles.profileName, { color: palette.text }]}>
@@ -171,10 +177,10 @@ export default function ProfileScreen() {
       </BentoCard>
 
       {/* 2×1 自定义 MCP 扩展大卡 */}
-      <BentoCard padding={18} onPress={() => router.push('/mcp')}>
+      <BentoCard padding={CARD_PAD} onPress={() => router.push('/mcp')}>
         <View style={styles.mcpHeroRow}>
           <View style={[styles.heroIcon, { backgroundColor: palette.purpleSoft }]}>
-            <AppIcon name="extension" size={24} color={palette.purple} />
+            <AppIcon name="extension" size={22} color={palette.purple} />
           </View>
           <View style={styles.mcpHeroMeta}>
             <Text style={[styles.mcpHeroTitle, { color: palette.text }]}>自定义 MCP 扩展</Text>
@@ -189,16 +195,16 @@ export default function ProfileScreen() {
       {/* 1×1 双磁贴：消息推送 + 联系人 */}
       <View style={styles.bentoRow}>
         <View style={styles.bentoHalf}>
-          <BentoCard padding={16} contentStyle={styles.squareTile}>
+          <BentoCard padding={CARD_PAD} contentStyle={styles.squareTile}>
             <View style={styles.switchHeader}>
               <View style={[styles.tileIcon, { backgroundColor: palette.accentSoft }]}>
-                <AppIcon name="bell" size={21} color={palette.accent} />
+                <AppIcon name="bell" size={20} color={palette.accent} />
               </View>
               <Switch
                 value={pushEnabled}
                 disabled={pushBusy}
                 onValueChange={(val) => void handleTogglePush(val)}
-                trackColor={{ false: palette.divider, true: palette.success }}
+                trackColor={{ false: palette.fillSubtle, true: palette.success }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -208,12 +214,12 @@ export default function ProfileScreen() {
 
         <View style={styles.bentoHalf}>
           <BentoCard
-            padding={16}
+            padding={CARD_PAD}
             onPress={() => router.replace('/(tabs)/explore')}
             contentStyle={styles.squareTile}
           >
             <View style={[styles.tileIcon, { backgroundColor: palette.successSoft }]}>
-              <AppIcon name="chat-filled" size={21} color={palette.success} />
+              <AppIcon name="chat-filled" size={20} color={palette.success} />
             </View>
             <View>
               <Text style={[styles.tileMetric, { color: palette.text }]}>
@@ -226,7 +232,7 @@ export default function ProfileScreen() {
       </View>
 
       {/* 2×1 外观模式切换卡 */}
-      <BentoCard padding={16} contentStyle={styles.appearanceCard}>
+      <BentoCard padding={CARD_PAD} contentStyle={styles.appearanceCard}>
         <View style={styles.appearanceHeader}>
           <AppIcon name="contrast" size={18} color={palette.accent} />
           <Text style={[styles.appearanceTitle, { color: palette.text }]}>外观</Text>
@@ -235,11 +241,12 @@ export default function ProfileScreen() {
           options={APPEARANCE_OPTIONS}
           value={preference}
           onChange={setPreference}
+          outerRadius={CARD_INNER_RADIUS}
         />
       </BentoCard>
 
       {/* 退出登录卡 */}
-      <BentoCard padding={14} onPress={() => setLogoutOpen(true)}>
+      <BentoCard padding={CARD_PAD} onPress={() => setLogoutOpen(true)}>
         <View style={styles.logoutRow}>
           <AppIcon name="logout" size={18} color={palette.danger} />
           <Text style={[styles.logoutText, { color: palette.danger }]}>退出登录</Text>
@@ -264,14 +271,9 @@ export default function ProfileScreen() {
             disabled={savingProfile}
             haptic="medium"
           >
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.saveBtn}
-            >
+            <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.saveBtnText}>{savingProfile ? '保存中…' : '保存'}</Text>
-            </LinearGradient>
+            </View>
           </JellyPressable>
         </View>
       </GlassModal>
@@ -318,9 +320,9 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   heroIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: CARD_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -352,9 +354,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tileIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: Radii.inner,
+    width: 40,
+    height: 40,
+    borderRadius: CARD_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -405,7 +407,7 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     height: 48,
-    borderRadius: Radii.pill,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },

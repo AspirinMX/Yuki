@@ -10,11 +10,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
 import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { dotApi } from '@/lib/api/dot';
@@ -87,62 +85,75 @@ export default function ChatsScreen() {
     }
   };
 
-  const renderRow = ({ item }: { item: Assistant }) => {
+  const renderRow = ({ item, index }: { item: Assistant; index: number }) => {
     const liveText = formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName);
     const preview = liveText || formatMessagePreview(item.last_message);
     const timeText = formatRelativeTime(item.last_message_at ?? item.updated_at);
     const isBusy = Boolean(liveText);
+    const isFirst = index === 0;
+    const isLast = index === visibleList.length - 1;
 
     return (
-      <BentoCard
-        padding={12}
-        style={styles.chatCard}
-        onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
-        onLongPress={() => setMenuTarget(item)}
+      <View
+        style={[
+          styles.groupedItemWrap,
+          { backgroundColor: palette.cardSurface },
+          isFirst ? styles.groupedFirst : null,
+          isLast ? styles.groupedLast : null,
+        ]}
       >
-        <View style={styles.chatRow}>
-          <AvatarBadge
-            name={item.name}
-            seed={item.id}
-            size={52}
-            online={isBusy}
-            dotColor={palette.accent}
-          />
+        <JellyPressable
+          onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
+          onLongPress={() => setMenuTarget(item)}
+        >
+          <View style={styles.chatRow}>
+            <AvatarBadge
+              name={item.name}
+              seed={item.id}
+              size={50}
+              online={isBusy}
+              dotColor={palette.accent}
+            />
 
-          <View style={styles.chatMeta}>
-            <View style={styles.chatTopLine}>
-              <View style={styles.nameRow}>
-                {item.pinned ? (
-                  <AppIcon name="pin-filled" size={13} color={palette.accent} />
-                ) : null}
-                <Text numberOfLines={1} style={[styles.chatName, { color: palette.text }]}>
-                  {item.name}
-                </Text>
-              </View>
-              <Text style={[styles.chatTime, { color: palette.textTertiary }]}>{timeText}</Text>
-            </View>
-
-            <View style={styles.chatBottomLine}>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.chatPreview,
-                  { color: isBusy ? palette.accent : palette.textSecondary },
-                ]}
-              >
-                {preview}
-              </Text>
-              {item.unread_count > 0 ? (
-                <View style={[styles.unreadPill, { backgroundColor: palette.accent }]}>
-                  <Text style={styles.unreadText}>
-                    {item.unread_count > 99 ? '99+' : item.unread_count}
+            <View style={styles.chatMeta}>
+              <View style={styles.chatTopLine}>
+                <View style={styles.nameRow}>
+                  {item.pinned ? (
+                    <AppIcon name="pin-filled" size={13} color={palette.accent} />
+                  ) : null}
+                  <Text numberOfLines={1} style={[styles.chatName, { color: palette.text }]}>
+                    {item.name}
                   </Text>
                 </View>
-              ) : null}
+                <Text style={[styles.chatTime, { color: palette.textTertiary }]}>{timeText}</Text>
+              </View>
+
+              <View style={styles.chatBottomLine}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.chatPreview,
+                    { color: isBusy ? palette.accent : palette.textSecondary },
+                  ]}
+                >
+                  {preview}
+                </Text>
+                {item.unread_count > 0 ? (
+                  <View style={[styles.unreadPill, { backgroundColor: palette.accent }]}>
+                    <Text style={styles.unreadText}>
+                      {item.unread_count > 99 ? '99+' : item.unread_count}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
           </View>
-        </View>
-      </BentoCard>
+        </JellyPressable>
+
+        {!isLast ? (
+          <View style={[styles.rowSeparator, { backgroundColor: palette.divider }]} />
+        ) : null}
+      </View>
     );
   };
 
@@ -158,25 +169,22 @@ export default function ChatsScreen() {
           ) : null}
         </View>
 
-        <JellyPressable
-          compact
-          onPress={() => router.push('/assistant/new')}
-        >
-          <LiquidGlassSurface
-            variant="chip"
-            radius={Radii.pill}
-            contentStyle={styles.addBtnInner}
+        <JellyPressable compact onPress={() => router.push('/assistant/new')}>
+          <View
+            style={[
+              styles.addBtn,
+              {
+                backgroundColor: palette.cardSurface,
+                borderColor: palette.cardBorder,
+              },
+            ]}
           >
             <AppIcon name="plus" size={20} color={palette.accent} />
-          </LiquidGlassSurface>
+          </View>
         </JellyPressable>
       </View>
 
-      <LiquidGlassSurface
-        variant="chip"
-        radius={Radii.pill}
-        contentStyle={styles.searchInner}
-      >
+      <View style={[styles.searchBox, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="search" size={17} color={palette.textTertiary} />
         <TextInput
           placeholder="搜索联系人或消息"
@@ -190,7 +198,7 @@ export default function ChatsScreen() {
             <AppIcon name="close" size={16} color={palette.textTertiary} />
           </JellyPressable>
         ) : null}
-      </LiquidGlassSurface>
+      </View>
 
       {pinnedList.length > 0 ? (
         <ScrollView
@@ -208,16 +216,12 @@ export default function ChatsScreen() {
                 onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
                 onLongPress={() => setMenuTarget(item)}
               >
-                <LiquidGlassSurface
-                  variant="bento"
-                  radius={22}
-                  contentStyle={styles.pinnedTile}
-                >
+                <View style={styles.pinnedItem}>
                   <View style={styles.pinnedAvatarWrap}>
                     <AvatarBadge
                       name={item.name}
                       seed={item.id}
-                      size={48}
+                      size={52}
                       online={busy}
                       dotColor={palette.accent}
                     />
@@ -235,7 +239,7 @@ export default function ChatsScreen() {
                   >
                     {item.name}
                   </Text>
-                </LiquidGlassSurface>
+                </View>
               </JellyPressable>
             );
           })}
@@ -266,28 +270,31 @@ export default function ChatsScreen() {
         }
         ListEmptyComponent={
           !bootstrapping ? (
-            <BentoCard padding={28} style={styles.emptyCard}>
-              <View style={styles.emptyContent}>
-                <View style={[styles.emptyIconBox, { backgroundColor: palette.accentSoft }]}>
-                  <AppIcon name="chat-filled" size={28} color={palette.accent} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有对话</Text>
-                <View style={styles.emptyActions}>
-                  <JellyPressable onPress={() => router.replace('/(tabs)/explore')}>
-                    <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
-                      <Text style={styles.emptyPrimaryText}>去发现助手</Text>
-                    </View>
-                  </JellyPressable>
-                  <JellyPressable onPress={() => router.push('/assistant/new')}>
-                    <View style={[styles.emptySecondaryBtn, { backgroundColor: palette.divider }]}>
-                      <Text style={[styles.emptySecondaryText, { color: palette.text }]}>
-                        自定义创建
-                      </Text>
-                    </View>
-                  </JellyPressable>
-                </View>
+            <View style={styles.emptyContent}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: palette.accentSoft }]}>
+                <AppIcon name="chat-filled" size={28} color={palette.accent} />
               </View>
-            </BentoCard>
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有对话</Text>
+              <View style={styles.emptyActions}>
+                <JellyPressable onPress={() => router.replace('/(tabs)/explore')}>
+                  <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
+                    <Text style={styles.emptyPrimaryText}>去发现助手</Text>
+                  </View>
+                </JellyPressable>
+                <JellyPressable onPress={() => router.push('/assistant/new')}>
+                  <View
+                    style={[
+                      styles.emptySecondaryBtn,
+                      { backgroundColor: palette.fillSubtle },
+                    ]}
+                  >
+                    <Text style={[styles.emptySecondaryText, { color: palette.text }]}>
+                      自定义创建
+                    </Text>
+                  </View>
+                </JellyPressable>
+              </View>
+            </View>
           ) : undefined
         }
       />
@@ -301,11 +308,13 @@ export default function ChatsScreen() {
           <View style={styles.sheetList}>
             <Text style={[styles.sheetTitle, { color: palette.text }]}>{menuTarget.name}</Text>
 
+            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+
             <JellyPressable onPress={() => void handleTogglePin(menuTarget)}>
-              <View style={[styles.sheetRow, { backgroundColor: palette.divider }]}>
+              <View style={styles.sheetRow}>
                 <AppIcon
                   name={menuTarget.pinned ? 'pin-filled' : 'pin'}
-                  size={18}
+                  size={19}
                   color={palette.accent}
                 />
                 <Text style={[styles.sheetRowText, { color: palette.text }]}>
@@ -314,6 +323,8 @@ export default function ChatsScreen() {
               </View>
             </JellyPressable>
 
+            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+
             <JellyPressable
               onPress={() => {
                 const id = menuTarget.id;
@@ -321,11 +332,13 @@ export default function ChatsScreen() {
                 router.push({ pathname: '/assistant/[id]', params: { id } });
               }}
             >
-              <View style={[styles.sheetRow, { backgroundColor: palette.divider }]}>
-                <AppIcon name="person" size={18} color={palette.text} />
+              <View style={styles.sheetRow}>
+                <AppIcon name="person" size={19} color={palette.text} />
                 <Text style={[styles.sheetRowText, { color: palette.text }]}>助手资料</Text>
               </View>
             </JellyPressable>
+
+            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
 
             <JellyPressable
               onPress={() => {
@@ -334,8 +347,8 @@ export default function ChatsScreen() {
                 setDeleteTarget(target);
               }}
             >
-              <View style={[styles.sheetRow, { backgroundColor: palette.dangerSoft }]}>
-                <AppIcon name="trash" size={18} color={palette.danger} />
+              <View style={styles.sheetRow}>
+                <AppIcon name="trash" size={19} color={palette.danger} />
                 <Text style={[styles.sheetRowText, { color: palette.danger }]}>删除助手</Text>
               </View>
             </JellyPressable>
@@ -386,18 +399,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  addBtnInner: {
-    width: 40,
-    height: 40,
+  addBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  searchInner: {
+  searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    height: 42,
+    paddingHorizontal: 12,
+    height: 40,
+    borderRadius: Radii.control,
   },
   searchInput: {
     flex: 1,
@@ -405,15 +421,14 @@ const styles = StyleSheet.create({
     paddingVertical: 0,
   },
   pinnedStrip: {
-    gap: 10,
-    paddingVertical: 2,
+    gap: 14,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
   },
-  pinnedTile: {
-    width: 82,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
+  pinnedItem: {
+    width: 64,
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   pinnedAvatarWrap: {
     position: 'relative',
@@ -421,7 +436,7 @@ const styles = StyleSheet.create({
   pinnedBadge: {
     position: 'absolute',
     top: -3,
-    right: -5,
+    right: -4,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -437,19 +452,33 @@ const styles = StyleSheet.create({
   },
   pinnedName: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
   },
-  chatCard: {
-    marginBottom: 10,
+  groupedItemWrap: {
+    overflow: 'hidden',
+  },
+  groupedFirst: {
+    borderTopLeftRadius: Radii.card,
+    borderTopRightRadius: Radii.card,
+  },
+  groupedLast: {
+    borderBottomLeftRadius: Radii.card,
+    borderBottomRightRadius: Radii.card,
   },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  rowSeparator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 76,
   },
   chatMeta: {
     flex: 1,
-    gap: 5,
+    gap: 4,
   },
   chatTopLine: {
     flexDirection: 'row',
@@ -496,23 +525,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     ...Typography.tabular,
   },
-  emptyCard: {
-    marginTop: 24,
-  },
   emptyContent: {
     alignItems: 'center',
     gap: 14,
+    paddingTop: 72,
   },
-  emptyIconBox: {
-    width: 58,
-    height: 58,
-    borderRadius: 20,
+  emptyIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   emptyActions: {
     flexDirection: 'row',
@@ -520,47 +547,49 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   emptyPrimaryBtn: {
-    height: 42,
-    paddingHorizontal: 18,
-    borderRadius: Radii.pill,
+    height: 44,
+    paddingHorizontal: 20,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyPrimaryText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '600',
   },
   emptySecondaryBtn: {
-    height: 42,
-    paddingHorizontal: 18,
-    borderRadius: Radii.pill,
+    height: 44,
+    paddingHorizontal: 20,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptySecondaryText: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '600',
   },
   sheetList: {
-    gap: 10,
+    paddingTop: 2,
   },
   sheetTitle: {
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
-    marginBottom: 4,
+    paddingBottom: 12,
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 16,
-    height: 48,
-    borderRadius: 16,
+    paddingHorizontal: 4,
+    height: 50,
   },
   sheetRowText: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 15.5,
+    fontWeight: '500',
   },
 });

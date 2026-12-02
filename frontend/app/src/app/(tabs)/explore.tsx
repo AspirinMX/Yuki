@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -12,16 +11,18 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
-import { GlassModal } from '@/components/glass/glass-modal';
+import { GlassModal, MODAL_INNER_RADIUS } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { dotApi } from '@/lib/api/dot';
 import type { AssistantTemplate } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+const FEATURED_TAG_RADIUS = concentric(Radii.card, 16);
+const CUSTOM_ICON_RADIUS = concentric(Radii.card, 14);
 
 export default function ExploreScreen() {
   const { palette } = useAppTheme();
@@ -101,14 +102,18 @@ export default function ExploreScreen() {
       <View style={styles.headerRow}>
         <Text style={[styles.screenTitle, { color: palette.text }]}>发现</Text>
         <JellyPressable onPress={() => router.push('/assistant/new')}>
-          <LiquidGlassSurface
-            variant="chip"
-            radius={Radii.pill}
-            contentStyle={styles.createPill}
+          <View
+            style={[
+              styles.createPill,
+              {
+                backgroundColor: palette.cardSurface,
+                borderColor: palette.cardBorder,
+              },
+            ]}
           >
             <AppIcon name="plus" size={16} color={palette.accent} />
             <Text style={[styles.createPillText, { color: palette.accent }]}>自定义助手</Text>
-          </LiquidGlassSurface>
+          </View>
         </JellyPressable>
       </View>
 
@@ -119,7 +124,7 @@ export default function ExploreScreen() {
       ) : (
         <>
           {featured ? (
-            <BentoCard padding={18} onPress={() => setPreview(featured)}>
+            <BentoCard padding={16} onPress={() => setPreview(featured)}>
               <View style={styles.featuredTop}>
                 <AvatarBadge
                   name={featured.name}
@@ -174,7 +179,7 @@ export default function ExploreScreen() {
             </View>
           ) : null}
 
-          <BentoCard padding={16} onPress={() => router.push('/assistant/new')}>
+          <BentoCard padding={14} onPress={() => router.push('/assistant/new')}>
             <View style={styles.customBanner}>
               <View style={[styles.customIcon, { backgroundColor: palette.purpleSoft }]}>
                 <AppIcon name="sparkles" size={22} color={palette.purple} />
@@ -230,16 +235,11 @@ export default function ExploreScreen() {
               haptic="medium"
               style={styles.fullWidth}
             >
-              <LinearGradient
-                colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.startBtn}
-              >
+              <View style={[styles.startBtn, { backgroundColor: palette.accent }]}>
                 <Text style={styles.startBtnText}>
                   {creating ? '添加中…' : '添加并开始聊天'}
                 </Text>
-              </LinearGradient>
+              </View>
             </JellyPressable>
           </View>
         ) : null}
@@ -266,6 +266,8 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 13,
     height: 36,
+    borderRadius: Radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   createPillText: {
     fontSize: 13,
@@ -287,7 +289,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: Radii.pill,
+    borderRadius: FEATURED_TAG_RADIUS,
   },
   featuredTagText: {
     fontSize: 12,
@@ -332,9 +334,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   customIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: Radii.inner,
+    width: 44,
+    height: 44,
+    borderRadius: CUSTOM_ICON_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -385,7 +387,7 @@ const styles = StyleSheet.create({
   },
   startBtn: {
     height: 50,
-    borderRadius: Radii.pill,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },

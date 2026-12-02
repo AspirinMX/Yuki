@@ -12,7 +12,10 @@ import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
+
+export const MODAL_PADDING = 16;
+export const MODAL_INNER_RADIUS = concentric(Radii.modal, MODAL_PADDING);
 
 interface GlassModalProps {
   visible: boolean;
@@ -56,7 +59,7 @@ export function GlassModal({
         >
           <LiquidGlassSurface
             variant="sheet"
-            radius={position === 'center' ? 28 : 30}
+            radius={Radii.modal}
             contentStyle={styles.sheetContent}
           >
             {children}
@@ -99,7 +102,7 @@ export function GlassConfirmModal({
 
       <View style={styles.confirmActions}>
         <JellyPressable onPress={onCancel} disabled={loading} style={styles.actionFlex}>
-          <View style={[styles.actionBtn, { backgroundColor: palette.divider }]}>
+          <View style={[styles.actionBtn, { backgroundColor: palette.fillSubtle }]}>
             <Text style={[styles.actionBtnText, { color: palette.text }]}>{cancelText}</Text>
           </View>
         </JellyPressable>
@@ -157,7 +160,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   sheetContent: {
-    padding: 20,
+    padding: MODAL_PADDING,
   },
   confirmTitle: {
     fontSize: 18,
@@ -180,7 +183,7 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     height: 46,
-    borderRadius: Radii.pill,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },

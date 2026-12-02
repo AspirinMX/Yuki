@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -10,10 +9,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
-import { GlassInput } from '@/components/ui/glass-input';
+import { GroupedInputRow } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -62,40 +61,35 @@ export default function LoginScreen() {
           ]}
         >
           <View style={styles.brandBlock}>
-            <LinearGradient
-              colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-              style={styles.logoMark}
-            >
+            <View style={[styles.logoMark, { backgroundColor: palette.accent }]}>
               <Text style={styles.logoLetter}>D</Text>
-            </LinearGradient>
+            </View>
             <Text style={[styles.title, { color: palette.text }]}>Dot</Text>
           </View>
 
-          <LiquidGlassSurface
-            variant="bento"
-            radius={28}
-            contentStyle={styles.cardBody}
-            style={styles.cardWrap}
-          >
-            <GlassInput
-              label="账号"
-              icon="mail"
-              placeholder="用户名或邮箱"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={identifier}
-              onChangeText={setIdentifier}
-            />
+          <View style={styles.formContainer}>
+            <BentoCard padding={0} radius={Radii.card}>
+              <GroupedInputRow
+                label="账号"
+                icon="mail"
+                placeholder="用户名或邮箱"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={identifier}
+                onChangeText={setIdentifier}
+              />
 
-            <GlassInput
-              label="密码"
-              icon="lock"
-              placeholder="请输入密码"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={() => void handleLogin()}
-            />
+              <GroupedInputRow
+                label="密码"
+                icon="lock"
+                placeholder="请输入密码"
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={() => void handleLogin()}
+                isLast
+              />
+            </BentoCard>
 
             {errorMsg ? (
               <Text style={[styles.errorText, { color: palette.danger }]}>{errorMsg}</Text>
@@ -105,18 +99,12 @@ export default function LoginScreen() {
               onPress={() => void handleLogin()}
               disabled={submitting}
               haptic="medium"
-              style={styles.submitWrap}
             >
-              <LinearGradient
-                colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.submitBtn}
-              >
+              <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
                 <Text style={styles.submitText}>{submitting ? '登录中…' : '登录'}</Text>
-              </LinearGradient>
+              </View>
             </JellyPressable>
-          </LiquidGlassSurface>
+          </View>
 
           <JellyPressable
             onPress={() => router.replace('/(auth)/register')}
@@ -146,15 +134,15 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   logoMark: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
+    width: 64,
+    height: 64,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   logoLetter: {
     color: '#FFFFFF',
-    fontSize: 32,
+    fontSize: 30,
     fontWeight: '800',
   },
   title: {
@@ -162,32 +150,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.5,
   },
-  cardWrap: {
+  formContainer: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
-  },
-  cardBody: {
-    padding: 22,
     gap: 16,
   },
   errorText: {
     fontSize: 13,
     textAlign: 'center',
   },
-  submitWrap: {
-    marginTop: 6,
-  },
   submitBtn: {
     height: 50,
-    borderRadius: Radii.pill,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   switchBtn: {
     marginTop: 22,

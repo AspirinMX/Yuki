@@ -1,7 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -12,7 +11,11 @@ import { dotApi } from '@/lib/api/dot';
 import { formatClockTime } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography } from '@/theme/tokens';
+import { concentric, Radii, Typography } from '@/theme/tokens';
+
+const MEDIA_INSET = 4;
+const MEDIA_INNER_RADIUS = concentric(Radii.bubble, MEDIA_INSET);
+const FILE_CHIP_RADIUS = concentric(Radii.bubble, 10);
 
 const mediaUrlCache = new Map<string, { url: string; thumb?: string }>();
 
@@ -47,7 +50,7 @@ function RemoteImageBubble({
 
   if (!urls) {
     return (
-      <View style={[styles.imagePlaceholder, { backgroundColor: palette.divider }]}>
+      <View style={[styles.imagePlaceholder, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="image" size={24} color={palette.textTertiary} />
       </View>
     );
@@ -116,6 +119,8 @@ export const MessageBubble = memo(function MessageBubble({
     .flatMap(parseWebSources);
 
   const textBody = message.content_text?.trim() ?? '';
+  const hasImages = imageParts.length > 0;
+  const hasTextOrFiles = Boolean(textBody) || fileParts.length > 0 || !nextSameSender;
 
   const cornerRadii = isMine
     ? {
@@ -150,59 +155,63 @@ export const MessageBubble = memo(function MessageBubble({
         />
       ))}
 
-      {fileParts.map((part, idx) => (
-        <View
-          key={`${part.asset_id ?? part.filename}-${idx}`}
-          style={[
-            styles.fileChip,
-            {
-              backgroundColor: isMine ? 'rgba(255,255,255,0.18)' : palette.divider,
-            },
-          ]}
-        >
-          <AppIcon
-            name="document"
-            size={18}
-            color={isMine ? '#FFFFFF' : palette.accent}
-          />
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.fileName,
-              { color: isMine ? '#FFFFFF' : palette.text },
-            ]}
-          >
-            {part.filename || '附件文件'}
-          </Text>
+      {hasTextOrFiles ? (
+        <View style={hasImages ? styles.mediaTextPad : styles.textContent}>
+          {fileParts.map((part, idx) => (
+            <View
+              key={`${part.asset_id ?? part.filename}-${idx}`}
+              style={[
+                styles.fileChip,
+                {
+                  backgroundColor: isMine ? 'rgba(255,255,255,0.18)' : palette.fillSecondary,
+                },
+              ]}
+            >
+              <AppIcon
+                name="document"
+                size={18}
+                color={isMine ? '#FFFFFF' : palette.accent}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.fileName,
+                  { color: isMine ? '#FFFFFF' : palette.text },
+                ]}
+              >
+                {part.filename || '附件文件'}
+              </Text>
+            </View>
+          ))}
+
+          {textBody ? (
+            <Text
+              style={[
+                styles.bodyText,
+                { color: isMine ? palette.bubbleMineText : palette.bubblePeerText },
+              ]}
+            >
+              {textBody}
+            </Text>
+          ) : null}
+
+          {!nextSameSender ? (
+            <Text
+              style={[
+                styles.timeText,
+                {
+                  color: isMine ? 'rgba(255,255,255,0.74)' : palette.textTertiary,
+                },
+              ]}
+            >
+              {message._failed
+                ? '发送失败'
+                : message._optimistic
+                  ? '发送中…'
+                  : formatClockTime(message.created_at)}
+            </Text>
+          ) : null}
         </View>
-      ))}
-
-      {textBody ? (
-        <Text
-          style={[
-            styles.bodyText,
-            { color: isMine ? palette.bubbleMineText : palette.bubblePeerText },
-          ]}
-        >
-          {textBody}
-        </Text>
-      ) : null}
-
-      {!nextSameSender ? (
-        <Text
-          style={[
-            styles.timeText,
-            {
-              color: isMine ? 'rgba(255,255,255,0.72)' : palette.textTertiary,
-            },
-          ]}
-        >
-          {message._failed
-            ? '发送失败'
-            : message._optimistic
-              ? '发送中…'
-              : formatClockTime(message.created_at)}
-        </Text>
       ) : null}
     </View>
   );
@@ -225,30 +234,21 @@ export const MessageBubble = memo(function MessageBubble({
           ) : null}
 
           <JellyPressable onLongPress={() => void handleCopy()} haptic="light">
-            {isMine ? (
-              <LinearGradient
-                colors={[palette.bubbleMineBg, palette.bubbleMineBgEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={[styles.bubbleBox, cornerRadii]}
-              >
-                {innerContent}
-              </LinearGradient>
-            ) : (
-              <View
-                style={[
-                  styles.bubbleBox,
-                  cornerRadii,
-                  {
-                    backgroundColor: palette.bubblePeerBg,
-                    borderWidth: 1,
-                    borderColor: palette.bubblePeerBorder,
-                  },
-                ]}
-              >
-                {innerContent}
-              </View>
-            )}
+            <View
+              style={[
+                hasImages ? styles.bubbleBoxMedia : styles.bubbleBox,
+                cornerRadii,
+                isMine
+                  ? { backgroundColor: palette.bubbleMineBg }
+                  : {
+                      backgroundColor: palette.bubblePeerBg,
+                      borderWidth: StyleSheet.hairlineWidth,
+                      borderColor: palette.bubblePeerBorder,
+                    },
+              ]}
+            >
+              {innerContent}
+            </View>
           </JellyPressable>
         </View>
 
@@ -267,8 +267,8 @@ export const MessageBubble = memo(function MessageBubble({
                   style={[
                     styles.sourceChip,
                     {
-                      backgroundColor: palette.glassChipTint,
-                      borderColor: palette.glassBorderMid,
+                      backgroundColor: palette.cardSurface,
+                      borderColor: palette.cardBorder,
                     },
                   ]}
                 >
@@ -319,11 +319,22 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   bubbleBox: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  bubbleBoxMedia: {
+    padding: MEDIA_INSET,
   },
   bubbleContent: {
     gap: 6,
+  },
+  textContent: {
+    gap: 6,
+  },
+  mediaTextPad: {
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   bodyText: {
     fontSize: 15.5,
@@ -338,12 +349,12 @@ const styles = StyleSheet.create({
   bubbleImage: {
     width: 220,
     height: 170,
-    borderRadius: 14,
+    borderRadius: MEDIA_INNER_RADIUS,
   },
   imagePlaceholder: {
     width: 220,
     height: 170,
-    borderRadius: 14,
+    borderRadius: MEDIA_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -353,7 +364,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: FILE_CHIP_RADIUS,
   },
   fileName: {
     fontSize: 13,
@@ -373,7 +384,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     maxWidth: 200,
   },
   sourceText: {

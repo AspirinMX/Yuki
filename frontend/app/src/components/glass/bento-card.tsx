@@ -11,6 +11,7 @@ interface BentoCardProps {
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   padding?: number;
+  radius?: number;
 }
 
 export function BentoCard({
@@ -20,14 +21,15 @@ export function BentoCard({
   style,
   contentStyle,
   padding = 14,
+  radius = Radii.card,
 }: BentoCardProps) {
   const card = (
     <LiquidGlassSurface
       variant="bento"
-      radius={Radii.bento}
+      radius={radius}
       interactive={Boolean(onPress)}
       contentStyle={[{ padding }, contentStyle]}
-      style={!onPress ? style : undefined}
+      style={!onPress && !onLongPress ? style : undefined}
     >
       {children}
     </LiquidGlassSurface>

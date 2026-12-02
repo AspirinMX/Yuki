@@ -1,4 +1,3 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -10,10 +9,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
-import { GlassInput } from '@/components/ui/glass-input';
+import { GroupedInputRow } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -73,60 +72,58 @@ export default function RegisterScreen() {
             <Text style={[styles.title, { color: palette.text }]}>创建 Dot 账号</Text>
           </View>
 
-          <LiquidGlassSurface
-            variant="bento"
-            radius={28}
-            contentStyle={styles.cardBody}
-            style={styles.cardWrap}
-          >
-            <GlassInput
-              label="邀请码"
-              icon="key"
-              placeholder="输入邀请码"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              value={inviteCode}
-              onChangeText={setInviteCode}
-            />
+          <View style={styles.formContainer}>
+            <BentoCard padding={0} radius={Radii.card}>
+              <GroupedInputRow
+                label="邀请码"
+                icon="key"
+                placeholder="输入邀请码"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                value={inviteCode}
+                onChangeText={setInviteCode}
+              />
 
-            <GlassInput
-              label="邮箱"
-              icon="mail"
-              placeholder="name@example.com"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={email}
-              onChangeText={setEmail}
-            />
+              <GroupedInputRow
+                label="邮箱"
+                icon="mail"
+                placeholder="name@example.com"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={email}
+                onChangeText={setEmail}
+              />
 
-            <GlassInput
-              label="用户名"
-              icon="person"
-              placeholder="2 至 64 位字母或数字"
-              autoCapitalize="none"
-              autoCorrect={false}
-              value={username}
-              onChangeText={setUsername}
-            />
+              <GroupedInputRow
+                label="用户名"
+                icon="person"
+                placeholder="2 至 64 位字母或数字"
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={username}
+                onChangeText={setUsername}
+              />
 
-            <GlassInput
-              label="昵称"
-              icon="sparkles"
-              placeholder="选填，默认使用用户名"
-              value={displayName}
-              onChangeText={setDisplayName}
-            />
+              <GroupedInputRow
+                label="昵称"
+                icon="sparkles"
+                placeholder="选填，默认使用用户名"
+                value={displayName}
+                onChangeText={setDisplayName}
+              />
 
-            <GlassInput
-              label="密码"
-              icon="lock"
-              placeholder="至少 6 位"
-              secureTextEntry
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={() => void handleRegister()}
-            />
+              <GroupedInputRow
+                label="密码"
+                icon="lock"
+                placeholder="至少 6 位"
+                secureTextEntry
+                value={password}
+                onChangeText={setPassword}
+                onSubmitEditing={() => void handleRegister()}
+                isLast
+              />
+            </BentoCard>
 
             {errorMsg ? (
               <Text style={[styles.errorText, { color: palette.danger }]}>{errorMsg}</Text>
@@ -136,18 +133,12 @@ export default function RegisterScreen() {
               onPress={() => void handleRegister()}
               disabled={submitting}
               haptic="medium"
-              style={styles.submitWrap}
             >
-              <LinearGradient
-                colors={[palette.accentGradient[0], palette.accentGradient[1]]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.submitBtn}
-              >
+              <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
                 <Text style={styles.submitText}>{submitting ? '注册中…' : '加入 Dot'}</Text>
-              </LinearGradient>
+              </View>
             </JellyPressable>
-          </LiquidGlassSurface>
+          </View>
 
           <JellyPressable
             onPress={() => router.replace('/(auth)/login')}
@@ -180,32 +171,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.4,
   },
-  cardWrap: {
+  formContainer: {
     width: '100%',
     maxWidth: 420,
     alignSelf: 'center',
-  },
-  cardBody: {
-    padding: 22,
-    gap: 14,
+    gap: 16,
   },
   errorText: {
     fontSize: 13,
     textAlign: 'center',
   },
-  submitWrap: {
-    marginTop: 6,
-  },
   submitBtn: {
     height: 50,
-    borderRadius: Radii.pill,
+    borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   switchBtn: {
     marginTop: 20,

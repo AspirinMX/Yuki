@@ -12,7 +12,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography } from '@/theme/tokens';
+import { concentric, Typography } from '@/theme/tokens';
 
 export type MainTabKey = 'index' | 'explore' | 'profile';
 
@@ -30,6 +30,11 @@ const TAB_ITEMS: readonly TabItemDef[] = [
 ];
 
 const ITEM_WIDTH = 94;
+const DOCK_PAD = 5;
+const TAB_HEIGHT = 50;
+// 同心圆角：内胶囊高度 50 -> R_inner = 25；外框含 5px 内边距与 1px 边框 -> R_outer = 25 + 5 + 1 = 31
+const DOCK_OUTER_RADIUS = TAB_HEIGHT / 2 + DOCK_PAD + 1;
+const ACTIVE_PILL_RADIUS = concentric(DOCK_OUTER_RADIUS - 1, DOCK_PAD);
 
 interface FloatingIslandDockProps {
   activeTab: MainTabKey;
@@ -76,7 +81,7 @@ export function FloatingIslandDock({
     >
       <LiquidGlassSurface
         variant="island"
-        radius={Radii.pill}
+        radius={DOCK_OUTER_RADIUS}
         floating
         interactive
         contentStyle={styles.dockInner}
@@ -155,19 +160,19 @@ const styles = StyleSheet.create({
   dockInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 5,
+    padding: DOCK_PAD,
   },
   activePill: {
     position: 'absolute',
-    left: 5,
-    top: 5,
-    bottom: 5,
+    left: DOCK_PAD,
+    top: DOCK_PAD,
+    bottom: DOCK_PAD,
     width: ITEM_WIDTH,
-    borderRadius: Radii.pill,
+    borderRadius: ACTIVE_PILL_RADIUS,
   },
   tabItem: {
     width: ITEM_WIDTH,
-    height: 52,
+    height: TAB_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

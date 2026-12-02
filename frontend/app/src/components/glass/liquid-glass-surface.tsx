@@ -1,6 +1,5 @@
 import { BlurView } from 'expo-blur';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useGlassTarget } from '@/components/glass/glass-stage';
@@ -13,7 +12,7 @@ interface LiquidGlassSurfaceProps {
   variant?: GlassVariant;
   radius?: number;
   interactive?: boolean;
-  /** 仅悬浮于 BlurTargetView 之上（即 overlay 层）时开启实时背景采集；在 BlurTargetView 内部的卡片走轻透玻璃层避免自采循环 */
+  /** 仅悬浮于 BlurTargetView 之上（即 overlay 层）时开启实时背景模糊；普通内容卡走纯净苹果实体卡层 */
   floating?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
@@ -21,10 +20,10 @@ interface LiquidGlassSurfaceProps {
 }
 
 const VARIANT_DEFAULTS: Record<GlassVariant, { radius: number; intensity: number; elevation: number }> = {
-  island: { radius: Radii.island, intensity: 44, elevation: 10 },
-  bento: { radius: Radii.bento, intensity: 30, elevation: 3 },
-  chip: { radius: Radii.pill, intensity: 28, elevation: 2 },
-  sheet: { radius: 30, intensity: 52, elevation: 14 },
+  island: { radius: Radii.island, intensity: 46, elevation: 8 },
+  bento: { radius: Radii.card, intensity: 0, elevation: 0 },
+  chip: { radius: Radii.pill, intensity: 36, elevation: 3 },
+  sheet: { radius: Radii.modal, intensity: 52, elevation: 12 },
 };
 
 export function LiquidGlassSurface({
@@ -41,17 +40,28 @@ export function LiquidGlassSurface({
   const preset = VARIANT_DEFAULTS[variant];
   const borderRadius = radius ?? preset.radius;
 
-  const tintColor =
-    variant === 'island'
-      ? palette.glassIslandTint
-      : variant === 'sheet'
-        ? palette.glassSheetTint
-        : variant === 'chip'
-          ? palette.glassChipTint
-          : palette.glassBentoTint;
+  // 非悬浮的普通 Bento 卡片：纯净苹果实体卡片层（无背景图依赖、无多余嵌套描边层）
+  if (!floating && variant === 'bento') {
+    return (
+      <View
+        style={[
+          styles.solidCard,
+          {
+            borderRadius,
+            backgroundColor: palette.cardSurface,
+            borderColor: palette.cardBorder,
+          },
+          style,
+          contentStyle,
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
 
-  // iOS 26+ 自动无缝升级为原生 Liquid Glass
-  if (Platform.OS === 'ios' && isLiquidGlassAvailable()) {
+  // iOS 26+ 悬浮岛屿自动升级为原生 Liquid Glass
+  if (Platform.OS === 'ios' && floating && isLiquidGlassAvailable()) {
     return (
       <GlassView
         glassEffectStyle="regular"
@@ -70,6 +80,9 @@ export function LiquidGlassSurface({
     );
   }
 
+  const tintColor =
+    variant === 'sheet' ? palette.glassSheetTint : palette.glassIslandTint;
+
   const canAndroidBlur = Platform.OS === 'android' && floating && blurTarget != null;
 
   return (
@@ -80,76 +93,49 @@ export function LiquidGlassSurface({
           borderRadius,
           shadowColor: palette.glassShadow,
           elevation: Platform.OS === 'android' ? preset.elevation : 0,
+          borderWidth: 1,
+          borderColor: palette.glassBorder,
+          overflow: 'hidden',
         },
         style,
       ]}
     >
-      {/* 外层 1px 镜面高光折射边框 */}
-      <LinearGradient
-        colors={[palette.glassBorderTop, palette.glassBorderMid, palette.glassBorderBottom]}
-        start={{ x: 0.08, y: 0 }}
-        end={{ x: 0.92, y: 1 }}
-        style={[styles.rimGradient, { borderRadius }]}
-      >
-        <View style={[styles.clipInner, { borderRadius: Math.max(borderRadius - 1, 0) }]}>
-          {canAndroidBlur ? (
-            <BlurView
-              blurTarget={blurTarget}
-              blurMethod="dimezisBlurViewSdk31Plus"
-              intensity={preset.intensity}
-              blurReductionFactor={4}
-              tint={mode === 'dark' ? 'dark' : 'light'}
-              style={StyleSheet.absoluteFill}
-            />
-          ) : Platform.OS === 'ios' && floating ? (
-            <BlurView
-              intensity={preset.intensity}
-              tint={mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-              style={StyleSheet.absoluteFill}
-            />
-          ) : null}
+      {canAndroidBlur ? (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={preset.intensity}
+          blurReductionFactor={4}
+          tint={mode === 'dark' ? 'dark' : 'light'}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : Platform.OS === 'ios' && floating ? (
+        <BlurView
+          intensity={preset.intensity}
+          tint={mode === 'dark' ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
 
-          {/* 液态通透染色层 */}
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: tintColor }]}
-          />
+      <View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: tintColor }]}
+      />
 
-          {/* 顶部柔和镜面内高光带 */}
-          <LinearGradient
-            pointerEvents="none"
-            colors={[palette.glassInnerHighlight, 'transparent']}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 0.42 }}
-            style={styles.topSpecular}
-          />
-
-          <View style={[styles.contentLayer, contentStyle]}>{children}</View>
-        </View>
-      </LinearGradient>
+      <View style={[styles.contentLayer, contentStyle]}>{children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  shadowBase: {
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 1,
-    shadowRadius: 18,
-  },
-  rimGradient: {
-    padding: 1,
-  },
-  clipInner: {
+  solidCard: {
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    position: 'relative',
   },
-  topSpecular: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 28,
+  shadowBase: {
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 1,
+    shadowRadius: 16,
   },
   contentLayer: {
     position: 'relative',
