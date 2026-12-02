@@ -18,7 +18,7 @@ import {
   MODAL_INNER_RADIUS,
 } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { AppIcon } from '@/components/ui/app-icon';
+import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { dotApi } from '@/lib/api/dot';
@@ -27,9 +27,8 @@ import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tokens';
 
-const CARD_PAD = 14;
-const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
-
+const GROUP_PAD_H = 14;
+const SEGMENT_OUTER_RADIUS = concentric(Radii.card, GROUP_PAD_H);
 const PUSH_PREF_KEY = 'dot_app_push_enabled';
 
 const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -37,6 +36,46 @@ const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: string }[] =
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
 ];
+
+interface SettingsLinkRowProps {
+  icon: AppIconName;
+  badgeColor: string;
+  title: string;
+  value?: string;
+  onPress: () => void;
+  isLast?: boolean;
+}
+
+function SettingsLinkRow({
+  icon,
+  badgeColor,
+  title,
+  value,
+  onPress,
+  isLast = false,
+}: SettingsLinkRowProps) {
+  const { palette } = useAppTheme();
+
+  return (
+    <View>
+      <JellyPressable onPress={onPress}>
+        <View style={styles.listRow}>
+          <View style={[styles.iconBadge, { backgroundColor: badgeColor }]}>
+            <AppIcon name={icon} size={17} color="#FFFFFF" />
+          </View>
+          <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.text }]}>
+            {title}
+          </Text>
+          {value ? (
+            <Text style={[styles.rowValue, { color: palette.textSecondary }]}>{value}</Text>
+          ) : null}
+          <AppIcon name="chevron-right" size={17} color={palette.textTertiary} />
+        </View>
+      </JellyPressable>
+      {!isLast ? <View style={[styles.insetDivider, { backgroundColor: palette.divider }]} /> : null}
+    </View>
+  );
+}
 
 export default function ProfileScreen() {
   const { palette, preference, setPreference } = useAppTheme();
@@ -46,6 +85,7 @@ export default function ProfileScreen() {
   const { assistants } = useChat();
 
   const [mcpEnabledCount, setMcpEnabledCount] = useState(0);
+  const [activeSchedulesCount, setActiveSchedulesCount] = useState(0);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
 
@@ -65,13 +105,14 @@ export default function ProfileScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      dotApi
-        .listMCPServers()
-        .then((res) => {
-          if (!active) return;
-          setMcpEnabledCount((res.items ?? []).filter((s) => s.enabled).length);
-        })
-        .catch(() => undefined);
+      Promise.all([
+        dotApi.listMCPServers().catch(() => ({ items: [] })),
+        dotApi.listAllSchedules().catch(() => ({ items: [] })),
+      ]).then(([mcpRes, schedRes]) => {
+        if (!active) return;
+        setMcpEnabledCount((mcpRes.items ?? []).filter((s) => s.enabled).length);
+        setActiveSchedulesCount((schedRes.items ?? []).filter((s) => s.enabled).length);
+      });
       return () => {
         active = false;
       };
@@ -137,118 +178,119 @@ export default function ProfileScreen() {
     }
   };
 
+  const openEditProfile = () => {
+    setDisplayName(user?.display_name ?? user?.username ?? '');
+    setEditOpen(true);
+  };
+
   const activeAssistantsCount = assistants.filter((a) => !a.archived).length;
+  const userTitle = user?.display_name || user?.username || 'Dot 用户';
+  const userHandle = [user?.username ? `@${user.username}` : '', user?.email || '']
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <ScrollView
       contentContainerStyle={{
-        paddingTop: insets.top + 12,
+        paddingTop: insets.top + 24,
         paddingHorizontal: 16,
-        paddingBottom: insets.bottom + DOCK_RESERVED_HEIGHT + 24,
-        gap: 12,
+        paddingBottom: insets.bottom + DOCK_RESERVED_HEIGHT + 28,
+        gap: 20,
       }}
     >
-      <Text style={[styles.screenTitle, { color: palette.text }]}>我的</Text>
+      {/* 纯画布个人头图区（无外框，居中展示，轻点即编辑昵称） */}
+      <View style={styles.heroSection}>
+        <JellyPressable onPress={openEditProfile}>
+          <AvatarBadge name={userTitle} seed={user?.id || 'me'} size={84} />
+        </JellyPressable>
 
-      {/* 2×1 个人名片主卡 */}
-      <BentoCard
-        padding={CARD_PAD}
-        onPress={() => {
-          setDisplayName(user?.display_name ?? user?.username ?? '');
-          setEditOpen(true);
-        }}
-      >
-        <View style={styles.profileRow}>
-          <AvatarBadge
-            name={user?.display_name || user?.username || 'D'}
-            seed={user?.id || 'me'}
-            size={56}
-          />
-          <View style={styles.profileMeta}>
-            <Text numberOfLines={1} style={[styles.profileName, { color: palette.text }]}>
-              {user?.display_name || user?.username || 'Dot 用户'}
-            </Text>
-            <Text numberOfLines={1} style={[styles.profileSub, { color: palette.textSecondary }]}>
-              @{user?.username} · {user?.email}
-            </Text>
+        <Text numberOfLines={1} style={[styles.heroName, { color: palette.text }]}>
+          {userTitle}
+        </Text>
+
+        {userHandle ? (
+          <Text numberOfLines={1} style={[styles.heroSub, { color: palette.textSecondary }]}>
+            {userHandle}
+          </Text>
+        ) : null}
+
+        <JellyPressable compact onPress={openEditProfile} style={styles.editPillWrap}>
+          <View style={[styles.editPill, { backgroundColor: palette.cardSurface }]}>
+            <AppIcon name="edit" size={14} color={palette.accent} />
+            <Text style={[styles.editPillText, { color: palette.accent }]}>编辑资料</Text>
           </View>
-          <AppIcon name="chevron-right" size={18} color={palette.textTertiary} />
-        </View>
-      </BentoCard>
-
-      {/* 2×1 自定义 MCP 扩展大卡 */}
-      <BentoCard padding={CARD_PAD} onPress={() => router.push('/mcp')}>
-        <View style={styles.mcpHeroRow}>
-          <View style={[styles.heroIcon, { backgroundColor: palette.purpleSoft }]}>
-            <AppIcon name="extension" size={22} color={palette.purple} />
-          </View>
-          <View style={styles.mcpHeroMeta}>
-            <Text style={[styles.mcpHeroTitle, { color: palette.text }]}>自定义 MCP 扩展</Text>
-            <Text style={[styles.mcpHeroSub, { color: palette.textSecondary }]}>
-              已启用 {mcpEnabledCount} 项
-            </Text>
-          </View>
-          <AppIcon name="chevron-right" size={18} color={palette.textTertiary} />
-        </View>
-      </BentoCard>
-
-      {/* 1×1 双磁贴：消息推送 + 联系人 */}
-      <View style={styles.bentoRow}>
-        <View style={styles.bentoHalf}>
-          <BentoCard padding={CARD_PAD} contentStyle={styles.squareTile}>
-            <View style={styles.switchHeader}>
-              <View style={[styles.tileIcon, { backgroundColor: palette.accentSoft }]}>
-                <AppIcon name="bell" size={20} color={palette.accent} />
-              </View>
-              <Switch
-                value={pushEnabled}
-                disabled={pushBusy}
-                onValueChange={(val) => void handleTogglePush(val)}
-                trackColor={{ false: palette.fillSubtle, true: palette.success }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-            <Text style={[styles.tileTitle, { color: palette.text }]}>消息通知</Text>
-          </BentoCard>
-        </View>
-
-        <View style={styles.bentoHalf}>
-          <BentoCard
-            padding={CARD_PAD}
-            onPress={() => router.replace('/(tabs)')}
-            contentStyle={styles.squareTile}
-          >
-            <View style={[styles.tileIcon, { backgroundColor: palette.successSoft }]}>
-              <AppIcon name="chat-filled" size={20} color={palette.success} />
-            </View>
-            <View>
-              <Text style={[styles.tileMetric, { color: palette.text }]}>
-                {activeAssistantsCount}
-              </Text>
-              <Text style={[styles.tileSub, { color: palette.textSecondary }]}>我的助手</Text>
-            </View>
-          </BentoCard>
-        </View>
+        </JellyPressable>
       </View>
 
-      {/* 2×1 外观模式切换卡 */}
-      <BentoCard padding={CARD_PAD} contentStyle={styles.appearanceCard}>
-        <View style={styles.appearanceHeader}>
-          <AppIcon name="contrast" size={18} color={palette.accent} />
-          <Text style={[styles.appearanceTitle, { color: palette.text }]}>外观</Text>
-        </View>
-        <SegmentedPills
-          options={APPEARANCE_OPTIONS}
-          value={preference}
-          onChange={setPreference}
-          outerRadius={CARD_INNER_RADIUS}
-        />
-      </BentoCard>
+      {/* 分组 1：功能与扩展（Apple Inset Grouped 列表） */}
+      <View style={styles.groupBlock}>
+        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>功能与扩展</Text>
+        <BentoCard padding={0} radius={Radii.card}>
+          <SettingsLinkRow
+            icon="extension"
+            badgeColor={palette.purple}
+            title="自定义 MCP 扩展"
+            value={`已启用 ${mcpEnabledCount} 项`}
+            onPress={() => router.push('/mcp')}
+          />
+          <SettingsLinkRow
+            icon="clock"
+            badgeColor={palette.warning}
+            title="定时任务"
+            value={`进行中 ${activeSchedulesCount} 项`}
+            onPress={() => router.replace('/(tabs)/schedules')}
+          />
+          <SettingsLinkRow
+            icon="chat-filled"
+            badgeColor={palette.accent}
+            title="我的助手"
+            value={`${activeAssistantsCount} 位`}
+            onPress={() => router.replace('/(tabs)')}
+            isLast
+          />
+        </BentoCard>
+      </View>
 
-      {/* 退出登录卡 */}
-      <BentoCard padding={CARD_PAD} onPress={() => setLogoutOpen(true)}>
+      {/* 分组 2：偏好设置 */}
+      <View style={styles.groupBlock}>
+        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>偏好设置</Text>
+        <BentoCard padding={0} radius={Radii.card}>
+          <View style={styles.listRow}>
+            <View style={[styles.iconBadge, { backgroundColor: palette.success }]}>
+              <AppIcon name="bell" size={17} color="#FFFFFF" />
+            </View>
+            <Text style={[styles.rowTitle, { color: palette.text }]}>消息通知</Text>
+            <Switch
+              value={pushEnabled}
+              disabled={pushBusy}
+              onValueChange={(val) => void handleTogglePush(val)}
+              trackColor={{ false: palette.fillSubtle, true: palette.success }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
+          <View style={[styles.insetDivider, { backgroundColor: palette.divider }]} />
+
+          <View style={styles.appearanceBlock}>
+            <View style={styles.appearanceHeader}>
+              <View style={[styles.iconBadge, { backgroundColor: palette.accent }]}>
+                <AppIcon name="contrast" size={17} color="#FFFFFF" />
+              </View>
+              <Text style={[styles.rowTitle, { color: palette.text }]}>外观</Text>
+            </View>
+            <SegmentedPills
+              options={APPEARANCE_OPTIONS}
+              value={preference}
+              onChange={setPreference}
+              outerRadius={SEGMENT_OUTER_RADIUS}
+            />
+          </View>
+        </BentoCard>
+      </View>
+
+      {/* 分组 3：账户操作 */}
+      <BentoCard padding={0} radius={Radii.card} onPress={() => setLogoutOpen(true)}>
         <View style={styles.logoutRow}>
-          <AppIcon name="logout" size={18} color={palette.danger} />
           <Text style={[styles.logoutText, { color: palette.danger }]}>退出登录</Text>
         </View>
       </BentoCard>
@@ -292,109 +334,89 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  screenTitle: {
-    fontSize: 30,
-    fontWeight: '700',
-    letterSpacing: -0.5,
-    marginBottom: 4,
+  heroSection: {
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingBottom: 4,
+    gap: 6,
   },
-  profileRow: {
+  heroName: {
+    fontSize: 24,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    marginTop: 6,
+  },
+  heroSub: {
+    fontSize: 13.5,
+  },
+  editPillWrap: {
+    marginTop: 6,
+  },
+  editPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 5,
+    height: 32,
+    paddingHorizontal: 14,
+    borderRadius: Radii.pill,
   },
-  profileMeta: {
-    flex: 1,
-    gap: 4,
-  },
-  profileName: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  profileSub: {
-    fontSize: 13,
-  },
-  mcpHeroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  heroIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: CARD_INNER_RADIUS,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mcpHeroMeta: {
-    flex: 1,
-    gap: 3,
-  },
-  mcpHeroTitle: {
-    fontSize: 16.5,
-    fontWeight: '700',
-  },
-  mcpHeroSub: {
-    fontSize: 13,
-  },
-  bentoRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  bentoHalf: {
-    flex: 1,
-  },
-  squareTile: {
-    minHeight: 130,
-    justifyContent: 'space-between',
-  },
-  switchHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tileIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: CARD_INNER_RADIUS,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  tileMetric: {
-    fontSize: 28,
-    fontWeight: '700',
-    ...Typography.tabular,
-  },
-  tileSub: {
+  editPillText: {
     fontSize: 13,
     fontWeight: '600',
-    marginTop: 2,
   },
-  appearanceCard: {
+  groupBlock: {
+    gap: 7,
+  },
+  groupLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 14,
+  },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 54,
+    paddingHorizontal: GROUP_PAD_H,
+    gap: 12,
+  },
+  iconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  rowValue: {
+    fontSize: 14.5,
+    ...Typography.tabular,
+  },
+  insetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: GROUP_PAD_H + 30 + 12,
+  },
+  appearanceBlock: {
+    paddingHorizontal: GROUP_PAD_H,
+    paddingTop: 12,
+    paddingBottom: GROUP_PAD_H,
     gap: 12,
   },
   appearanceHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  appearanceTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+    gap: 12,
   },
   logoutRow: {
-    flexDirection: 'row',
+    height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    height: 28,
   },
   logoutText: {
-    fontSize: 15.5,
+    fontSize: 16,
     fontWeight: '600',
   },
   modalStack: {
