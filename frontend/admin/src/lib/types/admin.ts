@@ -272,6 +272,7 @@ export interface SystemSettingsMap {
   curator_reasoning_effort?: ReasoningEffort;
   compact_model?: string;
   compact_reasoning_effort?: ReasoningEffort;
+  embedding_model?: string;
   max_input_tokens?: number;
   max_output_tokens?: number;
   compact_ratio?: number;
@@ -279,4 +280,109 @@ export interface SystemSettingsMap {
   hard_step_grace?: number;
   coalesce_ms?: number;
   [key: string]: unknown;
+}
+
+export type ProviderCategory = 'llm' | 'search';
+export type ProviderDriver = 'openai_responses' | 'tavily';
+export type ProviderModelType = 'chat' | 'embedding';
+
+export interface ProviderExtraConfig {
+  timeout_seconds?: number;
+  cache_ttl_seconds?: number;
+}
+
+export interface ProviderModel {
+  id: string;
+  provider_id: string;
+  provider_name?: string;
+  model_id: string;
+  display_name: string;
+  model_type: ProviderModelType;
+  max_input_tokens: number;
+  max_output_tokens: number;
+  embedding_dimensions: number;
+  supports_reasoning: boolean;
+  supports_vision: boolean;
+  default_reasoning_effort: ReasoningEffort;
+  is_default: boolean;
+  enabled: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProviderItem {
+  id: string;
+  name: string;
+  category: ProviderCategory;
+  driver: ProviderDriver;
+  base_url: string;
+  has_api_key: boolean;
+  api_key_hint: string;
+  extra_config: ProviderExtraConfig;
+  is_default: boolean;
+  enabled: boolean;
+  models?: ProviderModel[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateProviderPayload {
+  name: string;
+  category: ProviderCategory;
+  driver: ProviderDriver;
+  base_url: string;
+  api_key?: string;
+  extra_config?: ProviderExtraConfig;
+  is_default?: boolean;
+  enabled?: boolean;
+}
+
+export interface UpdateProviderPayload {
+  name?: string;
+  base_url?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  extra_config?: ProviderExtraConfig;
+  is_default?: boolean;
+  enabled?: boolean;
+}
+
+export interface CreateModelPayload {
+  provider_id: string;
+  model_id: string;
+  display_name: string;
+  model_type: ProviderModelType;
+  max_input_tokens?: number;
+  max_output_tokens?: number;
+  embedding_dimensions?: number;
+  supports_reasoning?: boolean;
+  supports_vision?: boolean;
+  default_reasoning_effort?: ReasoningEffort;
+  is_default?: boolean;
+  enabled?: boolean;
+  sort_order?: number;
+}
+
+export interface UpdateModelPayload {
+  provider_id?: string;
+  model_id?: string;
+  display_name?: string;
+  model_type?: ProviderModelType;
+  max_input_tokens?: number;
+  max_output_tokens?: number;
+  embedding_dimensions?: number;
+  supports_reasoning?: boolean;
+  supports_vision?: boolean;
+  default_reasoning_effort?: ReasoningEffort;
+  is_default?: boolean;
+  enabled?: boolean;
+  sort_order?: number;
+}
+
+export interface TestProviderResult {
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+  models_found?: number;
 }

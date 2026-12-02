@@ -43,6 +43,21 @@ export function translateApiError(status: number, payload?: BackendErrorPayload 
   if (raw.includes('compact_ratio')) {
     return '自动压缩触发比例须在 1% 至 95% 之间';
   }
+  if (raw.includes('base_url')) {
+    return '接口地址格式无效，须以 http:// 或 https:// 开头';
+  }
+  if (raw.includes('embedding_dimensions')) {
+    return '向量维度须在 1 至 4096 之间';
+  }
+  if (raw.includes('provider name')) {
+    return '服务商名称不能为空';
+  }
+  if (raw.includes('model_id')) {
+    return '模型标识不能为空';
+  }
+  if (raw.includes('llm providers')) {
+    return '仅大模型服务商支持挂载模型';
+  }
   if (raw.includes('max_uses')) {
     return '最大使用次数必须为正整数';
   }

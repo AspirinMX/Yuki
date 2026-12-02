@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
   Form,
   Grid,
-  Input,
   InputNumber,
   Message,
   Modal,
@@ -19,7 +18,7 @@ import { IconQuestionCircle, IconRefresh, IconSave } from '@arco-design/web-reac
 import { adminApi } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
 import { REASONING_EFFORT_OPTIONS } from '@/lib/formatters/labels';
-import type { ReasoningEffort, SystemSettingsMap } from '@/lib/types/admin';
+import type { ProviderModel, ReasoningEffort, SystemSettingsMap } from '@/lib/types/admin';
 
 const { Row, Col } = Grid;
 
@@ -32,6 +31,7 @@ interface SettingsFormValues {
   curator_reasoning_effort: ReasoningEffort;
   compact_model: string;
   compact_reasoning_effort: ReasoningEffort;
+  embedding_model: string;
   max_input_tokens: number;
   max_output_tokens: number;
   compact_percent: number;
@@ -49,6 +49,7 @@ const DEFAULT_VALUES: SettingsFormValues = {
   curator_reasoning_effort: 'low',
   compact_model: 'gpt-6.2-astra',
   compact_reasoning_effort: 'low',
+  embedding_model: 'text-embedding-3-small',
   max_input_tokens: 272000,
   max_output_tokens: 128000,
   compact_percent: 80,
@@ -95,6 +96,7 @@ function parseSettingsToForm(settings: SystemSettingsMap): SettingsFormValues {
       settings.compact_reasoning_effort,
       DEFAULT_VALUES.compact_reasoning_effort,
     ),
+    embedding_model: readString(settings.embedding_model, DEFAULT_VALUES.embedding_model),
     max_input_tokens: readNumber(settings.max_input_tokens, DEFAULT_VALUES.max_input_tokens),
     max_output_tokens: readNumber(settings.max_output_tokens, DEFAULT_VALUES.max_output_tokens),
     compact_percent: Math.round(compactRatio * 100),
@@ -110,13 +112,55 @@ export function SettingsView() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [baseline, setBaseline] = useState<SettingsFormValues>(DEFAULT_VALUES);
+  const [models, setModels] = useState<ProviderModel[]>([]);
+
+  const chatModelOptions = useMemo(() => {
+    const enabled = models.filter((m) => m.model_type === 'chat' && m.enabled);
+    const seen = new Set<string>();
+    const opts = enabled
+      .filter((m) => {
+        if (seen.has(m.model_id)) return false;
+        seen.add(m.model_id);
+        return true;
+      })
+      .map((m) => ({
+        value: m.model_id,
+        label: m.provider_name ? `${m.display_name}（${m.provider_name}）` : m.display_name,
+      }));
+    if (opts.length === 0) {
+      return [{ value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' }];
+    }
+    return opts;
+  }, [models]);
+
+  const embeddingModelOptions = useMemo(() => {
+    const enabled = models.filter((m) => m.model_type === 'embedding' && m.enabled);
+    const seen = new Set<string>();
+    const opts = enabled
+      .filter((m) => {
+        if (seen.has(m.model_id)) return false;
+        seen.add(m.model_id);
+        return true;
+      })
+      .map((m) => ({
+        value: m.model_id,
+        label: m.provider_name ? `${m.display_name}（${m.provider_name}）` : m.display_name,
+      }));
+    if (opts.length === 0) {
+      return [{ value: 'text-embedding-3-small', label: 'Text Embedding 3 Small' }];
+    }
+    return opts;
+  }, [models]);
 
   useEffect(() => {
     let active = true;
-    adminApi
-      .getSettings()
-      .then((res) => {
+    Promise.all([
+      adminApi.getSettings(),
+      adminApi.listModels().catch(() => ({ items: [] as ProviderModel[] })),
+    ])
+      .then(([res, modelRes]) => {
         if (!active) return;
+        setModels(modelRes.items ?? []);
         const parsed = parseSettingsToForm(res.settings ?? {});
         setBaseline(parsed);
         form.setFieldsValue(parsed);
@@ -155,6 +199,7 @@ export function SettingsView() {
             curator_reasoning_effort: values.curator_reasoning_effort,
             compact_model: values.compact_model.trim(),
             compact_reasoning_effort: values.compact_reasoning_effort,
+            embedding_model: values.embedding_model.trim(),
             max_input_tokens: values.max_input_tokens,
             max_output_tokens: values.max_output_tokens,
             compact_ratio: Number((values.compact_percent / 100).toFixed(4)),
@@ -223,9 +268,14 @@ export function SettingsView() {
                   <Form.Item
                     label="默认对话模型"
                     field="default_model"
-                    rules={[{ required: true, message: '请输入默认对话模型' }]}
+                    rules={[{ required: true, message: '请选择默认对话模型' }]}
                   >
-                    <Input placeholder="gpt-6.2-astra" />
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入模型"
+                      options={chatModelOptions}
+                    />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
@@ -242,9 +292,14 @@ export function SettingsView() {
                   <Form.Item
                     label="高危操作审核模型"
                     field="reviewer_model"
-                    rules={[{ required: true, message: '请输入审核模型' }]}
+                    rules={[{ required: true, message: '请选择审核模型' }]}
                   >
-                    <Input placeholder="gpt-6.2-astra" />
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入模型"
+                      options={chatModelOptions}
+                    />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
@@ -261,9 +316,14 @@ export function SettingsView() {
                   <Form.Item
                     label="记忆整理模型"
                     field="curator_model"
-                    rules={[{ required: true, message: '请输入记忆整理模型' }]}
+                    rules={[{ required: true, message: '请选择记忆整理模型' }]}
                   >
-                    <Input placeholder="gpt-6.2-astra" />
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入模型"
+                      options={chatModelOptions}
+                    />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
@@ -280,9 +340,14 @@ export function SettingsView() {
                   <Form.Item
                     label="上下文摘要模型"
                     field="compact_model"
-                    rules={[{ required: true, message: '请输入摘要模型' }]}
+                    rules={[{ required: true, message: '请选择摘要模型' }]}
                   >
-                    <Input placeholder="gpt-6.2-astra" />
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入模型"
+                      options={chatModelOptions}
+                    />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={12}>
@@ -292,6 +357,21 @@ export function SettingsView() {
                     rules={[{ required: true }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="记忆向量检索模型"
+                    field="embedding_model"
+                    rules={[{ required: true, message: '请选择向量检索模型' }]}
+                  >
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入向量模型"
+                      options={embeddingModelOptions}
+                    />
                   </Form.Item>
                 </Col>
               </Row>

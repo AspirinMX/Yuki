@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Button,
   Card,
@@ -32,6 +32,7 @@ import {
 import type {
   AssistantTemplate,
   AssistantTemplateInput,
+  ProviderModel,
   ReasoningEffort,
   ReviewPolicy,
 } from '@/lib/types/admin';
@@ -76,6 +77,7 @@ const DEFAULT_FORM_VALUES: TemplateFormValues = {
 
 export function TemplatesView() {
   const [items, setItems] = useState<AssistantTemplate[]>([]);
+  const [models, setModels] = useState<ProviderModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
   const [drawerVisible, setDrawerVisible] = useState(false);
@@ -83,12 +85,35 @@ export function TemplatesView() {
   const [editing, setEditing] = useState<AssistantTemplate | null>(null);
   const [form] = Form.useForm<TemplateFormValues>();
 
+  const chatModelOptions = useMemo(() => {
+    const enabled = models.filter((m) => m.model_type === 'chat' && m.enabled);
+    const seen = new Set<string>();
+    const opts = enabled
+      .filter((m) => {
+        if (seen.has(m.model_id)) return false;
+        seen.add(m.model_id);
+        return true;
+      })
+      .map((m) => ({
+        value: m.model_id,
+        label: m.provider_name ? `${m.display_name}（${m.provider_name}）` : m.display_name,
+      }));
+    if (opts.length === 0) {
+      return [{ value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' }];
+    }
+    return opts;
+  }, [models]);
+
   useEffect(() => {
     let active = true;
-    adminApi
-      .listTemplates()
-      .then((res) => {
-        if (active) setItems(res.items ?? []);
+    Promise.all([
+      adminApi.listTemplates(),
+      adminApi.listModels({ model_type: 'chat' }).catch(() => ({ items: [] as ProviderModel[] })),
+    ])
+      .then(([res, modelRes]) => {
+        if (!active) return;
+        setItems(res.items ?? []);
+        setModels(modelRes.items ?? []);
       })
       .catch((err) => {
         if (active) {
@@ -357,9 +382,14 @@ export function TemplatesView() {
               <Form.Item
                 label="默认模型"
                 field="default_model_name"
-                rules={[{ required: true, message: '请输入默认模型' }]}
+                rules={[{ required: true, message: '请选择默认模型' }]}
               >
-                <Input placeholder="gpt-6.2-astra" />
+                <Select
+                  showSearch
+                  allowCreate
+                  placeholder="选择或输入模型"
+                  options={chatModelOptions}
+                />
               </Form.Item>
             </Col>
             <Col span={12}>

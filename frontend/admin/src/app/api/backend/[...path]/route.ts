@@ -12,7 +12,12 @@ import type { AuthTokens } from '@/lib/types/admin';
 function isAllowedProxyPath(segments: string[]): boolean {
   if (segments.length === 0) return false;
   if (segments[0] === 'admin') return true;
-  if (segments.length === 1 && (segments[0] === 'me' || segments[0] === 'tools')) return true;
+  if (
+    segments.length === 1 &&
+    (segments[0] === 'me' || segments[0] === 'tools' || segments[0] === 'models')
+  ) {
+    return true;
+  }
   return false;
 }
 

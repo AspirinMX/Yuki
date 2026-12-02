@@ -91,6 +91,12 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'admin.run_trace.viewed': '查阅对话运行追踪',
   'admin.settings.updated': '修改系统参数配置',
   'admin.risk_policy.dispatched': '发布风控策略',
+  'admin.provider.created': '新增上游服务商',
+  'admin.provider.updated': '修改上游服务商配置',
+  'admin.provider.deleted': '删除上游服务商',
+  'admin.model.created': '新增模型配置',
+  'admin.model.updated': '修改模型配置',
+  'admin.model.deleted': '删除模型配置',
 };
 
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({
@@ -106,7 +112,24 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   risk_policy: '风控策略',
   assistant_template: '助手模板',
   sandbox: '沙箱实例',
+  provider: '上游服务商',
+  provider_model: '模型配置',
 };
+
+export const PROVIDER_DRIVER_LABEL: Record<string, string> = {
+  openai_responses: 'OpenAI 兼容接口',
+  tavily: 'Tavily 联网搜索',
+};
+
+export const MODEL_TYPE_META: Record<string, { label: string; color: string }> = {
+  chat: { label: '对话模型', color: 'arcoblue' },
+  embedding: { label: '向量模型', color: 'purple' },
+};
+
+export const MODEL_TYPE_OPTIONS = [
+  { value: 'chat', label: '对话模型' },
+  { value: 'embedding', label: '向量模型' },
+];
 
 export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
   new_user_message: '新用户消息',
@@ -251,6 +274,19 @@ export function formatAuditSummary(action: string, metadata?: Record<string, unk
   if (action === 'admin.risk_policy.dispatched') {
     const note = typeof metadata.note === 'string' && metadata.note ? `：${metadata.note}` : '';
     return `发布新风控策略${note}`;
+  }
+  if (action === 'admin.provider.created' || action === 'admin.provider.updated') {
+    const name = typeof metadata.name === 'string' && metadata.name ? `「${metadata.name}」` : '';
+    const verb = action === 'admin.provider.created' ? '新增' : '更新';
+    return `${verb}服务商${name}`;
+  }
+  if (action === 'admin.model.created' || action === 'admin.model.updated') {
+    const name =
+      (typeof metadata.display_name === 'string' && metadata.display_name) ||
+      (typeof metadata.model_id === 'string' && metadata.model_id) ||
+      '';
+    const verb = action === 'admin.model.created' ? '新增' : '更新';
+    return name ? `${verb}模型「${name}」` : formatAuditAction(action);
   }
   return formatAuditAction(action);
 }

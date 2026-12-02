@@ -12,6 +12,7 @@ import {
   Statistic,
 } from '@arco-design/web-react';
 import {
+  IconCloud,
   IconFile,
   IconIdcard,
   IconRefresh,
@@ -38,6 +39,7 @@ const QUICK_ENTRIES = [
   { href: '/tool-calls', title: '工具审核', icon: <IconTool /> },
   { href: '/risk-policies', title: '风控策略', icon: <IconSafe /> },
   { href: '/audit-logs', title: '安全审计', icon: <IconFile /> },
+  { href: '/providers', title: '模型与服务商', icon: <IconCloud /> },
   { href: '/settings', title: '系统参数', icon: <IconSettings /> },
 ];
 

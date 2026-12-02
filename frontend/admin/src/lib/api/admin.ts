@@ -6,14 +6,23 @@ import type {
   AssistantTemplateInput,
   AuditEvent,
   CreateInviteCodesPayload,
+  CreateModelPayload,
+  CreateProviderPayload,
   InviteCode,
   InviteRedemption,
+  ProviderCategory,
+  ProviderItem,
+  ProviderModel,
+  ProviderModelType,
   RiskPolicy,
   RiskPolicySpec,
   RunTrace,
   SystemSettingsMap,
+  TestProviderResult,
   ToolCallRecord,
   UpdateInviteCodePayload,
+  UpdateModelPayload,
+  UpdateProviderPayload,
   User,
   UserRole,
   UserStatus,
@@ -126,4 +135,45 @@ export const adminApi = {
       method: 'PATCH',
       body: payload,
     }),
+
+  listProviders: (params?: { category?: ProviderCategory }) =>
+    adminRequest<{ items: ProviderItem[] }>('/admin/providers', { query: params }),
+
+  createProvider: (payload: CreateProviderPayload) =>
+    adminRequest<ProviderItem>('/admin/providers', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  updateProvider: (id: string, payload: UpdateProviderPayload) =>
+    adminRequest<ProviderItem>(`/admin/providers/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  deleteProvider: (id: string) =>
+    adminRequest<void>(`/admin/providers/${id}`, { method: 'DELETE' }),
+
+  testProvider: (id: string) =>
+    adminRequest<TestProviderResult>(`/admin/providers/${id}/test`, {
+      method: 'POST',
+    }),
+
+  listModels: (params?: { provider_id?: string; model_type?: ProviderModelType }) =>
+    adminRequest<{ items: ProviderModel[] }>('/admin/models', { query: params }),
+
+  createModel: (payload: CreateModelPayload) =>
+    adminRequest<ProviderModel>('/admin/models', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  updateModel: (id: string, payload: UpdateModelPayload) =>
+    adminRequest<ProviderModel>(`/admin/models/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  deleteModel: (id: string) =>
+    adminRequest<void>(`/admin/models/${id}`, { method: 'DELETE' }),
 };

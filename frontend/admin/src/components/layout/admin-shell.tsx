@@ -21,6 +21,7 @@ import {
   Spin,
 } from '@arco-design/web-react';
 import {
+  IconCloud,
   IconDashboard,
   IconFile,
   IconIdcard,
@@ -65,6 +66,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: '/tool-calls', label: '工具审核', group: '助手与运行', icon: <IconTool /> },
   { key: '/risk-policies', label: '风控策略', group: '安全与配置', icon: <IconSafe /> },
   { key: '/audit-logs', label: '安全审计', group: '安全与配置', icon: <IconFile /> },
+  { key: '/providers', label: '模型与服务商', group: '安全与配置', icon: <IconCloud /> },
   { key: '/settings', label: '系统参数', group: '安全与配置', icon: <IconSettings /> },
 ];
 

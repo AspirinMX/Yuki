@@ -100,3 +100,33 @@
 #### 距离架构设计提案与规范的差距
 1. **浏览器端交互视觉与自动化 E2E 回归待补齐**：服务端 SSR 与 BFF 接口全链路已真机实测通过，后续可引入 Playwright 完成浏览器可视化交互与 Token 401 静默刷新自动化回归。
 2. **列表分页 `total` 与大规模用户目录优化**：同 Round 1，待后端补充 `total` 与关联展示信息后升级。
+
+---
+
+### Round 3（模型与服务商配置页 `/providers` 与动态模型选择联动）— 2026-12-02
+
+#### 本轮计划（Plan）
+1. 在 `frontend/admin/src/lib/types/admin.ts`、`src/lib/api/admin.ts`、`src/lib/formatters/labels.ts` 补齐 Provider（大模型 / 联网搜索 Tavily）、模型目录及连接测试的类型契约、API 封装与中文标签（含对应审计动作翻译）。
+2. 在侧栏 `src/components/layout/admin-shell.tsx` 的「安全与配置」分组新增「模型与服务商」（`/providers`）入口。
+3. 新增 `src/features/providers/providers-view.tsx` 与 `src/app/(console)/providers/page.tsx`：全 Arco Design、零代码术语，通过 Tabs 分区管理「大模型服务商」「模型目录」「联网搜索服务（Tavily）」，支持新增/编辑（密钥掩码、留空保留原密钥）、在线测试连接、设为默认与删除危险二次确认。
+4. 升级 `src/features/settings/settings-view.tsx`（增加向量检索模型配置并将各角色模型升级为实时拉取的模型下拉，兼容手动输入）与 `src/features/templates/templates-view.tsx`（默认模型联动实时模型列表）。
+5. 完成 `tsc --noEmit`、`eslint`、`next build` 与真实前后端 BFF 联调验证。
+
+#### 本轮改动
+1. **类型、接口、错误映射与导航更新**：
+   - `frontend/admin/src/lib/types/admin.ts`、`src/lib/api/admin.ts`、`src/lib/formatters/labels.ts`、`src/lib/api/error-map.ts`、`src/app/api/backend/[...path]/route.ts`：补齐服务商（大模型 + 联网搜索 Tavily）、模型目录、在线测试连接与控制面审计动作翻译；
+   - `frontend/admin/src/components/layout/admin-shell.tsx` & `src/features/overview/overview-view.tsx`：新增「模型与服务商」（`/providers`）侧栏入口与总览快捷入口。
+2. **新增「模型与服务商」配置页（`/providers`）**：
+   - `frontend/admin/src/features/providers/providers-view.tsx` & `src/app/(console)/providers/page.tsx`：全 Arco Design 三标签结构（「大模型服务商」「模型目录」「联网搜索服务」），支持新增/编辑（密钥脱敏提示、留空保留原密钥、勾选清除密钥）、在线「测试」连接并显示延迟与发现模型数、设为默认、启停开关与删除危险二次确认。
+3. **升级 `/settings` 与 `/templates` 模型选择联动**：
+   - `frontend/admin/src/features/settings/settings-view.tsx`：将默认对话/审核/记忆整理/摘要模型升级为实时拉取的模型下拉（支持搜索与自定义输入），并新增「记忆向量检索模型」配置；
+   - `frontend/admin/src/features/templates/templates-view.tsx`：模板默认模型同步升级为实时模型下拉。
+4. **验证结果**：
+   - `pnpm --dir frontend/admin exec tsc --noEmit`：PASS（0 errors）
+   - `pnpm --dir frontend/admin lint`：PASS（0 errors, 0 warnings）
+   - `pnpm --dir frontend/admin build`：PASS（17/17 路由构建通过）
+   - 真机联调：`/providers`、`/settings`、`/templates` SSR 200 且 dev 日志零错误，全量 BFF CRUD 与实时连接测试 16/16 PASS。
+
+#### 距离架构设计提案与规范的差距
+1. **一键从上游导入模型目录**：当前支持手动添加模型与测试连接时展示发现模型数，后续可增加“从上游 `/models` 列表勾选批量导入”快捷弹窗以进一步减少手工录入。
+2. **浏览器自动化 E2E 测试**：同 Round 2，待后续引入 Playwright 覆盖交互回归。
