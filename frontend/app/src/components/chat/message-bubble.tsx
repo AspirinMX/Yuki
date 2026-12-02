@@ -1,10 +1,11 @@
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { dotApi } from '@/lib/api/dot';
 import { formatClockTime, formatMessagePreview } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';

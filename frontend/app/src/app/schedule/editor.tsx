@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +17,7 @@ import {
 } from '@/components/schedules/calendar-picker';
 import { WheelTimePicker } from '@/components/schedules/wheel-time-picker';
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';

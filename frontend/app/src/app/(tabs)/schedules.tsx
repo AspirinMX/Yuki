@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -18,6 +17,7 @@ import { GlassConfirmModal } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { CalendarMonthPicker } from '@/components/schedules/calendar-picker';
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { SegmentedPills } from '@/components/ui/glass-input';
 import { dotApi } from '@/lib/api/dot';

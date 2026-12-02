@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,6 +13,7 @@ import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';

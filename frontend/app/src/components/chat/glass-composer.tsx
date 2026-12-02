@@ -7,7 +7,6 @@ import {
   Keyboard,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -15,6 +14,7 @@ import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
+import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
 import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import { formatMessagePreview } from '@/lib/formatters/chat';
@@ -350,7 +350,7 @@ export function GlassComposer({
           value={text}
           onChangeText={setText}
           onFocus={() => setMenuOpen(false)}
-          style={[styles.input, { color: palette.text }]}
+          style={[styles.input, ANDROID_INPUT_FONT_STYLE, { color: palette.text }]}
         />
 
         <JellyPressable

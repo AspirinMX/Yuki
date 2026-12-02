@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, type ReactNode } from 'react';
-import { BackHandler, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { useModalPortal } from '@/components/glass/modal-portal';
+import { AppText as Text } from '@/components/ui/app-text';
 import { useIme } from '@/components/ui/ime-provider';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';

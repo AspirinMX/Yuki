@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
   StyleSheet,
-  Text,
   TextInput,
   View,
   type LayoutChangeEvent,
@@ -14,6 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
 import { hapticSegment } from '@/lib/haptics';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -63,6 +63,7 @@ export function GroupedInputRow({
             textAlignVertical={multiline ? 'top' : 'center'}
             style={[
               styles.input,
+              ANDROID_INPUT_FONT_STYLE,
               multiline ? styles.inputMultiline : null,
               { color: palette.text },
               style,
@@ -120,6 +121,7 @@ export function GlassInput({
           textAlignVertical={multiline ? 'top' : 'center'}
           style={[
             styles.input,
+            ANDROID_INPUT_FONT_STYLE,
             multiline ? styles.inputMultiline : null,
             { color: palette.text },
             style,

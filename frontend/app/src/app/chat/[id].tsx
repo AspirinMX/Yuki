@@ -8,7 +8,6 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Text,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -23,6 +22,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { LiveIsland } from '@/components/glass/live-island';
 import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
 import { dotApi } from '@/lib/api/dot';

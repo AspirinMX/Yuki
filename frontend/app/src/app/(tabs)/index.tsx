@@ -6,7 +6,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
@@ -16,6 +15,7 @@ import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
 import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
+import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { dotApi } from '@/lib/api/dot';
 import {
@@ -238,7 +238,7 @@ export default function ChatsScreen() {
           placeholderTextColor={palette.textTertiary}
           value={query}
           onChangeText={setQuery}
-          style={[styles.searchInput, { color: palette.text }]}
+          style={[styles.searchInput, ANDROID_INPUT_FONT_STYLE, { color: palette.text }]}
         />
         {query ? (
           <JellyPressable compact onPress={() => setQuery('')}>

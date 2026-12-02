@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { AppText as Text } from '@/components/ui/app-text';
 import { useAppTheme } from '@/theme/theme-provider';
 import { pickAvatarGradient } from '@/theme/tokens';
 

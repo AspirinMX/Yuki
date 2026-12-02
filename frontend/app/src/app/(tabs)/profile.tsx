@@ -8,7 +8,7 @@ import {
 } from 'expo-notifications';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -19,6 +19,7 @@ import {
 } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { dotApi } from '@/lib/api/dot';

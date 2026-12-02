@@ -101,6 +101,7 @@
 ## 四、跨平台工程规范（Android 优先，iOS 零成本衔接）
 
 - **统一图标层 `<AppIcon>`**：Android/Web 使用 `@expo/vector-icons`（`Ionicons`），iOS 自动映射 `expo-symbols`（SF Symbols），严禁直接裸写 `<SymbolView>`。
+- **统一文本原语 `<AppText>`（防小米 HyperOS / MIUI 字体测量异常，【强制】）**：严禁直接裸用 React Native `<Text>`，全站统一经由 `src/components/ui/app-text.tsx` 渲染；Android 端强制将 `fontWeight` 显式映射至 `sans-serif` / `sans-serif-medium` + `normal`/`bold`，统一设置 `includeFontPadding: false`、`textBreakStrategy="simple"` 与 `maxFontSizeMultiplier={1.2}`，彻底消除 HyperOS MiSans 可变字体测量与绘制不一致引发的尾部截断、异常换行与垂直偏移。
 - **原生依赖规范**：所有 Expo 包必须通过 `npx expo install` 安装；不手改 `android/` 与 `ios/` 原生目录，统一在 `app.json` 中配置。
 - **精简路由总览（11 个界面）**：
 
