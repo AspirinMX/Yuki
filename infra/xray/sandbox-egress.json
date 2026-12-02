@@ -129,9 +129,10 @@
       {
         "type": "field",
         "domain": [
-          "geosite:category-malware",
-          "geosite:category-cryptominers",
-          "geosite:category-phishing",
+          "geosite:private",
+          "ext:security-geosite.dat:malware",
+          "ext:security-geosite.dat:cryptominers",
+          "ext:security-geosite.dat:phishing",
           "domain:localhost",
           "domain:local",
           "domain:localdomain",
@@ -149,6 +150,8 @@
         "type": "field",
         "ip": [
           "geoip:private",
+          "ext:security-geoip.dat:malware",
+          "ext:security-geoip.dat:phishing",
           "0.0.0.0/8",
           "10.0.0.0/8",
           "100.64.0.0/10",

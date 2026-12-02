@@ -165,9 +165,13 @@ services:
       - ./infra/debezium:/etc/dot-debezium:ro
 
   xray-egress:
-    image: ghcr.io/xtls/xray-core:latest
+    build:
+      context: ./infra/xray
+      dockerfile: Dockerfile
     container_name: dot-xray-egress
     restart: unless-stopped
+    environment:
+      XRAY_LOCATION_ASSET: /usr/local/share/xray
     command: ["run", "-c", "/etc/xray/config.json"]
     ports:
       - "${XRAY_SOCKS_PORT:-10808}:10808"

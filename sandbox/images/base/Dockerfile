@@ -53,11 +53,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # Strip all SUID/SGID bits to eliminate privilege escalation vectors
     && find / -xdev -perm /6000 -type f -exec chmod a-s {} + || true
 
-# 2. Install Xray Core binary for guest TUN transparent forwarding to host Xray blacklist proxy.
+# 2. Install Xray Core binary + bundled geoip.dat/geosite.dat for guest TUN transparent forwarding.
 ARG XRAY_VERSION=v25.1.30
-RUN curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-64.zip" -o /tmp/xray.zip \
+ENV XRAY_LOCATION_ASSET=/usr/local/share/xray
+RUN mkdir -p /usr/local/share/xray \
+    && curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-64.zip" -o /tmp/xray.zip \
     && unzip -q /tmp/xray.zip xray -d /usr/local/bin \
+    && unzip -q /tmp/xray.zip geoip.dat geosite.dat -d /usr/local/share/xray \
     && chmod 0755 /usr/local/bin/xray \
+    && chmod 0644 /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat \
     && rm -f /tmp/xray.zip
 
 # 3. Create separated non-root accounts:
