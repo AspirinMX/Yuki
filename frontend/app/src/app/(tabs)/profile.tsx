@@ -54,28 +54,24 @@ function SettingsLinkRow({
   title,
   value,
   onPress,
-  isLast = false,
-}: SettingsLinkRowProps) {
+}: Omit<SettingsLinkRowProps, 'isLast'>) {
   const { palette } = useAppTheme();
 
   return (
-    <View>
-      <JellyPressable onPress={onPress}>
-        <View style={styles.listRow}>
-          <View style={[styles.iconBadge, { backgroundColor: badgeColor }]}>
-            <AppIcon name={icon} size={17} color="#FFFFFF" />
-          </View>
-          <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.text }]}>
-            {title}
-          </Text>
-          {value ? (
-            <Text style={[styles.rowValue, { color: palette.textSecondary }]}>{value}</Text>
-          ) : null}
-          <AppIcon name="chevron-right" size={17} color={palette.textTertiary} />
+    <JellyPressable onPress={onPress}>
+      <View style={styles.listRow}>
+        <View style={[styles.iconBadge, { backgroundColor: badgeColor }]}>
+          <AppIcon name={icon} size={17} color="#FFFFFF" />
         </View>
-      </JellyPressable>
-      {!isLast ? <View style={[styles.insetDivider, { backgroundColor: palette.divider }]} /> : null}
-    </View>
+        <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.text }]}>
+          {title}
+        </Text>
+        {value ? (
+          <Text style={[styles.rowValue, { color: palette.textSecondary }]}>{value}</Text>
+        ) : null}
+        <AppIcon name="chevron-right" size={17} color={palette.textTertiary} />
+      </View>
+    </JellyPressable>
   );
 }
 
@@ -225,10 +221,10 @@ export default function ProfileScreen() {
         </JellyPressable>
       </View>
 
-      {/* 分组 1：功能与扩展（Apple Inset Grouped 列表） */}
+      {/* 分组 1：功能与扩展（无分割线纯留白分组列表） */}
       <View style={styles.groupBlock}>
         <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>功能与扩展</Text>
-        <BentoCard padding={0} radius={Radii.card}>
+        <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
           <SettingsLinkRow
             icon="extension"
             badgeColor={palette.purple}
@@ -249,7 +245,6 @@ export default function ProfileScreen() {
             title="我的助手"
             value={`${activeAssistantsCount} 位`}
             onPress={() => router.replace('/(tabs)')}
-            isLast
           />
         </BentoCard>
       </View>
@@ -257,7 +252,7 @@ export default function ProfileScreen() {
       {/* 分组 2：偏好设置 */}
       <View style={styles.groupBlock}>
         <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>偏好设置</Text>
-        <BentoCard padding={0} radius={Radii.card}>
+        <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
           <View style={styles.listRow}>
             <View style={[styles.iconBadge, { backgroundColor: palette.success }]}>
               <AppIcon name="bell" size={17} color="#FFFFFF" />
@@ -271,8 +266,6 @@ export default function ProfileScreen() {
               thumbColor="#FFFFFF"
             />
           </View>
-
-          <View style={[styles.insetDivider, { backgroundColor: palette.divider }]} />
 
           <View style={styles.appearanceBlock}>
             <View style={styles.appearanceHeader}>
@@ -370,6 +363,9 @@ const styles = StyleSheet.create({
   groupBlock: {
     gap: 7,
   },
+  groupCardInner: {
+    paddingVertical: 4,
+  },
   groupLabel: {
     fontSize: 13,
     fontWeight: '600',
@@ -398,14 +394,10 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     ...Typography.tabular,
   },
-  insetDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: GROUP_PAD_H + 30 + 12,
-  },
   appearanceBlock: {
     paddingHorizontal: GROUP_PAD_H,
-    paddingTop: 12,
-    paddingBottom: GROUP_PAD_H,
+    paddingTop: 10,
+    paddingBottom: 10,
     gap: 12,
   },
   appearanceHeader: {

@@ -204,10 +204,6 @@ export default function ChatsScreen() {
             </JellyPressable>
           </View>
         </ReanimatedSwipeable>
-
-        {!isLast ? (
-          <View style={[styles.rowSeparator, { backgroundColor: palette.divider }]} />
-        ) : null}
       </View>
     );
   };
@@ -345,8 +341,6 @@ export default function ChatsScreen() {
           <View style={styles.sheetList}>
             <Text style={[styles.sheetTitle, { color: palette.text }]}>{menuTarget.name}</Text>
 
-            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
-
             <JellyPressable onPress={() => void handleTogglePin(menuTarget)}>
               <View style={styles.sheetRow}>
                 <AppIcon
@@ -359,8 +353,6 @@ export default function ChatsScreen() {
                 </Text>
               </View>
             </JellyPressable>
-
-            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
 
             <JellyPressable
               onPress={() => {
@@ -375,8 +367,6 @@ export default function ChatsScreen() {
               </View>
             </JellyPressable>
 
-            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
-
             <JellyPressable
               onPress={() => {
                 const id = menuTarget.id;
@@ -389,8 +379,6 @@ export default function ChatsScreen() {
                 <Text style={[styles.sheetRowText, { color: palette.text }]}>助手资料</Text>
               </View>
             </JellyPressable>
-
-            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
 
             <JellyPressable
               onPress={() => {
@@ -535,11 +523,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  rowSeparator: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 76,
+    paddingVertical: 12,
   },
   chatMeta: {
     flex: 1,
@@ -621,22 +605,20 @@ const styles = StyleSheet.create({
   },
   sheetList: {
     paddingTop: 2,
+    gap: 2,
   },
   sheetTitle: {
     fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
-    paddingBottom: 12,
-  },
-  sheetDivider: {
-    height: StyleSheet.hairlineWidth,
+    paddingBottom: 10,
   },
   sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 4,
-    height: 50,
+    height: 48,
   },
   sheetRowText: {
     fontSize: 15.5,

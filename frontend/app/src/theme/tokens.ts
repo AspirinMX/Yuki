@@ -36,8 +36,6 @@ export interface AppPalette {
   bubbleMineText: string;
   bubblePeerBg: string;
   bubblePeerText: string;
-  // 分割线
-  divider: string;
 }
 
 export const PALETTES: Record<ColorMode, AppPalette> = {
@@ -69,7 +67,6 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     bubbleMineText: '#FFFFFF',
     bubblePeerBg: '#FFFFFF',
     bubblePeerText: '#000000',
-    divider: 'rgba(60, 60, 67, 0.12)',
   },
   dark: {
     mode: 'dark',
@@ -99,7 +96,6 @@ export const PALETTES: Record<ColorMode, AppPalette> = {
     bubbleMineText: '#FFFFFF',
     bubblePeerBg: '#1C1C1E',
     bubblePeerText: '#FFFFFF',
-    divider: 'rgba(84, 84, 88, 0.48)',
   },
 };
 

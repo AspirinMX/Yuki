@@ -32,8 +32,9 @@ interface GroupedInputRowProps extends TextInputProps {
 }
 
 /**
- * 苹果 iOS Inset Grouped 扁平表单行：
- * 放置在单层 BentoCard(padding={0}) 内，无额外边框盒与嵌套背景，仅以发丝线分隔。
+ * 苹果风扁平表单行：
+ * 放置在单层 BentoCard(padding={0}) 内，不画生硬分割线，也不套嵌套卡片，
+ * 依靠清晰的标签/输入排版层级与舒适纵向留白自然分隔。
  */
 export function GroupedInputRow({
   label,
@@ -47,7 +48,13 @@ export function GroupedInputRow({
 
   return (
     <View style={styles.groupedWrap}>
-      <View style={[styles.groupedRow, multiline ? styles.groupedRowMultiline : null]}>
+      <View
+        style={[
+          styles.groupedRow,
+          multiline ? styles.groupedRowMultiline : null,
+          isLast ? styles.groupedRowLast : null,
+        ]}
+      >
         {label ? (
           <Text style={[styles.groupedLabel, { color: palette.textSecondary }]}>{label}</Text>
         ) : null}
@@ -72,9 +79,6 @@ export function GroupedInputRow({
           />
         </View>
       </View>
-      {!isLast ? (
-        <View style={[styles.groupedDivider, { backgroundColor: palette.divider }]} />
-      ) : null}
     </View>
   );
 }
@@ -260,11 +264,16 @@ const styles = StyleSheet.create({
   },
   groupedRow: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingTop: 14,
+    paddingBottom: 12,
     gap: 5,
   },
   groupedRowMultiline: {
-    paddingVertical: 14,
+    paddingTop: 14,
+    paddingBottom: 14,
+  },
+  groupedRowLast: {
+    paddingBottom: 16,
   },
   groupedLabel: {
     fontSize: 12,
@@ -281,10 +290,6 @@ const styles = StyleSheet.create({
   },
   iconTop: {
     marginTop: 2,
-  },
-  groupedDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
   },
   fieldWrap: {
     gap: 6,

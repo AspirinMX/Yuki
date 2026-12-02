@@ -339,8 +339,6 @@ export default function NewAssistantScreen() {
               />
             </View>
 
-            <View style={[styles.inlineSep, { backgroundColor: palette.divider }]} />
-
             <View style={styles.styleBlock}>
               <Text style={[styles.subLabel, { color: palette.textSecondary }]}>思考风格</Text>
               <SegmentedPills
@@ -357,36 +355,28 @@ export default function NewAssistantScreen() {
               <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
                 启用 MCP 扩展
               </Text>
-              <BentoCard padding={0} radius={Radii.card}>
-                {mcpServers.map((srv, idx) => {
+              <BentoCard padding={0} radius={Radii.card} contentStyle={styles.mcpListInner}>
+                {mcpServers.map((srv) => {
                   const selected = selectedMcpIds.includes(srv.id);
-                  const isLast = idx === mcpServers.length - 1;
                   return (
-                    <View key={srv.id}>
-                      <JellyPressable onPress={() => toggleMcp(srv.id)}>
-                        <View style={styles.mcpRow}>
-                          <AppIcon
-                            name="extension"
-                            size={18}
-                            color={selected ? palette.accent : palette.textSecondary}
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.mcpRowText, { color: palette.text }]}
-                          >
-                            {srv.name}
-                          </Text>
-                          {selected ? (
-                            <AppIcon name="check" size={18} color={palette.accent} />
-                          ) : null}
-                        </View>
-                      </JellyPressable>
-                      {!isLast ? (
-                        <View
-                          style={[styles.mcpDivider, { backgroundColor: palette.divider }]}
+                    <JellyPressable key={srv.id} onPress={() => toggleMcp(srv.id)}>
+                      <View style={styles.mcpRow}>
+                        <AppIcon
+                          name="extension"
+                          size={18}
+                          color={selected ? palette.accent : palette.textSecondary}
                         />
-                      ) : null}
-                    </View>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.mcpRowText, { color: palette.text }]}
+                        >
+                          {srv.name}
+                        </Text>
+                        {selected ? (
+                          <AppIcon name="check" size={18} color={palette.accent} />
+                        ) : null}
+                      </View>
+                    </JellyPressable>
                   );
                 })}
               </BentoCard>
@@ -494,7 +484,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   cardStack: {
-    gap: 12,
+    gap: 16,
   },
   rowBetween: {
     flexDirection: 'row',
@@ -505,9 +495,6 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     fontWeight: '600',
   },
-  inlineSep: {
-    height: StyleSheet.hairlineWidth,
-  },
   subLabel: {
     fontSize: 12.5,
     fontWeight: '600',
@@ -515,6 +502,9 @@ const styles = StyleSheet.create({
   },
   styleBlock: {
     gap: 0,
+  },
+  mcpListInner: {
+    paddingVertical: 4,
   },
   mcpRow: {
     flexDirection: 'row',
@@ -527,10 +517,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15.5,
     fontWeight: '500',
-  },
-  mcpDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 46,
   },
   errorText: {
     fontSize: 13,

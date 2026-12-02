@@ -320,3 +320,36 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机实测验收**：确认 `+` 快捷功能盘、助手资料页与对话时间线均无「新话题」入口或分割线。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 8（附件上传根因修复、小米 HyperOS 字体测量适配与全站去分割线，分 3 次提交）— 2026-12-03
+
+#### 本轮计划（Plan）
+1. **Commit 1（修复附件上传失败 + 补齐 RustFS 预览隧道）**：
+   - 根因：Expo SDK 58 全局 WinterCG `fetch` 在 `convertFormDataAsync` 中显式拒绝 RN 旧式 `{ uri, name, type }` `FormData` 对象（本地直接抛 `Unsupported FormDataPart implementation`，导致 `/api/v1/media/upload` 从未发出）。
+   - 修复：`frontend/app/src/lib/api/client.ts` 改用 `expo-file-system` 原生 `File.upload(url, { uploadType: UploadType.MULTIPART, fieldName: 'file', ... })`（支持 Android `file://` 与 `content://` 原生流式上传 + 401 Token 刷新重试，Web 保留 Blob+FormData）；`glass-composer.tsx` 透出具体 `ApiError` 友好文案；补齐 `adb reverse tcp:9000 tcp:9000` 以支持真机加载 RustFS 签名图片。
+2. **Commit 2（小米 HyperOS / MIUI 等国产 ROM 字体测量异常系统性修复）**：
+   - 根因：RN 0.88 Fabric `TextLayoutManager` 在 `fontFamily` 缺省时以 `Typeface.DEFAULT` 测量，而 HyperOS 渲染走 MiSans 可变字体/系统字重，配合默认 `includeFontPadding: true`、`textBreakStrategy="highQuality"` 及无上限 `fontScale` 引发尾部截断、意外换行与垂直偏移。
+   - 修复：新增 `frontend/app/src/components/ui/app-text.tsx`（`<AppText>` 在 Android 统一声明 `fontFamily: 'sans-serif'`、`includeFontPadding: false`、`textBreakStrategy="simple"`、`maxFontSizeMultiplier={1.2}`），全量替换 `frontend/app/src/` 下原生 `<Text>` 并同步加固 `TextInput` 字体属性；同步写入 `docs/app/design-and-guidelines.md` 与 `frontend/app/AGENTS.md`。
+3. **Commit 3（全站移除生硬分割线，改以留白与排版层级自然分隔）**：
+   - 移除 `(tabs)/index.tsx`、`(tabs)/profile.tsx`、`chat/[id].tsx`、`assistant/new.tsx`、`assistant/[id]/index.tsx`、`assistant/[id]/memory.tsx`、`schedule/editor.tsx`、`components/ui/glass-input.tsx` 中全部 `palette.divider` / `StyleSheet.hairlineWidth` 水平分割线，优化卡片内行距与呼吸留白，并从 `src/theme/tokens.ts` 移除 `divider` Token；同步更新 `docs/app/design-and-guidelines.md`。
+
+#### 本轮改动
+1. **Commit 1（`dcaa2ef`）— 附件上传根因修复 + RustFS `:9000` 端口转发**：
+   - `frontend/app/src/lib/api/client.ts`：`apiUploadMultipart` 在原生端全面切换至 `expo-file-system` 的 `File.upload(url, { uploadType: UploadType.MULTIPART, fieldName: 'file' })`，根治 Expo SDK 58 WinterCG `fetch` 拒绝旧式 `{ uri, name, type }` `FormData` 抛出 `Unsupported FormDataPart implementation` 导致请求从未发出的 Bug；保留 401 刷新重试与 Web Blob 分支。
+   - `frontend/app/src/components/chat/glass-composer.tsx`：透出服务端具体 `ApiError` 友好提示文案；同时为无线 ADB 补齐 `adb reverse tcp:9000 tcp:9000` 保证 RustFS 图片预览直通。
+2. **Commit 2（`c19acec`）— 小米 HyperOS / MIUI 字体测量异常系统性修复**：
+   - 新增 `frontend/app/src/components/ui/app-text.tsx`：Android 显式将字重映射至 `ReactFontManager` 缓存的 `sans-serif` / `sans-serif-medium`（消除 `Typeface.DEFAULT` 测量与 MiSans 可变字形绘制不一致引发的尾部截断与意外换行），统一 `includeFontPadding: false`、`textBreakStrategy="simple"`、`maxFontSizeMultiplier={1.2}`，并提供 `ANDROID_INPUT_FONT_STYLE` 给 `TextInput`。
+   - 全站 21 个屏幕与组件全部迁移至 `<AppText>` 与 `ANDROID_INPUT_FONT_STYLE`，同步更新 `docs/app/design-and-guidelines.md` 与 `frontend/app/AGENTS.md`。
+3. **Commit 3 — 全站移除生硬水平分割线**：
+   - 移除 `(tabs)/index.tsx`、`(tabs)/profile.tsx`、`chat/[id].tsx`、`assistant/new.tsx`、`assistant/[id]/index.tsx`、`assistant/[id]/memory.tsx`、`schedule/editor.tsx`、`components/ui/glass-input.tsx` 中全部 `palette.divider` 与 `StyleSheet.hairlineWidth` 分割线，优化分组卡内留白与行距；从 `src/theme/tokens.ts` 删除 `divider` Token 并同步更新 `docs/app/design-and-guidelines.md`。
+4. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 静态扫描全仓零裸 RN `<Text>` 导入、零 `palette.divider` / `hairlineWidth` 残留。
+   - `adb reverse` 已确认 `8081` / `8080` / `9000` 三端口全部转发就绪，Metro 热重载零报错。
+
+#### 距离完整交付的差距
+1. **待用户小米 HyperOS 真机实测验收**：请真机验证相册/拍照/文件附件上传与图片展示、文字无尾部截断与异常换行、以及去分割线后的全站页面呼吸感。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

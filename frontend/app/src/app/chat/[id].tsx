@@ -496,35 +496,27 @@ export default function ChatScreen() {
             ) : null}
 
             {actionTarget.content_text?.trim() ? (
-              <>
-                {!actionTarget._optimistic ? (
-                  <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
-                ) : null}
-                <JellyPressable onPress={() => void handleCopyMessage(actionTarget)}>
-                  <View style={styles.sheetRow}>
-                    <AppIcon name="copy" size={19} color={palette.text} />
-                    <Text style={[styles.sheetRowText, { color: palette.text }]}>复制文字</Text>
-                  </View>
-                </JellyPressable>
-              </>
+              <JellyPressable onPress={() => void handleCopyMessage(actionTarget)}>
+                <View style={styles.sheetRow}>
+                  <AppIcon name="copy" size={19} color={palette.text} />
+                  <Text style={[styles.sheetRowText, { color: palette.text }]}>复制文字</Text>
+                </View>
+              </JellyPressable>
             ) : null}
 
             {actionTarget._failed && assistantId ? (
-              <>
-                <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
-                <JellyPressable
-                  onPress={() => {
-                    const optId = actionTarget.id;
-                    setActionTarget(null);
-                    void retryMessage(assistantId, optId);
-                  }}
-                >
-                  <View style={styles.sheetRow}>
-                    <AppIcon name="refresh" size={19} color={palette.danger} />
-                    <Text style={[styles.sheetRowText, { color: palette.danger }]}>重新发送</Text>
-                  </View>
-                </JellyPressable>
-              </>
+              <JellyPressable
+                onPress={() => {
+                  const optId = actionTarget.id;
+                  setActionTarget(null);
+                  void retryMessage(assistantId, optId);
+                }}
+              >
+                <View style={styles.sheetRow}>
+                  <AppIcon name="refresh" size={19} color={palette.danger} />
+                  <Text style={[styles.sheetRowText, { color: palette.danger }]}>重新发送</Text>
+                </View>
+              </JellyPressable>
             ) : null}
           </View>
         ) : null}
@@ -677,20 +669,18 @@ const styles = StyleSheet.create({
   },
   sheetList: {
     paddingVertical: 2,
+    gap: 2,
   },
   sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 4,
-    height: 50,
+    height: 48,
   },
   sheetRowText: {
     fontSize: 15.5,
     fontWeight: '500',
-  },
-  sheetDivider: {
-    height: StyleSheet.hairlineWidth,
   },
   lightboxBackdrop: {
     flex: 1,

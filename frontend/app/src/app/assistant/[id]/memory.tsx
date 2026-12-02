@@ -144,12 +144,9 @@ export default function AssistantMemoryScreen() {
           sections.map((sec) => (
             <View key={sec.id} style={styles.sectionGroup}>
               <Text style={[styles.secTitle, { color: palette.textSecondary }]}>{sec.title}</Text>
-              <BentoCard padding={0} radius={Radii.card}>
-                {(sec.entries ?? []).map((entry, idx) => (
+              <BentoCard padding={0} radius={Radii.card} contentStyle={styles.memoryListInner}>
+                {(sec.entries ?? []).map((entry) => (
                   <View key={entry.id}>
-                    {idx > 0 ? (
-                      <View style={[styles.sep, { backgroundColor: palette.divider }]} />
-                    ) : null}
                     <ReanimatedSwipeable
                       friction={2}
                       overshootRight={false}
@@ -250,9 +247,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginLeft: 12,
   },
-  sep: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 16,
+  memoryListInner: {
+    paddingVertical: 4,
   },
   entryRow: {
     flexDirection: 'row',

@@ -377,37 +377,33 @@ export default function AssistantDetailScreen() {
             </View>
           ) : (
             <>
-              <View>
+              <View style={styles.mcpList}>
                 {enabledMcpServers.map((srv) => {
                   const active = boundMcpIds.includes(srv.id);
                   return (
-                    <View key={srv.id}>
-                      <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
-                      <JellyPressable
-                        onPress={() => void handleToggleMcpBinding(srv.id)}
-                        disabled={savingMcp}
-                      >
-                        <View style={styles.mcpRow}>
-                          <AppIcon
-                            name="extension"
-                            size={18}
-                            color={active ? palette.accent : palette.textSecondary}
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.mcpRowName, { color: palette.text }]}
-                          >
-                            {srv.name}
-                          </Text>
-                          {active ? <AppIcon name="check" size={18} color={palette.accent} /> : null}
-                        </View>
-                      </JellyPressable>
-                    </View>
+                    <JellyPressable
+                      key={srv.id}
+                      onPress={() => void handleToggleMcpBinding(srv.id)}
+                      disabled={savingMcp}
+                    >
+                      <View style={styles.mcpRow}>
+                        <AppIcon
+                          name="extension"
+                          size={18}
+                          color={active ? palette.accent : palette.textSecondary}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.mcpRowName, { color: palette.text }]}
+                        >
+                          {srv.name}
+                        </Text>
+                        {active ? <AppIcon name="check" size={18} color={palette.accent} /> : null}
+                      </View>
+                    </JellyPressable>
                   );
                 })}
               </View>
-
-              <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
 
               <JellyPressable
                 onPress={() => {
@@ -566,10 +562,10 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     textAlign: 'center',
-    paddingBottom: 12,
+    paddingBottom: 10,
   },
-  sheetDivider: {
-    height: StyleSheet.hairlineWidth,
+  mcpList: {
+    gap: 2,
   },
   emptyMcp: {
     alignItems: 'center',

@@ -405,8 +405,6 @@ export default function ScheduleEditorScreen() {
                 }}
               />
 
-              <View style={[styles.hairline, { backgroundColor: palette.divider }]} />
-
               {allowFrequencySwitch ? (
                 <SegmentedPills
                   options={FREQ_OPTIONS}
@@ -611,9 +609,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     ...Typography.tabular,
-  },
-  hairline: {
-    height: StyleSheet.hairlineWidth,
   },
   weekRow: {
     flexDirection: 'row',
