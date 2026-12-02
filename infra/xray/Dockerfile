@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
+ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
+
 # Stage 1: Fetch verified geosite.dat / geoip.dat (Loyalsoldier) and threat-intel
 # security-geosite.dat / security-geoip.dat (malware, phishing, cryptominers).
 FROM alpine:3.21 AS geodata
@@ -26,7 +28,6 @@ RUN apk add --no-cache curl ca-certificates \
     && chmod 0644 /assets/*.dat
 
 # Stage 2: Official distroless Xray-core image bundled with geodata & build-time config validation.
-ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:latest
 FROM ${XRAY_IMAGE}
 
 ENV XRAY_LOCATION_ASSET=/usr/local/share/xray
@@ -38,4 +39,4 @@ COPY --from=geodata --chmod=0644 /assets/security-geoip.dat /usr/local/share/xra
 COPY --chmod=0644 sandbox-egress.json /etc/xray/config.json
 
 # Fail image build immediately if any geosite:/geoip:/ext: category or JSON rule is invalid.
-RUN ["/usr/bin/xray", "run", "-test", "-c", "/etc/xray/config.json"]
+RUN ["/usr/local/bin/xray", "run", "-test", "-c", "/etc/xray/config.json"]

@@ -76,15 +76,21 @@
     {
       "tag": "direct-public",
       "protocol": "freedom",
-      "settings": {
-        "domainStrategy": "UseIP"
+      "settings": {},
+      "streamSettings": {
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
       }
     },
     {
       "tag": "direct-rustfs",
       "protocol": "freedom",
-      "settings": {
-        "domainStrategy": "UseIP"
+      "settings": {},
+      "streamSettings": {
+        "sockopt": {
+          "domainStrategy": "UseIP"
+        }
       }
     },
     {
