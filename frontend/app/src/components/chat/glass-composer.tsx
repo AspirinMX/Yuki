@@ -15,6 +15,7 @@ import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
+import { ApiError } from '@/lib/api/client';
 import { dotApi } from '@/lib/api/dot';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';
@@ -97,8 +98,8 @@ export function GlassComposer({
           localUri: kind === 'image' ? uri : undefined,
         },
       ]);
-    } catch {
-      onError?.('附件上传失败，请稍后重试');
+    } catch (err) {
+      onError?.(err instanceof ApiError ? err.message : '附件上传失败，请稍后重试');
     } finally {
       setUploading(false);
     }
