@@ -75,6 +75,7 @@ export default function ChatScreen() {
 
   const listRef = useRef<FlatList<Message>>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasAssistantInStoreRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToastText(msg);
@@ -86,6 +87,10 @@ export default function ChatScreen() {
     () => assistants.find((a) => a.id === assistantId) ?? fallbackAssistant,
     [assistants, assistantId, fallbackAssistant],
   );
+
+  useEffect(() => {
+    hasAssistantInStoreRef.current = assistants.some((a) => a.id === assistantId);
+  }, [assistants, assistantId]);
 
   const messages = useMemo(
     () => (assistantId ? (messagesByAssistant[assistantId] ?? []) : []),
@@ -118,7 +123,7 @@ export default function ChatScreen() {
     if (!assistantId) return;
     let active = true;
 
-    const ensureAssistant = assistants.some((a) => a.id === assistantId)
+    const ensureAssistant = hasAssistantInStoreRef.current
       ? Promise.resolve()
       : dotApi
           .getAssistant(assistantId)
@@ -146,7 +151,7 @@ export default function ChatScreen() {
     return () => {
       active = false;
     };
-  }, [assistantId, assistants, loadMessages, markRead, upsertAssistantLocal]);
+  }, [assistantId, loadMessages, markRead, upsertAssistantLocal]);
 
   const handleLoadOlder = async () => {
     if (!assistantId || loadingOlder || !hasMoreOlder || messages.length === 0) return;
