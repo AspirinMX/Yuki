@@ -249,3 +249,15 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机实测验收**：重点验证滚轮时间选择器滑动惯性与刻度震动、跨月日历切换/点选以及全屏定时编辑页的操作流畅度。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 6（Android 真机 5 项专项修复，分五次原子提交）— 2026-12-02
+
+#### 本轮计划（Plan）
+按用户真机验收提出的 5 项问题，拆分为 5 次独立实现与提交：
+1. **修复 1（圆角切换后变方形）**：解决 Android Fabric 下圆角 `View` 从无背景动态切换 `backgroundColor` 导致圆角失效变方形的问题；`SegmentedPills` 升级为单持久滑动圆角指示条，`CalendarMonthPicker`/`MonthDayGridPicker` 改用独立圆角背景层，`FloatingIslandDock` 与全站可切换胶囊统一补齐显式尺寸/非空背景/`overflow: 'hidden'`。
+2. **修复 2（输入时不跟随 IME）**：引入 Reanimated 4 `useAnimatedKeyboard`（启用 Android Edge-to-Edge 状态栏/导航栏透明选项），修复对话页 `GlassComposer` 悬浮输入岛与倒序消息列表、底部弹窗 `GlassModal` 以及全部表单页实时跟随 Android 软键盘升降。
+3. **修复 3（移除对话消息右侧左滑图标）**：从 `MessageBubble` 中移除透出在消息右侧的 `ReanimatedSwipeable` 图标，保留气泡内引用条与长按操作菜单（回复 / 复制 / 重发）。
+4. **修复 4（「我的」页面大幅重构，去除 Bento）**：将 `src/app/(tabs)/profile.tsx` 重构为纯正 Apple iOS Inset Grouped 设置页（画布居中大头像资料头 + 功能与扩展 / 偏好设置 / 退出登录三组扁平发丝线列表），彻底放弃不适配该场景的 Bento 方格磁贴。
+5. **修复 5（使用线性马达触感替代直接振动）**：封装 `src/lib/haptics.ts`，在 Android 全面改用 `Haptics.performAndroidHapticsAsync(AndroidHaptics.*)`（底层走 `View.performHapticFeedback` 硬件线性马达，彻底消除 `Vibrator.vibrate` 嗡嗡振动），并全量替换旧 `impactAsync`/`selectionAsync`/`notificationAsync` 调用。

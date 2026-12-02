@@ -215,6 +215,7 @@ export function WheelTimePicker({ hour, minute, onChange }: WheelTimePickerProps
               onPress={() => onChange(qt.hour, qt.minute)}
             >
               <View
+                key={active ? 'on' : 'off'}
                 style={[
                   styles.quickChip,
                   {
@@ -302,6 +303,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 10,
+    overflow: 'hidden',
   },
   quickChipText: {
     fontSize: 12,

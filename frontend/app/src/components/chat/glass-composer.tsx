@@ -322,6 +322,7 @@ export function GlassComposer({
           onPress={() => setMenuOpen((prev) => !prev)}
         >
           <View
+            key={menuOpen ? 'open' : 'closed'}
             style={[
               styles.iconCircle,
               {
@@ -357,6 +358,7 @@ export function GlassComposer({
           haptic="medium"
         >
           <View
+            key={canSend ? 'active' : 'idle'}
             style={[
               styles.sendCircle,
               { backgroundColor: canSend ? palette.accent : palette.fillSubtle },
@@ -458,6 +460,7 @@ const styles = StyleSheet.create({
     borderRadius: CIRCLE_BTN_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   input: {
     flex: 1,
@@ -473,5 +476,6 @@ const styles = StyleSheet.create({
     borderRadius: CIRCLE_BTN_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
 });

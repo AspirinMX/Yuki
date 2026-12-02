@@ -1,18 +1,28 @@
+import { useEffect, useState } from 'react';
 import {
   StyleSheet,
   Text,
   TextInput,
   View,
+  type LayoutChangeEvent,
   type TextInputProps,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
+import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
 
 const DEFAULT_MODAL_FIELD_RADIUS = concentric(Radii.modal, 16);
 const DEFAULT_SEGMENT_OUTER_RADIUS = concentric(Radii.card, 14);
 const SEGMENT_PAD = 3;
+const SEGMENT_GAP = 3;
+const SEGMENT_HEIGHT = 34;
 
 interface GroupedInputRowProps extends TextInputProps {
   label?: string;
@@ -142,8 +152,46 @@ export function SegmentedPills<T extends string>({
   const { palette } = useAppTheme();
   const innerRadius = concentric(outerRadius, SEGMENT_PAD);
 
+  const [trackWidth, setTrackWidth] = useState(0);
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  );
+
+  const count = Math.max(1, options.length);
+  const itemWidth =
+    trackWidth > 0
+      ? (trackWidth - SEGMENT_PAD * 2 - SEGMENT_GAP * (count - 1)) / count
+      : 0;
+
+  const translateX = useSharedValue(0);
+  const initialized = useSharedValue(false);
+
+  useEffect(() => {
+    if (itemWidth <= 0) return;
+    const targetX = activeIndex * (itemWidth + SEGMENT_GAP);
+    if (!initialized.get()) {
+      translateX.set(targetX);
+      initialized.set(true);
+    } else {
+      translateX.set(withSpring(targetX, SPRING_JELLY_PRESS));
+    }
+  }, [activeIndex, itemWidth, initialized, translateX]);
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.get() }],
+  }));
+
+  const handleLayout = (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    if (w > 0 && Math.abs(w - trackWidth) > 0.5) {
+      setTrackWidth(w);
+    }
+  };
+
   return (
     <View
+      onLayout={handleLayout}
       style={[
         styles.segmentWrap,
         {
@@ -152,6 +200,23 @@ export function SegmentedPills<T extends string>({
         },
       ]}
     >
+      {/* 持久单滑块（始终持有圆角与背景色，彻底杜绝 Android Fabric 动态切换背景色变方形 Bug） */}
+      {itemWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          collapsable={false}
+          style={[
+            styles.segmentThumb,
+            {
+              width: itemWidth,
+              borderRadius: innerRadius,
+              backgroundColor: palette.cardSurface,
+            },
+            thumbStyle,
+          ]}
+        />
+      ) : null}
+
       {options.map((opt) => {
         const active = opt.value === value;
         return (
@@ -160,13 +225,7 @@ export function SegmentedPills<T extends string>({
             onPress={() => onChange(opt.value)}
             style={styles.segmentFlex}
           >
-            <View
-              style={[
-                styles.segmentItem,
-                { borderRadius: innerRadius },
-                active ? { backgroundColor: palette.cardSurface } : null,
-              ]}
-            >
+            <View style={styles.segmentItem}>
               <Text
                 style={[
                   styles.segmentText,
@@ -232,6 +291,7 @@ const styles = StyleSheet.create({
     gap: 10,
     minHeight: 46,
     paddingHorizontal: 14,
+    overflow: 'hidden',
   },
   inputBoxMultiline: {
     alignItems: 'flex-start',
@@ -249,13 +309,22 @@ const styles = StyleSheet.create({
   segmentWrap: {
     flexDirection: 'row',
     padding: SEGMENT_PAD,
-    gap: 3,
+    gap: SEGMENT_GAP,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  segmentThumb: {
+    position: 'absolute',
+    left: SEGMENT_PAD,
+    top: SEGMENT_PAD,
+    height: SEGMENT_HEIGHT,
+    overflow: 'hidden',
   },
   segmentFlex: {
     flex: 1,
   },
   segmentItem: {
-    height: 34,
+    height: SEGMENT_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 10,

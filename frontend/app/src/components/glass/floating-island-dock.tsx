@@ -174,6 +174,7 @@ export function FloatingIslandDock({
           >
             <Animated.View
               pointerEvents="none"
+              collapsable={false}
               style={[
                 styles.activePill,
                 { backgroundColor: palette.accentSoft },
@@ -254,9 +255,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: DOCK_PAD,
     top: DOCK_PAD,
-    bottom: DOCK_PAD,
     width: ITEM_WIDTH,
+    height: TAB_HEIGHT,
     borderRadius: ACTIVE_PILL_RADIUS,
+    overflow: 'hidden',
   },
   tabItem: {
     width: ITEM_WIDTH,

@@ -366,6 +366,7 @@ export default function ScheduleEditorScreen() {
                       onPress={() => applyPreset(preset)}
                     >
                       <View
+                        key={active ? 'on' : 'off'}
                         style={[
                           styles.presetChip,
                           {
@@ -426,6 +427,7 @@ export default function ScheduleEditorScreen() {
                     return (
                       <JellyPressable key={w.day} compact onPress={() => toggleWeekday(w.day)}>
                         <View
+                          key={active ? 'on' : 'off'}
                           style={[
                             styles.dayCircle,
                             { backgroundColor: active ? palette.accent : palette.fillSecondary },
@@ -482,6 +484,7 @@ export default function ScheduleEditorScreen() {
                         onPress={() => setSelectedAssistantId(a.id)}
                       >
                         <View
+                          key={active ? 'on' : 'off'}
                           style={[
                             styles.assistantPill,
                             {
@@ -590,6 +593,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   presetChipText: {
     fontSize: 13,
@@ -625,6 +629,7 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   dayText: {
     fontSize: 13.5,
@@ -649,6 +654,7 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     height: 38,
     borderRadius: Radii.pill,
+    overflow: 'hidden',
   },
   assistantPillText: {
     fontSize: 13.5,

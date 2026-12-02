@@ -282,6 +282,7 @@ export default function NewAssistantScreen() {
                     onPress={() => applyStarter(starter)}
                   >
                     <View
+                      key={active ? 'on' : 'off'}
                       style={[
                         styles.starterChip,
                         {
@@ -486,6 +487,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   starterChipText: {
     fontSize: 13.5,

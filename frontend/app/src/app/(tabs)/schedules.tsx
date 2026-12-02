@@ -345,6 +345,7 @@ export default function GlobalSchedulesScreen() {
           >
             <JellyPressable compact onPress={() => setFilterAssistantId('all')}>
               <View
+                key={filterAssistantId === 'all' ? 'all-on' : 'all-off'}
                 style={[
                   styles.filterChip,
                   {
@@ -374,6 +375,7 @@ export default function GlobalSchedulesScreen() {
                   onPress={() => setFilterAssistantId(a.id)}
                 >
                   <View
+                    key={active ? 'on' : 'off'}
                     style={[
                       styles.filterAssistantChip,
                       { backgroundColor: active ? palette.accent : palette.cardSurface },
@@ -550,6 +552,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   filterAssistantChip: {
     height: 34,
@@ -559,6 +562,7 @@ const styles = StyleSheet.create({
     paddingLeft: 6,
     paddingRight: 12,
     borderRadius: Radii.pill,
+    overflow: 'hidden',
   },
   filterChipText: {
     fontSize: 13,

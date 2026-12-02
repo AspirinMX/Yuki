@@ -153,16 +153,19 @@ export function CalendarMonthPicker({
               }}
               style={styles.dayCell}
             >
-              <View
-                style={[
-                  styles.dayCircle,
-                  isSelected
-                    ? { backgroundColor: palette.accent }
-                    : isToday
-                      ? { backgroundColor: palette.accentSoft }
-                      : null,
-                ]}
-              >
+              <View style={styles.dayCircle}>
+                {isSelected || isToday ? (
+                  <View
+                    key={isSelected ? 'selected' : 'today'}
+                    pointerEvents="none"
+                    style={[
+                      styles.dayCircleFill,
+                      {
+                        backgroundColor: isSelected ? palette.accent : palette.accentSoft,
+                      },
+                    ]}
+                  />
+                ) : null}
                 <Text
                   style={[
                     styles.dayNumber,
@@ -181,6 +184,7 @@ export function CalendarMonthPicker({
                 </Text>
                 {hasMark ? (
                   <View
+                    key={isSelected ? 'dot-sel' : 'dot-def'}
                     style={[
                       styles.markDot,
                       {
@@ -229,14 +233,17 @@ export function MonthDayGridPicker({ selectedDay, onSelectDay }: MonthDayGridPic
               }}
               style={styles.domCell}
             >
-              <View
-                style={[
-                  styles.domCircle,
-                  {
-                    backgroundColor: active ? palette.accent : palette.fillSecondary,
-                  },
-                ]}
-              >
+              <View style={styles.domCircle}>
+                <View
+                  key={active ? 'on' : 'off'}
+                  pointerEvents="none"
+                  style={[
+                    styles.domCircleFill,
+                    {
+                      backgroundColor: active ? palette.accent : palette.fillSecondary,
+                    },
+                  ]}
+                />
                 <Text
                   style={[
                     styles.domNum,
@@ -320,6 +327,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     position: 'relative',
   },
+  dayCircleFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    overflow: 'hidden',
+  },
   dayNumber: {
     fontSize: 14.5,
     ...Typography.tabular,
@@ -330,6 +346,7 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
+    overflow: 'hidden',
   },
   domWrap: {
     gap: 8,
@@ -350,6 +367,16 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  domCircleFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    overflow: 'hidden',
   },
   domNum: {
     fontSize: 13.5,
