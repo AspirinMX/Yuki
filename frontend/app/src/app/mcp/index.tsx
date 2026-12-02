@@ -2,12 +2,15 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
   View,
 } from 'react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import {
@@ -44,6 +47,7 @@ export default function MCPServersScreen() {
   const [servers, setServers] = useState<MCPServer[]>([]);
   const [mcpTools, setMcpTools] = useState<ToolSpec[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<MCPServer | null>(null);
@@ -58,7 +62,8 @@ export default function MCPServersScreen() {
   const [deleteTarget, setDeleteTarget] = useState<MCPServer | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
     try {
       const [srvRes, toolRes] = await Promise.all([
         dotApi.listMCPServers(),
@@ -68,12 +73,29 @@ export default function MCPServersScreen() {
       setMcpTools((toolRes.items ?? []).filter((t) => t.source === 'mcp'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    let active = true;
+    Promise.all([
+      dotApi.listMCPServers(),
+      dotApi.listTools().catch(() => ({ items: [] })),
+    ])
+      .then(([srvRes, toolRes]) => {
+        if (!active) return;
+        setServers(srvRes.items ?? []);
+        setMcpTools((toolRes.items ?? []).filter((t) => t.source === 'mcp'));
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const openCreate = () => {
     setEditing(null);
@@ -218,7 +240,15 @@ export default function MCPServersScreen() {
           paddingHorizontal: 16,
           paddingBottom: insets.bottom + 36,
           gap: 12,
+          flexGrow: 1,
         }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadData(true)}
+            tintColor={palette.accent}
+          />
+        }
       >
         {loading ? (
           <View style={styles.centerPad}>
@@ -240,62 +270,79 @@ export default function MCPServersScreen() {
           servers.map((srv) => {
             const discovered = toolsForServer(srv);
             return (
-              <BentoCard key={srv.id} padding={CARD_PAD} onPress={() => openEdit(srv)}>
-                <View style={styles.cardTop}>
-                  <View style={[styles.srvIcon, { backgroundColor: palette.purpleSoft }]}>
-                    <AppIcon name="extension" size={20} color={palette.purple} />
-                  </View>
-                  <View style={styles.srvMeta}>
-                    <View style={styles.nameLine}>
-                      <Text numberOfLines={1} style={[styles.srvName, { color: palette.text }]}>
-                        {srv.name}
-                      </Text>
-                      {srv.has_auth ? (
-                        <View style={[styles.authTag, { backgroundColor: palette.successSoft }]}>
-                          <AppIcon name="lock" size={11} color={palette.success} />
-                          <Text style={[styles.authTagText, { color: palette.success }]}>已授权</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.srvUrl, { color: palette.textSecondary }]}
+              <View key={srv.id} style={styles.swipeContainer}>
+                <ReanimatedSwipeable
+                  friction={2}
+                  overshootRight={false}
+                  renderRightActions={(_progress, _translation, swipeable) => (
+                    <Pressable
+                      onPress={() => {
+                        swipeable.close();
+                        setDeleteTarget(srv);
+                      }}
+                      style={[styles.swipeDeleteBtn, { backgroundColor: palette.danger }]}
                     >
-                      {srv.endpoint_or_cmd}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={srv.enabled}
-                    onValueChange={(val) => void handleToggleEnabled(srv, val)}
-                    trackColor={{ false: palette.fillSubtle, true: palette.success }}
-                    thumbColor="#FFFFFF"
-                  />
-                </View>
-
-                {discovered.length > 0 ? (
-                  <View style={styles.toolsWrap}>
-                    {discovered.slice(0, 6).map((t) => (
-                      <View
-                        key={t}
-                        style={[styles.toolChip, { backgroundColor: palette.fillSecondary }]}
-                      >
-                        <Text style={[styles.toolChipText, { color: palette.textSecondary }]}>
-                          {t}
+                      <AppIcon name="trash" size={19} color="#FFFFFF" />
+                      <Text style={styles.swipeDeleteText}>删除</Text>
+                    </Pressable>
+                  )}
+                >
+                  <BentoCard padding={CARD_PAD} onPress={() => openEdit(srv)}>
+                    <View style={styles.cardTop}>
+                      <View style={[styles.srvIcon, { backgroundColor: palette.purpleSoft }]}>
+                        <AppIcon name="extension" size={20} color={palette.purple} />
+                      </View>
+                      <View style={styles.srvMeta}>
+                        <View style={styles.nameLine}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.srvName, { color: palette.text }]}
+                          >
+                            {srv.name}
+                          </Text>
+                          {srv.has_auth ? (
+                            <View
+                              style={[styles.authTag, { backgroundColor: palette.successSoft }]}
+                            >
+                              <AppIcon name="lock" size={11} color={palette.success} />
+                              <Text style={[styles.authTagText, { color: palette.success }]}>
+                                已授权
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.srvUrl, { color: palette.textSecondary }]}
+                        >
+                          {srv.endpoint_or_cmd}
                         </Text>
                       </View>
-                    ))}
-                  </View>
-                ) : null}
+                      <Switch
+                        value={srv.enabled}
+                        onValueChange={(val) => void handleToggleEnabled(srv, val)}
+                        trackColor={{ false: palette.fillSubtle, true: palette.success }}
+                        thumbColor="#FFFFFF"
+                      />
+                    </View>
 
-                <View style={styles.cardActions}>
-                  <JellyPressable compact onPress={() => openEdit(srv)} hitSlop={8}>
-                    <Text style={[styles.editLink, { color: palette.accent }]}>编辑</Text>
-                  </JellyPressable>
-                  <JellyPressable compact onPress={() => setDeleteTarget(srv)} hitSlop={8}>
-                    <AppIcon name="trash" size={17} color={palette.textTertiary} />
-                  </JellyPressable>
-                </View>
-              </BentoCard>
+                    {discovered.length > 0 ? (
+                      <View style={styles.toolsWrap}>
+                        {discovered.slice(0, 6).map((t) => (
+                          <View
+                            key={t}
+                            style={[styles.toolChip, { backgroundColor: palette.fillSecondary }]}
+                          >
+                            <Text style={[styles.toolChipText, { color: palette.textSecondary }]}>
+                              {t}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </BentoCard>
+                </ReanimatedSwipeable>
+              </View>
             );
           })
         )}
@@ -501,15 +548,19 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '500',
   },
-  cardActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 16,
-    marginTop: 12,
+  swipeContainer: {
+    borderRadius: Radii.card,
+    overflow: 'hidden',
   },
-  editLink: {
-    fontSize: 13.5,
+  swipeDeleteBtn: {
+    width: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  swipeDeleteText: {
+    color: '#FFFFFF',
+    fontSize: 12,
     fontWeight: '600',
   },
   modalScroll: {

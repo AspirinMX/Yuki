@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -8,13 +9,14 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Typography } from '@/theme/tokens';
 
-export type MainTabKey = 'index' | 'explore' | 'profile';
+export type MainTabKey = 'index' | 'schedules' | 'profile';
 
 interface TabItemDef {
   key: MainTabKey;
@@ -25,13 +27,14 @@ interface TabItemDef {
 
 const TAB_ITEMS: readonly TabItemDef[] = [
   { key: 'index', label: '消息', icon: 'chat', activeIcon: 'chat-filled' },
-  { key: 'explore', label: '发现', icon: 'compass', activeIcon: 'compass-filled' },
+  { key: 'schedules', label: '定时', icon: 'clock', activeIcon: 'clock-filled' },
   { key: 'profile', label: '我的', icon: 'person', activeIcon: 'person-filled' },
 ];
 
 const ITEM_WIDTH = 94;
 const DOCK_PAD = 5;
 const TAB_HEIGHT = 50;
+const MAX_OFFSET = (TAB_ITEMS.length - 1) * ITEM_WIDTH;
 // 同心圆角（无边框）：内胶囊高度 50 -> R_inner = 25；外框均匀内边距 5 -> R_outer = 25 + 5 = 30
 const DOCK_OUTER_RADIUS = TAB_HEIGHT / 2 + DOCK_PAD;
 const ACTIVE_PILL_RADIUS = concentric(DOCK_OUTER_RADIUS, DOCK_PAD);
@@ -56,20 +59,101 @@ export function FloatingIslandDock({
   );
 
   const translateX = useSharedValue(activeIndex * ITEM_WIDTH);
-  const pillStretch = useSharedValue(1);
+  const pillScaleX = useSharedValue(1);
+  const pillScaleY = useSharedValue(1);
+  const dragOriginX = useSharedValue(activeIndex * ITEM_WIDTH);
+  const hoveredIndex = useSharedValue(activeIndex);
 
   useEffect(() => {
+    hoveredIndex.set(activeIndex);
     translateX.set(withSpring(activeIndex * ITEM_WIDTH, SPRING_JELLY_PRESS));
-    pillStretch.set(
+    pillScaleX.set(
       withSequence(
-        withSpring(1.13, { damping: 14, stiffness: 460, mass: 0.5 }),
+        withSpring(1.12, { damping: 14, stiffness: 460, mass: 0.5 }),
         withSpring(1, SPRING_JELLY_PRESS),
       ),
     );
-  }, [activeIndex, translateX, pillStretch]);
+    pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
+  }, [activeIndex, hoveredIndex, translateX, pillScaleX, pillScaleY]);
+
+  const fireSelectionHaptic = useCallback(() => {
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => undefined);
+    }
+  }, []);
+
+  const commitTabByIndex = useCallback(
+    (idx: number) => {
+      const target = TAB_ITEMS[idx];
+      if (!target) return;
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      }
+      if (target.key !== activeTab) {
+        onSelect(target.key);
+      }
+    },
+    [activeTab, onSelect],
+  );
+
+  // 水平拖拽滑选浮岛胶囊（类 iOS 26 Liquid Glass Tab Bar 触觉滑块）
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-8, 8])
+        .onStart(() => {
+          const currentX = translateX.get();
+          dragOriginX.set(currentX);
+          hoveredIndex.set(
+            Math.max(0, Math.min(TAB_ITEMS.length - 1, Math.round(currentX / ITEM_WIDTH))),
+          );
+          pillScaleX.set(withSpring(1.08, { damping: 16, stiffness: 400, mass: 0.5 }));
+          pillScaleY.set(withSpring(1.05, { damping: 16, stiffness: 400, mass: 0.5 }));
+        })
+        .onUpdate((e) => {
+          const clampedX = Math.max(0, Math.min(MAX_OFFSET, dragOriginX.get() + e.translationX));
+          translateX.set(clampedX);
+          const nextIdx = Math.max(
+            0,
+            Math.min(TAB_ITEMS.length - 1, Math.round(clampedX / ITEM_WIDTH)),
+          );
+          if (nextIdx !== hoveredIndex.get()) {
+            hoveredIndex.set(nextIdx);
+            scheduleOnRN(fireSelectionHaptic);
+          }
+        })
+        .onEnd(() => {
+          const targetIdx = hoveredIndex.get();
+          translateX.set(withSpring(targetIdx * ITEM_WIDTH, SPRING_JELLY_PRESS));
+          pillScaleX.set(withSpring(1, SPRING_JELLY_PRESS));
+          pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
+          scheduleOnRN(commitTabByIndex, targetIdx);
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            translateX.set(withSpring(activeIndex * ITEM_WIDTH, SPRING_JELLY_PRESS));
+            pillScaleX.set(withSpring(1, SPRING_JELLY_PRESS));
+            pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
+          }
+        }),
+    [
+      activeIndex,
+      commitTabByIndex,
+      dragOriginX,
+      fireSelectionHaptic,
+      hoveredIndex,
+      pillScaleX,
+      pillScaleY,
+      translateX,
+    ],
+  );
 
   const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }, { scaleX: pillStretch.value }],
+    transform: [
+      { translateX: translateX.value },
+      { scaleX: pillScaleX.value },
+      { scaleY: pillScaleY.value },
+    ],
   }));
 
   const bottomOffset = Math.max(insets.bottom, 10) + 10;
@@ -79,70 +163,74 @@ export function FloatingIslandDock({
       pointerEvents="box-none"
       style={[styles.dockWrapper, { bottom: bottomOffset }]}
     >
-      <LiquidGlassSurface
-        variant="island"
-        radius={DOCK_OUTER_RADIUS}
-        floating
-        interactive
-        contentStyle={styles.dockInner}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.activePill,
-            { backgroundColor: palette.accentSoft },
-            indicatorStyle,
-          ]}
-        />
+      <GestureDetector gesture={panGesture}>
+        <View collapsable={false}>
+          <LiquidGlassSurface
+            variant="island"
+            radius={DOCK_OUTER_RADIUS}
+            floating
+            interactive
+            contentStyle={styles.dockInner}
+          >
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.activePill,
+                { backgroundColor: palette.accentSoft },
+                indicatorStyle,
+              ]}
+            />
 
-        {TAB_ITEMS.map((item) => {
-          const isFocused = item.key === activeTab;
-          const tint = isFocused ? palette.accent : palette.textSecondary;
+            {TAB_ITEMS.map((item) => {
+              const isFocused = item.key === activeTab;
+              const tint = isFocused ? palette.accent : palette.textSecondary;
 
-          return (
-            <Pressable
-              key={item.key}
-              accessibilityRole="button"
-              accessibilityState={isFocused ? { selected: true } : {}}
-              onPress={() => {
-                if (Platform.OS !== 'web') {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-                }
-                if (!isFocused) {
-                  onSelect(item.key);
-                }
-              }}
-              style={styles.tabItem}
-            >
-              <View style={styles.iconBox}>
-                <AppIcon
-                  name={isFocused ? item.activeIcon : item.icon}
-                  size={21}
-                  color={tint}
-                />
-                {item.key === 'index' && totalUnread > 0 ? (
-                  <View style={[styles.badge, { backgroundColor: palette.danger }]}>
-                    <Text style={styles.badgeText}>
-                      {totalUnread > 99 ? '99+' : totalUnread}
-                    </Text>
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  accessibilityState={isFocused ? { selected: true } : {}}
+                  onPress={() => {
+                    if (Platform.OS !== 'web') {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+                    }
+                    if (!isFocused) {
+                      onSelect(item.key);
+                    }
+                  }}
+                  style={styles.tabItem}
+                >
+                  <View style={styles.iconBox}>
+                    <AppIcon
+                      name={isFocused ? item.activeIcon : item.icon}
+                      size={21}
+                      color={tint}
+                    />
+                    {item.key === 'index' && totalUnread > 0 ? (
+                      <View style={[styles.badge, { backgroundColor: palette.danger }]}>
+                        <Text style={styles.badgeText}>
+                          {totalUnread > 99 ? '99+' : totalUnread}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
-                ) : null}
-              </View>
-              <Text
-                style={[
-                  styles.label,
-                  {
-                    color: tint,
-                    fontWeight: isFocused ? '600' : '500',
-                  },
-                ]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </LiquidGlassSurface>
+                  <Text
+                    style={[
+                      styles.label,
+                      {
+                        color: tint,
+                        fontWeight: isFocused ? '600' : '500',
+                      },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </LiquidGlassSurface>
+        </View>
+      </GestureDetector>
     </View>
   );
 }

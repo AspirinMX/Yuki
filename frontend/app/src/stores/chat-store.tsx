@@ -38,6 +38,7 @@ interface ChatContextValue {
     assistantId: string,
     text: string,
     parts?: MessagePart[],
+    replyToSeq?: number,
   ) => Promise<Message>;
   retryMessage: (assistantId: string, optimisticId: string) => Promise<void>;
   markRead: (assistantId: string, seq: number) => void;
@@ -322,7 +323,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendMessage = useCallback(
-    async (assistantId: string, text: string, parts?: MessagePart[]) => {
+    async (assistantId: string, text: string, parts?: MessagePart[], replyToSeq?: number) => {
       const clientMsgId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
       const currentMsgs = messagesByAssistant[assistantId] ?? [];
       const maxSeq = currentMsgs.reduce((acc, m) => Math.max(acc, m.seq), 0);
@@ -338,6 +339,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         sender_type: 'user',
         content_text: text,
         parts: parts && parts.length > 0 ? parts : [{ type: 'text', text }],
+        reply_to_seq: replyToSeq ?? null,
         created_at: nowIso,
         updated_at: nowIso,
         _optimistic: true,
@@ -353,6 +355,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           client_msg_id: clientMsgId,
           content_text: text,
           parts,
+          reply_to_seq: replyToSeq,
         });
         setMessagesByAssistant((prev) => ({
           ...prev,
@@ -403,6 +406,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           client_msg_id: failed.client_msg_id,
           content_text: failed.content_text,
           parts: failed.parts,
+          reply_to_seq: failed.reply_to_seq ?? undefined,
         });
         setMessagesByAssistant((prev) => ({
           ...prev,

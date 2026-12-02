@@ -1,7 +1,10 @@
+import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -9,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
 import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
@@ -65,11 +69,16 @@ export default function ChatsScreen() {
 
   const handleTogglePin = async (assistant: Assistant) => {
     setMenuTarget(null);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    }
+    const nextPinned = !assistant.pinned;
+    upsertAssistantLocal({ ...assistant, pinned: nextPinned });
     try {
-      const updated = await dotApi.updateAssistant(assistant.id, { pinned: !assistant.pinned });
+      const updated = await dotApi.updateAssistant(assistant.id, { pinned: nextPinned });
       upsertAssistantLocal(updated);
     } catch {
-      // ignore
+      upsertAssistantLocal(assistant);
     }
   };
 
@@ -102,53 +111,102 @@ export default function ChatsScreen() {
           isLast ? styles.groupedLast : null,
         ]}
       >
-        <JellyPressable
-          onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
-          onLongPress={() => setMenuTarget(item)}
+        <ReanimatedSwipeable
+          friction={2}
+          overshootLeft={false}
+          overshootRight={false}
+          renderLeftActions={(_progress, _translation, swipeable) => (
+            <Pressable
+              onPress={() => {
+                swipeable.close();
+                void handleTogglePin(item);
+              }}
+              style={[styles.swipeBtn, { backgroundColor: palette.accent }]}
+            >
+              <AppIcon name={item.pinned ? 'pin-filled' : 'pin'} size={19} color="#FFFFFF" />
+              <Text style={styles.swipeBtnText}>{item.pinned ? '取消置顶' : '置顶'}</Text>
+            </Pressable>
+          )}
+          renderRightActions={(_progress, _translation, swipeable) => (
+            <View style={styles.swipeRightGroup}>
+              <Pressable
+                onPress={() => {
+                  swipeable.close();
+                  router.push({
+                    pathname: '/assistant/[id]/schedules',
+                    params: { id: item.id },
+                  });
+                }}
+                style={[styles.swipeBtn, { backgroundColor: palette.warning }]}
+              >
+                <AppIcon name="clock" size={19} color="#FFFFFF" />
+                <Text style={styles.swipeBtnText}>定时</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  swipeable.close();
+                  setDeleteTarget(item);
+                }}
+                style={[styles.swipeBtn, { backgroundColor: palette.danger }]}
+              >
+                <AppIcon name="trash" size={19} color="#FFFFFF" />
+                <Text style={styles.swipeBtnText}>删除</Text>
+              </Pressable>
+            </View>
+          )}
         >
-          <View style={styles.chatRow}>
-            <AvatarBadge
-              name={item.name}
-              seed={item.id}
-              size={50}
-              online={isBusy}
-              dotColor={palette.accent}
-            />
+          <View style={{ backgroundColor: palette.cardSurface }}>
+            <JellyPressable
+              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
+              onLongPress={() => setMenuTarget(item)}
+            >
+              <View style={styles.chatRow}>
+                <AvatarBadge
+                  name={item.name}
+                  seed={item.id}
+                  size={50}
+                  online={isBusy}
+                  dotColor={palette.accent}
+                />
 
-            <View style={styles.chatMeta}>
-              <View style={styles.chatTopLine}>
-                <View style={styles.nameRow}>
-                  {item.pinned ? (
-                    <AppIcon name="pin-filled" size={13} color={palette.accent} />
-                  ) : null}
-                  <Text numberOfLines={1} style={[styles.chatName, { color: palette.text }]}>
-                    {item.name}
-                  </Text>
-                </View>
-                <Text style={[styles.chatTime, { color: palette.textTertiary }]}>{timeText}</Text>
-              </View>
-
-              <View style={styles.chatBottomLine}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.chatPreview,
-                    { color: isBusy ? palette.accent : palette.textSecondary },
-                  ]}
-                >
-                  {preview}
-                </Text>
-                {item.unread_count > 0 ? (
-                  <View style={[styles.unreadPill, { backgroundColor: palette.accent }]}>
-                    <Text style={styles.unreadText}>
-                      {item.unread_count > 99 ? '99+' : item.unread_count}
+                <View style={styles.chatMeta}>
+                  <View style={styles.chatTopLine}>
+                    <View style={styles.nameRow}>
+                      {item.pinned ? (
+                        <AppIcon name="pin-filled" size={13} color={palette.accent} />
+                      ) : null}
+                      <Text numberOfLines={1} style={[styles.chatName, { color: palette.text }]}>
+                        {item.name}
+                      </Text>
+                    </View>
+                    <Text style={[styles.chatTime, { color: palette.textTertiary }]}>
+                      {timeText}
                     </Text>
                   </View>
-                ) : null}
+
+                  <View style={styles.chatBottomLine}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.chatPreview,
+                        { color: isBusy ? palette.accent : palette.textSecondary },
+                      ]}
+                    >
+                      {preview}
+                    </Text>
+                    {item.unread_count > 0 ? (
+                      <View style={[styles.unreadPill, { backgroundColor: palette.accent }]}>
+                        <Text style={styles.unreadText}>
+                          {item.unread_count > 99 ? '99+' : item.unread_count}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
               </View>
-            </View>
+            </JellyPressable>
           </View>
-        </JellyPressable>
+        </ReanimatedSwipeable>
 
         {!isLast ? (
           <View style={[styles.rowSeparator, { backgroundColor: palette.divider }]} />
@@ -266,26 +324,16 @@ export default function ChatsScreen() {
               <View style={[styles.emptyIconCircle, { backgroundColor: palette.accentSoft }]}>
                 <AppIcon name="chat-filled" size={28} color={palette.accent} />
               </View>
-              <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有对话</Text>
-              <View style={styles.emptyActions}>
-                <JellyPressable onPress={() => router.replace('/(tabs)/explore')}>
-                  <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
-                    <Text style={styles.emptyPrimaryText}>去发现助手</Text>
-                  </View>
-                </JellyPressable>
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                {query ? '未找到匹配的助手' : '还没有对话'}
+              </Text>
+              {!query ? (
                 <JellyPressable onPress={() => router.push('/assistant/new')}>
-                  <View
-                    style={[
-                      styles.emptySecondaryBtn,
-                      { backgroundColor: palette.fillSubtle },
-                    ]}
-                  >
-                    <Text style={[styles.emptySecondaryText, { color: palette.text }]}>
-                      自定义创建
-                    </Text>
+                  <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
+                    <Text style={styles.emptyPrimaryText}>创建第一位助手</Text>
                   </View>
                 </JellyPressable>
-              </View>
+              ) : null}
             </View>
           ) : undefined
         }
@@ -312,6 +360,21 @@ export default function ChatsScreen() {
                 <Text style={[styles.sheetRowText, { color: palette.text }]}>
                   {menuTarget.pinned ? '取消置顶' : '置顶聊天'}
                 </Text>
+              </View>
+            </JellyPressable>
+
+            <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+
+            <JellyPressable
+              onPress={() => {
+                const id = menuTarget.id;
+                setMenuTarget(null);
+                router.push({ pathname: '/assistant/[id]/schedules', params: { id } });
+              }}
+            >
+              <View style={styles.sheetRow}>
+                <AppIcon name="clock" size={19} color={palette.warning} />
+                <Text style={[styles.sheetRowText, { color: palette.text }]}>定时任务</Text>
               </View>
             </JellyPressable>
 
@@ -456,6 +519,20 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: Radii.card,
     borderBottomRightRadius: Radii.card,
   },
+  swipeRightGroup: {
+    flexDirection: 'row',
+  },
+  swipeBtn: {
+    width: 74,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  swipeBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -532,31 +609,16 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
   },
-  emptyActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
   emptyPrimaryBtn: {
     height: 44,
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
     borderRadius: Radii.control,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 4,
   },
   emptyPrimaryText: {
     color: '#FFFFFF',
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  emptySecondaryBtn: {
-    height: 44,
-    paddingHorizontal: 20,
-    borderRadius: Radii.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptySecondaryText: {
     fontSize: 14.5,
     fontWeight: '600',
   },

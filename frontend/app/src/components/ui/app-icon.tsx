@@ -24,6 +24,7 @@ export type AppIconName =
   | 'pin'
   | 'pin-filled'
   | 'clock'
+  | 'clock-filled'
   | 'sparkles'
   | 'globe'
   | 'extension'
@@ -43,7 +44,10 @@ export type AppIconName =
   | 'key'
   | 'brain'
   | 'more'
-  | 'link';
+  | 'link'
+  | 'reply'
+  | 'copy'
+  | 'chevron-down';
 
 const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
@@ -64,6 +68,7 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   pin: { ion: 'pin-outline', sf: 'pin' },
   'pin-filled': { ion: 'pin', sf: 'pin.fill' },
   clock: { ion: 'alarm-outline', sf: 'alarm' },
+  'clock-filled': { ion: 'alarm', sf: 'alarm.fill' },
   sparkles: { ion: 'sparkles-outline', sf: 'sparkles' },
   globe: { ion: 'globe-outline', sf: 'globe' },
   extension: { ion: 'extension-puzzle-outline', sf: 'puzzlepiece.extension' },
@@ -84,6 +89,9 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   brain: { ion: 'bulb-outline', sf: 'brain.head.profile' },
   more: { ion: 'ellipsis-horizontal', sf: 'ellipsis' },
   link: { ion: 'link-outline', sf: 'link' },
+  reply: { ion: 'arrow-undo-outline', sf: 'arrowshape.turn.up.left' },
+  copy: { ion: 'copy-outline', sf: 'doc.on.doc' },
+  'chevron-down': { ion: 'chevron-down', sf: 'chevron.down' },
 };
 
 interface AppIconProps {

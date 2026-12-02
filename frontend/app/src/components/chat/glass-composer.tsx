@@ -15,7 +15,8 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { dotApi } from '@/lib/api/dot';
-import type { MessagePart } from '@/lib/types/api';
+import { formatMessagePreview } from '@/lib/formatters/chat';
+import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric } from '@/theme/tokens';
 
@@ -43,7 +44,10 @@ export interface PendingAttachment {
 
 interface GlassComposerProps {
   bottomInset: number;
-  onSend: (text: string, parts: MessagePart[]) => Promise<void>;
+  replyTarget?: Message | null;
+  replySenderName?: string;
+  onCancelReply?: () => void;
+  onSend: (text: string, parts: MessagePart[], replyToSeq?: number) => Promise<void>;
   onNewTopic: () => void;
   onOpenSchedules: () => void;
   onError?: (msg: string) => void;
@@ -51,6 +55,9 @@ interface GlassComposerProps {
 
 export function GlassComposer({
   bottomInset,
+  replyTarget,
+  replySenderName,
+  onCancelReply,
   onSend,
   onNewTopic,
   onOpenSchedules,
@@ -161,12 +168,14 @@ export function GlassComposer({
       });
     }
 
+    const replySeq = replyTarget && replyTarget.seq > 0 ? Math.floor(replyTarget.seq) : undefined;
     setText('');
     setAttachments([]);
     setMenuOpen(false);
+    onCancelReply?.();
     setSending(true);
     try {
-      await onSend(content, parts);
+      await onSend(content, parts, replySeq);
     } finally {
       setSending(false);
     }
@@ -231,6 +240,36 @@ export function GlassComposer({
                 <AppIcon name="sparkles" size={20} color={palette.text} />
               </View>
               <Text style={[styles.trayLabel, { color: palette.text }]}>新话题</Text>
+            </JellyPressable>
+          </LiquidGlassSurface>
+        </Animated.View>
+      ) : null}
+
+      {replyTarget ? (
+        <Animated.View
+          entering={FadeInDown.springify().damping(18).stiffness(300)}
+          exiting={FadeOutDown.duration(130)}
+        >
+          <LiquidGlassSurface
+            variant="island"
+            radius={18}
+            floating
+            contentStyle={styles.replyBanner}
+          >
+            <View style={[styles.replyAccentBar, { backgroundColor: palette.accent }]} />
+            <View style={styles.replyMeta}>
+              <Text numberOfLines={1} style={[styles.replyLabel, { color: palette.accent }]}>
+                回复 {replyTarget.role === 'user' ? '我' : replySenderName || '助手'}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.replyPreview, { color: palette.textSecondary }]}
+              >
+                {formatMessagePreview(replyTarget)}
+              </Text>
+            </View>
+            <JellyPressable compact onPress={onCancelReply}>
+              <AppIcon name="close" size={16} color={palette.textSecondary} />
             </JellyPressable>
           </LiquidGlassSurface>
         </Animated.View>
@@ -367,6 +406,29 @@ const styles = StyleSheet.create({
   attachBar: {
     gap: 8,
     paddingHorizontal: 2,
+  },
+  replyBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  replyAccentBar: {
+    width: 3,
+    height: 30,
+    borderRadius: 2,
+  },
+  replyMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  replyLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  replyPreview: {
+    fontSize: 13,
   },
   attachChip: {
     flexDirection: 'row',

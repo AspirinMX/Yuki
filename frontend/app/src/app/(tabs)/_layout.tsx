@@ -11,8 +11,8 @@ export default function TabsLayout() {
   const pathname = usePathname();
   const router = useRouter();
 
-  const activeTab: MainTabKey = pathname.endsWith('/explore')
-    ? 'explore'
+  const activeTab: MainTabKey = pathname.endsWith('/schedules')
+    ? 'schedules'
     : pathname.endsWith('/profile')
       ? 'profile'
       : 'index';
@@ -20,8 +20,8 @@ export default function TabsLayout() {
   const handleSelect = (tab: MainTabKey) => {
     if (tab === 'index') {
       router.replace('/(tabs)');
-    } else if (tab === 'explore') {
-      router.replace('/(tabs)/explore');
+    } else if (tab === 'schedules') {
+      router.replace('/(tabs)/schedules');
     } else {
       router.replace('/(tabs)/profile');
     }
@@ -46,7 +46,7 @@ export default function TabsLayout() {
         tabBar={() => null}
       >
         <Tabs.Screen name="index" options={{ title: '消息' }} />
-        <Tabs.Screen name="explore" options={{ title: '发现' }} />
+        <Tabs.Screen name="schedules" options={{ title: '定时' }} />
         <Tabs.Screen name="profile" options={{ title: '我的' }} />
       </Tabs>
     </GlassStage>

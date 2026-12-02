@@ -159,6 +159,9 @@ export const dotApi = {
   cancelRun: (runId: string) => apiRequest<void>(`/runs/${runId}/cancel`, { method: 'POST' }),
 
   // 定时任务
+  listAllSchedules: () =>
+    apiRequest<{ items: AssistantSchedule[] }>('/schedules'),
+
   listSchedules: (assistantId: string) =>
     apiRequest<{ items: AssistantSchedule[] }>(`/assistants/${assistantId}/schedules`),
 

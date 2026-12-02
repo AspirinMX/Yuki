@@ -177,3 +177,40 @@
 #### 距离完整交付的差距
 1. **待用户 Android 真机人工验收**：重点由用户在真机上确认无边框悬浮岛屿（`boxShadow` + `BlurView` 组合）在浅色与深色模式下的层次与通透度。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 4（重构一级导航架构与全面提升移动端交互性）— 2026-12-02
+
+#### 本轮计划（Plan）
+针对用户真机体验反馈（“交互性几乎为 0；发现页只显示一个新建助手太浪费位置，消息页本身就展示全部助手；定时任务应独立成一级页面”），全链路升级后端接口与移动端交互：
+1. **后端新增全局定时任务查询接口（`GET /api/v1/schedules`）**：
+   - 在 `backend/internal/core/chat/{ports,service,service_test}.go`、`backend/internal/adapter/postgres/chat_repo.go`、`backend/internal/delivery/httpapi/{schedule,routes}.go` 与 `docs/api/openapi.yaml` 增加按当前用户查询跨助手全部定时任务的单次接口，并重编重启运行中的 `api` 进程。
+2. **重构底部三级导航为「消息 · 定时 · 我的」**：
+   - 删除冗余低效的 `src/app/(tabs)/explore.tsx` 一级 Tab，将其预置助手模板与一键人设灵感合并至 `src/app/assistant/new.tsx`（由消息页 `+` 进入）；
+   - 新增独立一级 Tab `src/app/(tabs)/schedules.tsx`（全局定时任务中心：按助手筛选、活跃计数、一键预设模板、实时开关、右滑启停、左滑删除、点击头像直达对话、跨助手选人新建）；抽离复用 `src/components/schedules/schedule-editor-modal.tsx` 供全局与单助手共用。
+3. **大幅增强全局手势与微交互**：
+   - `FloatingIslandDock` 增加水平拖拽滑选（`Gesture.Pan()` + 液态拉伸 + 跨越 Tab 触觉刻度 `Haptics.selectionAsync`）；
+   - 消息列表（`(tabs)/index.tsx`）、定时任务（`(tabs)/schedules.tsx`、`assistant/[id]/schedules.tsx`）、自定义 MCP（`mcp/index.tsx`）、助手记忆（`assistant/[id]/memory.tsx`）全面接入 `ReanimatedSwipeable` 左/右滑快捷手势与下拉刷新；
+   - 聊天页（`chat/[id].tsx`、`message-bubble.tsx`、`glass-composer.tsx`、`chat-store.tsx`）新增：空对话快捷开场提问胶囊、左滑快速引用回复与长按操作菜单（回复/复制/重发，透传 `reply_to_seq` 并展示引用条）、上滑浏览历史时浮现一键回到底部悬浮胶囊。
+
+#### 本轮改动
+1. **后端与接口契约**：
+   - 新增 `GET /api/v1/schedules`（`ListUserSchedules`），在 `backend/internal/core/chat/{ports,service,service_test}.go`、`backend/internal/adapter/postgres/chat_repo.go`、`backend/internal/delivery/httpapi/{schedule,routes}.go` 实现并同步至 `docs/api/openapi.yaml`，新增多用户隔离与跨助手单测 `TestListUserSchedulesAcrossAssistantsAndIsolation`；重编 `/tmp/dot-bin/api` 并重启 `:8080` 生效。
+2. **一级导航重构（「消息 · 定时 · 我的」）**：
+   - 删除冗余的 `src/app/(tabs)/explore.tsx`，更新 `src/app/(tabs)/_layout.tsx` 与 `src/app/(tabs)/profile.tsx` 路由衔接；
+   - 新增独立一级页面 `src/app/(tabs)/schedules.tsx` 与共享编辑器 `src/components/schedules/schedule-editor-modal.tsx`，重构 `src/app/assistant/[id]/schedules.tsx` 共用组件；
+   - 升级 `src/app/assistant/new.tsx` 承接精选模板一键添加与 4 组快捷人设灵感快填。
+3. **全站原生手势与聊天交互升级**：
+   - `src/components/glass/floating-island-dock.tsx`：新增水平拖拽滑选（`Gesture.Pan` + Reanimated 4 `.get()`/`.set()` 液态弹性缩放 + `Haptics.selectionAsync` 跨栏触觉反馈）。
+   - `src/app/(tabs)/index.tsx`、`src/app/(tabs)/schedules.tsx`、`src/app/assistant/[id]/{schedules,memory}.tsx`、`src/app/mcp/index.tsx`：全面接入 `ReanimatedSwipeable` 左/右滑快捷动作与 `RefreshControl` 下拉刷新。
+   - `src/app/chat/[id].tsx`、`src/components/chat/{message-bubble,glass-composer}.tsx`、`src/stores/chat-store.tsx`、`src/components/ui/app-icon.tsx`、`src/lib/api/dot.ts`：新增空对话快捷提问胶囊、Telegram 风格左滑引用回复、长按操作菜单（回复/复制/重发）、气泡内引用条展示与悬浮回底胶囊。
+4. **验证结果**：
+   - `go -C backend test ./internal/core/chat/... ./internal/delivery/httpapi/...`：**PASS**
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 后端 `:8080` 已重启上线 `GET /api/v1/schedules`，Metro（`:8081`）已热重载推送至真机。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机实测验收**：重点验证底部浮岛拖拽滑选、聊天/定时/MCP/记忆滑动手势、全局定时 Tab 跨助手筛选与聊天滑动引用回复的手感。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。

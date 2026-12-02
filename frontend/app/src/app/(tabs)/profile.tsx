@@ -215,7 +215,7 @@ export default function ProfileScreen() {
         <View style={styles.bentoHalf}>
           <BentoCard
             padding={CARD_PAD}
-            onPress={() => router.replace('/(tabs)/explore')}
+            onPress={() => router.replace('/(tabs)')}
             contentStyle={styles.squareTile}
           >
             <View style={[styles.tileIcon, { backgroundColor: palette.successSoft }]}>

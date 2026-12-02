@@ -1,3 +1,5 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,10 +13,14 @@ import {
   StyleSheet,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassComposer } from '@/components/chat/glass-composer';
 import { MessageBubble } from '@/components/chat/message-bubble';
+import { GlassModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -27,6 +33,12 @@ import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+
+const QUICK_STARTERS = [
+  '介绍一下你能帮我做什么',
+  '帮我查一下今天值得关注的新闻',
+  '帮我设一个每天早上 8:30 的早报提醒',
+] as const;
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -57,6 +69,9 @@ export default function ChatScreen() {
   const [stopping, setStopping] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
+  const [replyTarget, setReplyTarget] = useState<Message | null>(null);
+  const [actionTarget, setActionTarget] = useState<Message | null>(null);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const listRef = useRef<FlatList<Message>>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -76,6 +91,16 @@ export default function ChatScreen() {
     () => (assistantId ? (messagesByAssistant[assistantId] ?? []) : []),
     [assistantId, messagesByAssistant],
   );
+
+  const messageBySeq = useMemo(() => {
+    const map = new Map<number, Message>();
+    for (const msg of messages) {
+      if (msg.seq > 0) {
+        map.set(Math.floor(msg.seq), msg);
+      }
+    }
+    return map;
+  }, [messages]);
 
   // 倒序用于 inverted FlatList（天然贴底，新消息零跳动）
   const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
@@ -139,10 +164,10 @@ export default function ChatScreen() {
     }
   };
 
-  const handleSend = async (text: string, parts: MessagePart[]) => {
+  const handleSend = async (text: string, parts: MessagePart[], replyToSeq?: number) => {
     if (!assistantId) return;
     try {
-      await sendMessage(assistantId, text, parts);
+      await sendMessage(assistantId, text, parts, replyToSeq);
     } catch {
       showToast('发送失败，轻点红色图标可重试');
     }
@@ -168,6 +193,31 @@ export default function ChatScreen() {
     } finally {
       setStopping(false);
     }
+  };
+
+  const handleCopyMessage = async (msg: Message) => {
+    setActionTarget(null);
+    const body = msg.content_text?.trim();
+    if (!body) return;
+    await Clipboard.setStringAsync(body);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    }
+    showToast('已复制文字');
+  };
+
+  const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offsetY = e.nativeEvent.contentOffset.y;
+    setShowScrollBottom((prev) => {
+      if (!prev && offsetY > 240) return true;
+      if (prev && offsetY < 140) return false;
+      return prev;
+    });
+  }, []);
+
+  const scrollToLatest = () => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    setShowScrollBottom(false);
   };
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
@@ -281,14 +331,37 @@ export default function ChatScreen() {
         ) : null}
       </View>
 
-      {/* 底部悬浮液态玻璃输入岛 */}
+      {/* 底部悬浮回底按钮 + 液态玻璃输入岛 */}
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         pointerEvents="box-none"
         style={styles.bottomDock}
       >
+        {showScrollBottom ? (
+          <Animated.View
+            entering={FadeIn.duration(160)}
+            exiting={FadeOut.duration(140)}
+            style={styles.scrollBottomWrap}
+            pointerEvents="box-none"
+          >
+            <JellyPressable compact onPress={scrollToLatest}>
+              <LiquidGlassSurface
+                variant="island"
+                radius={Radii.pill}
+                floating
+                contentStyle={styles.scrollBottomCircle}
+              >
+                <AppIcon name="chevron-down" size={20} color={palette.text} />
+              </LiquidGlassSurface>
+            </JellyPressable>
+          </Animated.View>
+        ) : null}
+
         <GlassComposer
           bottomInset={insets.bottom}
+          replyTarget={replyTarget}
+          replySenderName={assistant?.name}
+          onCancelReply={() => setReplyTarget(null)}
           onSend={handleSend}
           onNewTopic={() => void handleNewTopic()}
           onOpenSchedules={() => {
@@ -315,6 +388,38 @@ export default function ChatScreen() {
           <View style={styles.centerLoading}>
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
+        ) : messages.length === 0 ? (
+          <View
+            style={[
+              styles.welcomeWrap,
+              { paddingTop: topHeaderHeight + 24, paddingBottom: insets.bottom + 110 },
+            ]}
+          >
+            <AvatarBadge name={assistant?.name ?? '助手'} seed={assistantId} size={74} />
+            <Text style={[styles.welcomeName, { color: palette.text }]}>
+              {assistant?.name ?? '新对话'}
+            </Text>
+            {assistant?.bio ? (
+              <Text style={[styles.welcomeBio, { color: palette.textSecondary }]}>
+                {assistant.bio}
+              </Text>
+            ) : null}
+
+            <View style={styles.starterCol}>
+              {QUICK_STARTERS.map((starter) => (
+                <JellyPressable
+                  key={starter}
+                  onPress={() => void handleSend(starter, [{ type: 'text', text: starter }])}
+                  style={styles.starterFull}
+                >
+                  <View style={[styles.starterPill, { backgroundColor: palette.cardSurface }]}>
+                    <Text style={[styles.starterText, { color: palette.text }]}>{starter}</Text>
+                    <AppIcon name="send" size={14} color={palette.accent} />
+                  </View>
+                </JellyPressable>
+              ))}
+            </View>
+          </View>
         ) : (
           <FlatList
             ref={listRef}
@@ -322,6 +427,8 @@ export default function ChatScreen() {
             inverted
             keyExtractor={(item) => item.id}
             keyboardDismissMode="interactive"
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
             onEndReached={() => void handleLoadOlder()}
             onEndReachedThreshold={0.25}
             contentContainerStyle={{
@@ -348,23 +455,87 @@ export default function ChatScreen() {
                 Boolean(later) &&
                 later.role === item.role &&
                 later.role !== 'system_event';
+              const quoted = item.reply_to_seq
+                ? (messageBySeq.get(Math.floor(item.reply_to_seq)) ?? null)
+                : null;
 
               return (
                 <MessageBubble
                   message={item}
+                  assistantName={assistant?.name}
+                  replyToMessage={quoted}
                   prevSameSender={prevSameSender}
                   nextSameSender={nextSameSender}
                   onPreviewImage={(url) => setPreviewUrl(url)}
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
                   }
-                  onCopied={() => showToast('已复制消息')}
+                  onReply={(msg) => setReplyTarget(msg)}
+                  onOpenActions={(msg) => setActionTarget(msg)}
                 />
               );
             }}
           />
         )}
       </KeyboardAvoidingView>
+
+      {/* 长按消息快捷操作菜单 */}
+      <GlassModal
+        visible={actionTarget !== null}
+        onClose={() => setActionTarget(null)}
+        position="bottom"
+      >
+        {actionTarget ? (
+          <View style={styles.sheetList}>
+            {!actionTarget._optimistic ? (
+              <JellyPressable
+                onPress={() => {
+                  const target = actionTarget;
+                  setActionTarget(null);
+                  setReplyTarget(target);
+                }}
+              >
+                <View style={styles.sheetRow}>
+                  <AppIcon name="reply" size={19} color={palette.accent} />
+                  <Text style={[styles.sheetRowText, { color: palette.text }]}>回复这条消息</Text>
+                </View>
+              </JellyPressable>
+            ) : null}
+
+            {actionTarget.content_text?.trim() ? (
+              <>
+                {!actionTarget._optimistic ? (
+                  <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+                ) : null}
+                <JellyPressable onPress={() => void handleCopyMessage(actionTarget)}>
+                  <View style={styles.sheetRow}>
+                    <AppIcon name="copy" size={19} color={palette.text} />
+                    <Text style={[styles.sheetRowText, { color: palette.text }]}>复制文字</Text>
+                  </View>
+                </JellyPressable>
+              </>
+            ) : null}
+
+            {actionTarget._failed && assistantId ? (
+              <>
+                <View style={[styles.sheetDivider, { backgroundColor: palette.divider }]} />
+                <JellyPressable
+                  onPress={() => {
+                    const optId = actionTarget.id;
+                    setActionTarget(null);
+                    void retryMessage(assistantId, optId);
+                  }}
+                >
+                  <View style={styles.sheetRow}>
+                    <AppIcon name="refresh" size={19} color={palette.danger} />
+                    <Text style={[styles.sheetRowText, { color: palette.danger }]}>重新发送</Text>
+                  </View>
+                </JellyPressable>
+              </>
+            ) : null}
+          </View>
+        ) : null}
+      </GlassModal>
 
       <Modal
         visible={previewUrl !== null}
@@ -397,6 +568,46 @@ const styles = StyleSheet.create({
   olderSpinner: {
     paddingVertical: 14,
     alignItems: 'center',
+  },
+  welcomeWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+    gap: 10,
+  },
+  welcomeName: {
+    fontSize: 22,
+    fontWeight: '700',
+    marginTop: 4,
+  },
+  welcomeBio: {
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 8,
+  },
+  starterCol: {
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
+  },
+  starterFull: {
+    width: '100%',
+  },
+  starterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 18,
+  },
+  starterText: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '500',
   },
   topOverlay: {
     position: 'absolute',
@@ -459,6 +670,34 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     justifyContent: 'flex-end',
+  },
+  scrollBottomWrap: {
+    alignItems: 'flex-end',
+    paddingRight: 16,
+    marginBottom: 8,
+  },
+  scrollBottomCircle: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetList: {
+    paddingVertical: 2,
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 4,
+    height: 50,
+  },
+  sheetRowText: {
+    fontSize: 15.5,
+    fontWeight: '500',
+  },
+  sheetDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   lightboxBackdrop: {
     flex: 1,

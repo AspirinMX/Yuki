@@ -1,6 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassConfirmModal } from '@/components/glass/glass-modal';
@@ -22,20 +31,26 @@ export default function AssistantMemoryScreen() {
 
   const [sections, setSections] = useState<WorkingMemorySection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<WorkingMemoryEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadMemory = useCallback(async () => {
-    if (!assistantId) return;
-    try {
-      const tree = await dotApi.getWorkingMemory(assistantId);
-      setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
-    } catch {
-      setSections([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [assistantId]);
+  const loadMemory = useCallback(
+    async (isRefresh = false) => {
+      if (!assistantId) return;
+      if (isRefresh) setRefreshing(true);
+      try {
+        const tree = await dotApi.getWorkingMemory(assistantId);
+        setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
+      } catch {
+        setSections([]);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [assistantId],
+  );
 
   useEffect(() => {
     if (!assistantId) return;
@@ -104,7 +119,15 @@ export default function AssistantMemoryScreen() {
           paddingHorizontal: 16,
           paddingBottom: insets.bottom + 36,
           gap: 12,
+          flexGrow: 1,
         }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadMemory(true)}
+            tintColor={palette.accent}
+          />
+        }
       >
         {loading ? (
           <View style={styles.centerPad}>
@@ -127,18 +150,28 @@ export default function AssistantMemoryScreen() {
                     {idx > 0 ? (
                       <View style={[styles.sep, { backgroundColor: palette.divider }]} />
                     ) : null}
-                    <View style={styles.entryRow}>
-                      <Text style={[styles.entryText, { color: palette.text }]}>
-                        {entry.content}
-                      </Text>
-                      <JellyPressable
-                        compact
-                        hitSlop={8}
-                        onPress={() => setDeleteTarget(entry)}
-                      >
-                        <AppIcon name="trash" size={16} color={palette.textTertiary} />
-                      </JellyPressable>
-                    </View>
+                    <ReanimatedSwipeable
+                      friction={2}
+                      overshootRight={false}
+                      renderRightActions={(_progress, _translation, swipeable) => (
+                        <Pressable
+                          onPress={() => {
+                            swipeable.close();
+                            setDeleteTarget(entry);
+                          }}
+                          style={[styles.swipeDelete, { backgroundColor: palette.danger }]}
+                        >
+                          <AppIcon name="trash" size={17} color="#FFFFFF" />
+                          <Text style={styles.swipeDeleteText}>移除</Text>
+                        </Pressable>
+                      )}
+                    >
+                      <View style={[styles.entryRow, { backgroundColor: palette.cardSurface }]}>
+                        <Text style={[styles.entryText, { color: palette.text }]}>
+                          {entry.content}
+                        </Text>
+                      </View>
+                    </ReanimatedSwipeable>
                   </View>
                 ))}
               </BentoCard>
@@ -228,6 +261,17 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 13,
+  },
+  swipeDelete: {
+    width: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  swipeDeleteText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '600',
   },
   entryText: {
     flex: 1,

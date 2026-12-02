@@ -1,14 +1,16 @@
-import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { dotApi } from '@/lib/api/dot';
-import { formatClockTime } from '@/lib/formatters/chat';
+import { formatClockTime, formatMessagePreview } from '@/lib/formatters/chat';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
@@ -79,22 +81,29 @@ function parseWebSources(part: MessagePart): WebSourceItem[] {
 
 interface MessageBubbleProps {
   message: Message;
+  assistantName?: string;
+  replyToMessage?: Message | null;
   prevSameSender: boolean;
   nextSameSender: boolean;
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
-  onCopied?: () => void;
+  onReply?: (message: Message) => void;
+  onOpenActions?: (message: Message) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
   message,
+  assistantName = '助手',
+  replyToMessage,
   prevSameSender,
   nextSameSender,
   onPreviewImage,
   onRetry,
-  onCopied,
+  onReply,
+  onOpenActions,
 }: MessageBubbleProps) {
   const { palette } = useAppTheme();
+  const swipeRef = useRef<SwipeableMethods>(null);
 
   // 对话新话题分割线（绝不暴露后端 Epoch 文本）
   const isBoundary =
@@ -120,7 +129,8 @@ export const MessageBubble = memo(function MessageBubble({
 
   const textBody = message.content_text?.trim() ?? '';
   const hasImages = imageParts.length > 0;
-  const hasTextOrFiles = Boolean(textBody) || fileParts.length > 0 || !nextSameSender;
+  const hasTextOrFiles =
+    Boolean(textBody) || fileParts.length > 0 || Boolean(replyToMessage) || !nextSameSender;
 
   const cornerRadii = isMine
     ? {
@@ -136,15 +146,6 @@ export const MessageBubble = memo(function MessageBubble({
         borderBottomLeftRadius: nextSameSender ? 8 : 6,
       };
 
-  const handleCopy = async () => {
-    if (!textBody) return;
-    await Clipboard.setStringAsync(textBody);
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
-    }
-    onCopied?.();
-  };
-
   const innerContent = (
     <View style={styles.bubbleContent}>
       {imageParts.map((part, idx) => (
@@ -157,6 +158,46 @@ export const MessageBubble = memo(function MessageBubble({
 
       {hasTextOrFiles ? (
         <View style={hasImages ? styles.mediaTextPad : styles.textContent}>
+          {replyToMessage ? (
+            <View
+              style={[
+                styles.replyQuoteBox,
+                {
+                  backgroundColor: isMine
+                    ? 'rgba(255,255,255,0.18)'
+                    : palette.fillSecondary,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.replyBar,
+                  { backgroundColor: isMine ? '#FFFFFF' : palette.accent },
+                ]}
+              />
+              <View style={styles.replyQuoteMeta}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.replyQuoteAuthor,
+                    { color: isMine ? '#FFFFFF' : palette.accent },
+                  ]}
+                >
+                  {replyToMessage.role === 'user' ? '我' : assistantName}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.replyQuoteText,
+                    { color: isMine ? 'rgba(255,255,255,0.82)' : palette.textSecondary },
+                  ]}
+                >
+                  {formatMessagePreview(replyToMessage)}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
           {fileParts.map((part, idx) => (
             <View
               key={`${part.asset_id ?? part.filename}-${idx}`}
@@ -216,7 +257,7 @@ export const MessageBubble = memo(function MessageBubble({
     </View>
   );
 
-  return (
+  const rowContent = (
     <Animated.View
       entering={FadeInDown.springify().damping(14).stiffness(280).mass(0.7)}
       style={[
@@ -233,7 +274,10 @@ export const MessageBubble = memo(function MessageBubble({
             </JellyPressable>
           ) : null}
 
-          <JellyPressable onLongPress={() => void handleCopy()} haptic="light">
+          <JellyPressable
+            onLongPress={onOpenActions ? () => onOpenActions(message) : undefined}
+            haptic="light"
+          >
             <View
               style={[
                 hasImages ? styles.bubbleBoxMedia : styles.bubbleBox,
@@ -279,6 +323,36 @@ export const MessageBubble = memo(function MessageBubble({
         ) : null}
       </View>
     </Animated.View>
+  );
+
+  if (!onReply || message._optimistic) {
+    return rowContent;
+  }
+
+  // Telegram 风格左滑快速引用回复，触发触觉反馈并自动弹回
+  return (
+    <ReanimatedSwipeable
+      ref={swipeRef}
+      friction={2}
+      rightThreshold={38}
+      overshootRight={false}
+      onSwipeableWillOpen={() => {
+        if (Platform.OS !== 'web') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+        }
+        onReply(message);
+        swipeRef.current?.close();
+      }}
+      renderRightActions={() => (
+        <View style={styles.swipeReplyHint}>
+          <View style={[styles.swipeReplyCircle, { backgroundColor: palette.accentSoft }]}>
+            <AppIcon name="reply" size={16} color={palette.accent} />
+          </View>
+        </View>
+      )}
+    >
+      {rowContent}
+    </ReanimatedSwipeable>
   );
 });
 
@@ -328,6 +402,30 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 8,
     paddingVertical: 6,
+  },
+  replyQuoteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: FILE_CHIP_RADIUS,
+  },
+  replyBar: {
+    width: 2.5,
+    height: 28,
+    borderRadius: 2,
+  },
+  replyQuoteMeta: {
+    flex: 1,
+    gap: 1,
+  },
+  replyQuoteAuthor: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  replyQuoteText: {
+    fontSize: 12,
   },
   bodyText: {
     fontSize: 15.5,
@@ -382,6 +480,18 @@ const styles = StyleSheet.create({
   sourceText: {
     fontSize: 12,
     flexShrink: 1,
+  },
+  swipeReplyHint: {
+    width: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeReplyCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   boundaryRow: {
     flexDirection: 'row',
