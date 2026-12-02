@@ -479,7 +479,6 @@ export default function ChatScreen() {
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
                   }
-                  onReply={(msg) => setReplyTarget(msg)}
                   onOpenActions={(msg) => setActionTarget(msg)}
                 />
               );

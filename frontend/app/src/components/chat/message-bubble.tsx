@@ -1,11 +1,7 @@
-import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import ReanimatedSwipeable, {
-  type SwipeableMethods,
-} from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { memo, useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -87,7 +83,6 @@ interface MessageBubbleProps {
   nextSameSender: boolean;
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
-  onReply?: (message: Message) => void;
   onOpenActions?: (message: Message) => void;
 }
 
@@ -99,11 +94,9 @@ export const MessageBubble = memo(function MessageBubble({
   nextSameSender,
   onPreviewImage,
   onRetry,
-  onReply,
   onOpenActions,
 }: MessageBubbleProps) {
   const { palette } = useAppTheme();
-  const swipeRef = useRef<SwipeableMethods>(null);
 
   // 对话新话题分割线（绝不暴露后端 Epoch 文本）
   const isBoundary =
@@ -257,7 +250,7 @@ export const MessageBubble = memo(function MessageBubble({
     </View>
   );
 
-  const rowContent = (
+  return (
     <Animated.View
       entering={FadeInDown.springify().damping(14).stiffness(280).mass(0.7)}
       style={[
@@ -323,36 +316,6 @@ export const MessageBubble = memo(function MessageBubble({
         ) : null}
       </View>
     </Animated.View>
-  );
-
-  if (!onReply || message._optimistic) {
-    return rowContent;
-  }
-
-  // Telegram 风格左滑快速引用回复，触发触觉反馈并自动弹回
-  return (
-    <ReanimatedSwipeable
-      ref={swipeRef}
-      friction={2}
-      rightThreshold={38}
-      overshootRight={false}
-      onSwipeableWillOpen={() => {
-        if (Platform.OS !== 'web') {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-        }
-        onReply(message);
-        swipeRef.current?.close();
-      }}
-      renderRightActions={() => (
-        <View style={styles.swipeReplyHint}>
-          <View style={[styles.swipeReplyCircle, { backgroundColor: palette.accentSoft }]}>
-            <AppIcon name="reply" size={16} color={palette.accent} />
-          </View>
-        </View>
-      )}
-    >
-      {rowContent}
-    </ReanimatedSwipeable>
   );
 });
 
@@ -480,18 +443,6 @@ const styles = StyleSheet.create({
   sourceText: {
     fontSize: 12,
     flexShrink: 1,
-  },
-  swipeReplyHint: {
-    width: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  swipeReplyCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   boundaryRow: {
     flexDirection: 'row',
