@@ -1,0 +1,382 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  Button,
+  Card,
+  Form,
+  Grid,
+  Input,
+  InputNumber,
+  Message,
+  Modal,
+  Select,
+  Space,
+  Spin,
+  Tooltip,
+} from '@arco-design/web-react';
+import { IconQuestionCircle, IconRefresh, IconSave } from '@arco-design/web-react/icon';
+import { adminApi } from '@/lib/api/admin';
+import { ApiError } from '@/lib/api/client';
+import { REASONING_EFFORT_OPTIONS } from '@/lib/formatters/labels';
+import type { ReasoningEffort, SystemSettingsMap } from '@/lib/types/admin';
+
+const { Row, Col } = Grid;
+
+interface SettingsFormValues {
+  default_model: string;
+  default_reasoning_effort: ReasoningEffort;
+  reviewer_model: string;
+  reviewer_reasoning_effort: ReasoningEffort;
+  curator_model: string;
+  curator_reasoning_effort: ReasoningEffort;
+  compact_model: string;
+  compact_reasoning_effort: ReasoningEffort;
+  max_input_tokens: number;
+  max_output_tokens: number;
+  compact_percent: number;
+  soft_step_warn: number;
+  hard_step_grace: number;
+  coalesce_ms: number;
+}
+
+const DEFAULT_VALUES: SettingsFormValues = {
+  default_model: 'gpt-6.2-astra',
+  default_reasoning_effort: 'medium',
+  reviewer_model: 'gpt-6.2-astra',
+  reviewer_reasoning_effort: 'low',
+  curator_model: 'gpt-6.2-astra',
+  curator_reasoning_effort: 'low',
+  compact_model: 'gpt-6.2-astra',
+  compact_reasoning_effort: 'low',
+  max_input_tokens: 272000,
+  max_output_tokens: 128000,
+  compact_percent: 80,
+  soft_step_warn: 500,
+  hard_step_grace: 50,
+  coalesce_ms: 800,
+};
+
+function readString(raw: unknown, fallback: string): string {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : fallback;
+}
+
+function readNumber(raw: unknown, fallback: number): number {
+  return typeof raw === 'number' && !Number.isNaN(raw) ? raw : fallback;
+}
+
+function readEffort(raw: unknown, fallback: ReasoningEffort): ReasoningEffort {
+  const allowed: ReasoningEffort[] = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+  return typeof raw === 'string' && allowed.includes(raw as ReasoningEffort)
+    ? (raw as ReasoningEffort)
+    : fallback;
+}
+
+function parseSettingsToForm(settings: SystemSettingsMap): SettingsFormValues {
+  const compactRatio = readNumber(settings.compact_ratio, 0.8);
+  return {
+    default_model: readString(settings.default_model, DEFAULT_VALUES.default_model),
+    default_reasoning_effort: readEffort(
+      settings.default_reasoning_effort,
+      DEFAULT_VALUES.default_reasoning_effort,
+    ),
+    reviewer_model: readString(settings.reviewer_model, DEFAULT_VALUES.reviewer_model),
+    reviewer_reasoning_effort: readEffort(
+      settings.reviewer_reasoning_effort,
+      DEFAULT_VALUES.reviewer_reasoning_effort,
+    ),
+    curator_model: readString(settings.curator_model, DEFAULT_VALUES.curator_model),
+    curator_reasoning_effort: readEffort(
+      settings.curator_reasoning_effort,
+      DEFAULT_VALUES.curator_reasoning_effort,
+    ),
+    compact_model: readString(settings.compact_model, DEFAULT_VALUES.compact_model),
+    compact_reasoning_effort: readEffort(
+      settings.compact_reasoning_effort,
+      DEFAULT_VALUES.compact_reasoning_effort,
+    ),
+    max_input_tokens: readNumber(settings.max_input_tokens, DEFAULT_VALUES.max_input_tokens),
+    max_output_tokens: readNumber(settings.max_output_tokens, DEFAULT_VALUES.max_output_tokens),
+    compact_percent: Math.round(compactRatio * 100),
+    soft_step_warn: readNumber(settings.soft_step_warn, DEFAULT_VALUES.soft_step_warn),
+    hard_step_grace: readNumber(settings.hard_step_grace, DEFAULT_VALUES.hard_step_grace),
+    coalesce_ms: readNumber(settings.coalesce_ms, DEFAULT_VALUES.coalesce_ms),
+  };
+}
+
+export function SettingsView() {
+  const [form] = Form.useForm<SettingsFormValues>();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [baseline, setBaseline] = useState<SettingsFormValues>(DEFAULT_VALUES);
+
+  useEffect(() => {
+    let active = true;
+    adminApi
+      .getSettings()
+      .then((res) => {
+        if (!active) return;
+        const parsed = parseSettingsToForm(res.settings ?? {});
+        setBaseline(parsed);
+        form.setFieldsValue(parsed);
+        setDirty(false);
+      })
+      .catch((err) => {
+        if (active) {
+          Message.error(err instanceof ApiError ? err.message : '加载系统参数失败');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [form]);
+
+  const handleSave = async () => {
+    const values = await form.validate();
+    Modal.confirm({
+      title: '确认保存系统参数配置',
+      content: '保存后将立即影响新对话与后台任务的默认模型及运行保护阈值。',
+      okText: '确认保存',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        setSaving(true);
+        try {
+          const payload: SystemSettingsMap = {
+            default_model: values.default_model.trim(),
+            default_reasoning_effort: values.default_reasoning_effort,
+            reviewer_model: values.reviewer_model.trim(),
+            reviewer_reasoning_effort: values.reviewer_reasoning_effort,
+            curator_model: values.curator_model.trim(),
+            curator_reasoning_effort: values.curator_reasoning_effort,
+            compact_model: values.compact_model.trim(),
+            compact_reasoning_effort: values.compact_reasoning_effort,
+            max_input_tokens: values.max_input_tokens,
+            max_output_tokens: values.max_output_tokens,
+            compact_ratio: Number((values.compact_percent / 100).toFixed(4)),
+            soft_step_warn: values.soft_step_warn,
+            hard_step_grace: values.hard_step_grace,
+            coalesce_ms: values.coalesce_ms,
+          };
+          const res = await adminApi.updateSettings(payload);
+          const next = parseSettingsToForm(res.settings ?? payload);
+          setBaseline(next);
+          form.setFieldsValue(next);
+          setDirty(false);
+          Message.success('系统参数已保存');
+        } catch (err) {
+          Message.error(err instanceof ApiError ? err.message : '保存系统参数失败');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
+  };
+
+  return (
+    <div>
+      <div className="admin-page-header">
+        <h1 className="admin-page-title">系统参数配置</h1>
+        <Space>
+          <Button
+            icon={<IconRefresh />}
+            disabled={!dirty || saving}
+            onClick={() => {
+              form.setFieldsValue(baseline);
+              setDirty(false);
+            }}
+          >
+            恢复当前配置
+          </Button>
+          <Button
+            type="primary"
+            icon={<IconSave />}
+            loading={saving}
+            disabled={!dirty}
+            onClick={() => void handleSave()}
+          >
+            保存配置
+          </Button>
+        </Space>
+      </div>
+
+      {loading ? (
+        <Card>
+          <div className="flex justify-center py-16">
+            <Spin size={28} />
+          </div>
+        </Card>
+      ) : (
+        <Form<SettingsFormValues>
+          form={form}
+          layout="vertical"
+          onValuesChange={() => setDirty(true)}
+        >
+          <div className="space-y-4">
+            <Card title="默认模型与思考深度">
+              <Row gutter={[16, 4]}>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="默认对话模型"
+                    field="default_model"
+                    rules={[{ required: true, message: '请输入默认对话模型' }]}
+                  >
+                    <Input placeholder="gpt-6.2-astra" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="默认思考深度"
+                    field="default_reasoning_effort"
+                    rules={[{ required: true }]}
+                  >
+                    <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="高危操作审核模型"
+                    field="reviewer_model"
+                    rules={[{ required: true, message: '请输入审核模型' }]}
+                  >
+                    <Input placeholder="gpt-6.2-astra" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="审核思考深度"
+                    field="reviewer_reasoning_effort"
+                    rules={[{ required: true }]}
+                  >
+                    <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="记忆整理模型"
+                    field="curator_model"
+                    rules={[{ required: true, message: '请输入记忆整理模型' }]}
+                  >
+                    <Input placeholder="gpt-6.2-astra" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="记忆整理思考深度"
+                    field="curator_reasoning_effort"
+                    rules={[{ required: true }]}
+                  >
+                    <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="上下文摘要模型"
+                    field="compact_model"
+                    rules={[{ required: true, message: '请输入摘要模型' }]}
+                  >
+                    <Input placeholder="gpt-6.2-astra" />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="摘要思考深度"
+                    field="compact_reasoning_effort"
+                    rules={[{ required: true }]}
+                  >
+                    <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+
+            <Card title="上下文容量与自动压缩">
+              <Row gutter={[16, 4]}>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label="单次最大输入长度"
+                    field="max_input_tokens"
+                    rules={[{ required: true, type: 'number', min: 1, max: 272000, message: '范围 1 至 272,000' }]}
+                  >
+                    <InputNumber min={1} max={272000} suffix="tokens" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label="单次最大输出长度"
+                    field="max_output_tokens"
+                    rules={[{ required: true, type: 'number', min: 1, max: 128000, message: '范围 1 至 128,000' }]}
+                  >
+                    <InputNumber min={1} max={128000} suffix="tokens" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label={
+                      <Space size={4}>
+                        <span>自动压缩触发比例</span>
+                        <Tooltip content="上下文用量达到该比例时自动整理历史摘要">
+                          <IconQuestionCircle style={{ color: 'var(--color-text-3)' }} />
+                        </Tooltip>
+                      </Space>
+                    }
+                    field="compact_percent"
+                    rules={[{ required: true, type: 'number', min: 1, max: 95, message: '范围 1% 至 95%' }]}
+                  >
+                    <InputNumber min={1} max={95} suffix="%" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+
+            <Card title="长对话运行保护">
+              <Row gutter={[16, 4]}>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label="步数提醒阈值"
+                    field="soft_step_warn"
+                    rules={[{ required: true, type: 'number', min: 1, message: '须为正整数' }]}
+                  >
+                    <InputNumber min={1} suffix="步" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label={
+                      <Space size={4}>
+                        <span>超步宽限上限</span>
+                        <Tooltip content="达到步数提醒阈值后最多继续执行的步数上限">
+                          <IconQuestionCircle style={{ color: 'var(--color-text-3)' }} />
+                        </Tooltip>
+                      </Space>
+                    }
+                    field="hard_step_grace"
+                    rules={[{ required: true, type: 'number', min: 1, message: '须为正整数' }]}
+                  >
+                    <InputNumber min={1} suffix="步" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={8}>
+                  <Form.Item
+                    label="连续消息合并窗口"
+                    field="coalesce_ms"
+                    rules={[{ required: true, type: 'number', min: 0, message: '不能小于 0' }]}
+                  >
+                    <InputNumber min={0} suffix="毫秒" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </Card>
+          </div>
+        </Form>
+      )}
+    </div>
+  );
+}
