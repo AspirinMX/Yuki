@@ -104,3 +104,45 @@
 1. **Android 真机/模拟器实测与视觉调优待执行**：目前已完成全部代码、静态类型、ESLint 与 `expo-doctor` 校验，但尚未在真实 Android 12+ 设备/模拟器上启动 Development Build（`npx expo run:android`）与运行中后端进行实机端到端联调（检验 `BlurView` 模糊强度、键盘弹起过渡手感、推送通知到达与大图加载体验）。
 2. **大文件 3 步预签名上传分支待按需补充**：当前 `GlassComposer` 已接入 `POST /api/v1/media/upload`（覆盖 20 MB 以内绝大多数图片与文档）；若后续需支持 >20 MB 大附件，可在 `GlassComposer` 中按 `fileSize > 20MB` 分流至 `uploads/init` → RustFS PUT → `uploads/{id}/complete`。
 3. **离线本地消息持久化与 Markdown 富文本渲染**：当前消息缓存位于内存并通过断线 `sync/delta` 实时补齐；后续可按需接入 SQLite 本地缓存与轻量聊天气泡内代码块/加粗 Markdown 排版，以及后续在 iOS 真机上验证原生 `GlassView` 与 `SymbolView` 表现。
+
+---
+
+### Round 2（Android 真机验收视觉重构：去 AI-slop 背景 + 严格同心圆角 + 零嵌套卡片）— 2026-12-02
+
+#### 本轮计划（Plan）
+针对 Android 真机验收指出的三项核心视觉问题，全面重构 `frontend/app` 视觉底座与全部 14 个页面：
+1. **彻底移除 AI-slop 背景图与伪渐变**：删除 `GlassStage` 中的彩色渐变与紫/蓝氛围圆球，回归纯正苹果系统画布（Light `#F2F2F7` / Dark `#000000`）；实体 Bento 卡改用纯净 `#FFFFFF` / `#1C1C1E`，仅真实悬浮岛屿启用毛玻璃折射，取消廉价渐变按钮改用纯色苹果蓝。
+2. **全量强制同心圆角几何（`concentric(outer, inset)`）**：在 `src/theme/tokens.ts` 引入严格计算函数，逐一修正 `BentoCard`、`GlassModal`、`FloatingIslandDock`、`LiveIsland`、`GlassComposer`、`MessageBubble`、`SegmentedPills` 及全量页面的每一处内外圆角关系。
+3. **彻底消除多层嵌套卡片**：将登录/注册/新建编辑助手改为单层 iOS Inset Grouped 扁平分割线表单卡 + 画布外置主按钮；助手资料页头像直接落画布、快捷操作升为平级一层 Bento 磁贴；弹窗内列表、时间步进与输入行全部拍平为单层无框布局；消息页置顶区与空状态直接落画布、对话列表收口为单层 Inset Grouped 列表卡。
+
+#### 本轮改动
+1. **规范文档固化**：
+   - 更新 `frontend/app/AGENTS.md` 与 `docs/app/design-and-guidelines.md`，将「纯净苹果系统画布（禁止 AI-slop 背景图/渐变光球）」、「严格同心圆角公式 `concentric(R_outer, inset)`」、「零嵌套卡片铁律（Max 1 Surface Layer）」写入强制红线。
+2. **主题令牌与基础原语重构（`src/theme/` & `src/components/`）**：
+   - `src/theme/tokens.ts`：移除 `ambientGradient`、`ambientOrb*`、`accentGradient`、`bubbleMineBgEnd`、`glassBentoTint`、`glassChipTint`、`glassBorderTop/Mid/Bottom`、`glassInnerHighlight`、`inputBg`、`inputBorder` 及散乱圆角字段；新增纯净苹果实体卡令牌（`cardSurface`、`cardBorder`、`fillSubtle`、`fillSecondary`、`glassBorder`）、规范 `Radii` 与 `concentric(outerRadius, inset)` 辅助函数。
+   - `src/components/glass/glass-stage.tsx`：移除 `LinearGradient` 与 `orbPrimary`/`orbSecondary`，改为纯平 `palette.canvasBase`。
+   - `src/components/glass/liquid-glass-surface.tsx`：非悬浮 `variant="bento"` 直接输出单层实体苹果卡片（零背景模糊与伪镜面高光线）；仅真实悬浮岛屿/弹窗保留实时 `BlurView` / iOS 26 `GlassView` 折射。
+   - `src/components/glass/bento-card.tsx`：默认 `radius = Radii.card (24)`、`padding = 14`，开放 `radius` 属性。
+   - `src/components/glass/floating-island-dock.tsx`：严格同心几何（`TAB_HEIGHT = 50 -> R = 25`，`DOCK_PAD = 5`，`1px` 玻璃描边 -> `DOCK_OUTER_RADIUS = 31`、`ACTIVE_PILL_RADIUS = 25`）。
+   - `src/components/glass/glass-modal.tsx`：统一 `radius = Radii.modal (28)`、`MODAL_PADDING = 16`，导出 `MODAL_INNER_RADIUS = concentric(28, 16) = 12` 供全部弹窗内部按钮与输入框复用；确认弹窗按钮由胶囊改为同心 `12px`。
+   - `src/components/glass/live-island.tsx`：展开态 `R = 24`、`pad = 10` -> 内部停止按钮满宽且 `R = concentric(24, 10) = 14`。
+   - `src/components/ui/glass-input.tsx`：新增 iOS Inset Grouped 扁平无框输入行 `GroupedInputRow`（发丝线分隔、零内嵌边框盒）；`GlassInput` 移除边框改为无描边 `fillSecondary`（默认同心圆角 `12`）；`SegmentedPills` 支持外部传入 `outerRadius` 并按 `concentric(outerRadius, 3)` 严格推导内胶囊圆角（实现 `24 → 10 → 7` 三重同心）。
+   - `src/components/chat/glass-composer.tsx`：移除发送按钮渐变；输入岛改为均匀 `padding: 6` + `36px` 圆按钮 -> `R_outer = 25`（精确同心）；快捷功能盘 `R = 25, pad = 12 -> 12`；附件缩略图 `R = 16, pad = 5 -> 10`。
+   - `src/components/chat/message-bubble.tsx`：移除我方气泡渐变改用纯色苹果蓝；图片气泡采用 `MEDIA_INSET = 4` -> `R = concentric(20, 4) = 16`，文件块 `R = concentric(20, 10) = 10`。
+3. **全量 12 个页面去嵌套与同心收口（`src/app/`）**：
+   - `src/app/(auth)/{login,register}.tsx`：移除 Logo/按钮渐变，改为单层 `BentoCard(padding={0})` + `GroupedInputRow` 扁平表单卡 + 画布外置纯色苹果蓝主按钮。
+   - `src/app/(tabs)/index.tsx`：搜索框与 `+` 按钮直接落画布；置顶助手移除外层卡片壳改为纯净头像横向条；聊天列表收口为单层 iOS Inset Grouped 发丝线分组列表；空状态直接落画布；长按操作弹窗改为无灰盒扁平发丝线行。
+   - `src/app/(tabs)/explore.tsx`：移除弹窗渐变按钮与非悬浮伪玻璃胶囊；精选标签（`24-16=8`）、自定义助手图标（`24-14=10`）、弹窗按钮（`28-16=12`）全部同心化。
+   - `src/app/(tabs)/profile.tsx`：移除渐变按钮；所有 `BentoCard(padding={14})` 内部图标块统一 `10px` 同心圆角，外观切换 `SegmentedPills` 采用 `24 → 10 → 7` 三重同心，编辑昵称弹窗按钮同心 `12px`。
+   - `src/app/chat/[id].tsx`：修正顶部悬浮头像胶囊内边距为 `paddingLeft: 5, paddingVertical: 5`（高度 `44px` 含 `1px` 边框 -> 内圆弧 `21 - 5 = 16`，与 `32px` 圆形头像精确同心）。
+   - `src/app/assistant/{new,[id]/edit}.tsx`：改用单层 `BentoCard(padding={0})` + `GroupedInputRow` 扁平表单、扁平发丝线 MCP 勾选行、三重同心 `SegmentedPills` 与画布外置纯色按钮。
+   - `src/app/assistant/[id]/index.tsx`：彻底拍平旧版「主卡内套 3 个灰色按钮卡」结构——头像与简介直接落画布，3 个快捷操作升级为平级一层 `BentoCard(radius={18})` 磁贴；2×2 Bento 图标块同心 `10px`；底部操作组与 MCP 弹窗列表全部拍平为发丝线扁平行。
+   - `src/app/assistant/[id]/{memory,schedules}.tsx` & `src/app/mcp/index.tsx`：空状态全部脱离卡片直接落画布；记忆页改为标准 iOS 分组标题 + 发丝线列表卡；定时任务弹窗彻底移除嵌套灰色时间盒改用发丝线分隔步进器，`SegmentedPills` 与保存按钮严格同心 `12px`；MCP 卡图标同心 `10px`。
+4. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 全量代码扫描确认：`LinearGradient` 仅保留在默认首字母头像圆标（`avatar-badge.tsx`），全站零背景图、零光球渐变、零渐变按钮、零嵌套卡片；Metro（`:8081`）已触发热重载并在 `41ms` 完成零报错打包推送至已连接的 Android 真机。
+
+#### 距离完整交付的差距
+1. **待用户 Android 真机人工视觉验收**：已按约定不执行自动截图，等待用户在已连接的 `app.pagefault.dot` 设备上逐页验收纯色画布质感、同心圆角细节与单层卡片层级，再按反馈微调。
+2. **大文件 3 步预签名上传与离线本地持久化**：沿用 Round 1 规划，大文件（>20 MB）分片/预签名上传、SQLite 本地消息缓存、气泡内 Markdown 富文本与 iOS 原生 `GlassView` 实机调优留待后续迭代按需补齐。
