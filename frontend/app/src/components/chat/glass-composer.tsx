@@ -1,20 +1,24 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
+  Platform,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
-import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
+import {
+  AppText as Text,
+  AppTextInput,
+  type AppTextInputHandle,
+} from '@/components/ui/app-text';
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
@@ -69,7 +73,7 @@ export function GlassComposer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
-  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const inputRef = useRef<AppTextInputHandle>(null);
 
   useEffect(() => {
     if (replyTarget) {
@@ -342,15 +346,16 @@ export function GlassComposer({
           </View>
         </JellyPressable>
 
-        <TextInput
+        <AppTextInput
           ref={inputRef}
           placeholder="发消息…"
           placeholderTextColor={palette.textTertiary}
           multiline
+          textAlignVertical="center"
           value={text}
           onChangeText={setText}
           onFocus={() => setMenuOpen(false)}
-          style={[styles.input, ANDROID_INPUT_FONT_STYLE, { color: palette.text }]}
+          style={[styles.input, { color: palette.text }]}
         />
 
         <JellyPressable
@@ -467,10 +472,19 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 15.5,
-    lineHeight: 21,
+    minHeight: CIRCLE_BTN_SIZE,
     maxHeight: 120,
-    paddingTop: 7,
-    paddingBottom: 7,
+    paddingHorizontal: 0,
+    ...(Platform.OS === 'android'
+      ? {
+          paddingTop: 4,
+          paddingBottom: 4,
+        }
+      : {
+          lineHeight: 21,
+          paddingTop: 7.5,
+          paddingBottom: 7.5,
+        }),
   },
   sendCircle: {
     width: CIRCLE_BTN_SIZE,

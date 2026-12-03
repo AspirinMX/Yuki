@@ -6,7 +6,6 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -15,7 +14,7 @@ import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
 import { GlassConfirmModal, GlassModal } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
-import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
+import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { yukiApi } from '@/lib/api/yuki';
 import {
@@ -229,12 +228,13 @@ export default function ChatsScreen() {
 
       <View style={[styles.searchBox, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="search" size={17} color={palette.textTertiary} />
-        <TextInput
+        <AppTextInput
           placeholder="搜索联系人或消息"
           placeholderTextColor={palette.textTertiary}
+          textAlignVertical="center"
           value={query}
           onChangeText={setQuery}
-          style={[styles.searchInput, ANDROID_INPUT_FONT_STYLE, { color: palette.text }]}
+          style={[styles.searchInput, { color: palette.text }]}
         />
         {query ? (
           <JellyPressable compact onPress={() => setQuery('')}>
@@ -456,8 +456,10 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    height: 40,
     fontSize: 15,
     paddingVertical: 0,
+    paddingHorizontal: 0,
   },
   pinnedStrip: {
     gap: 14,

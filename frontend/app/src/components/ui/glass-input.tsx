@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   StyleSheet,
-  TextInput,
   View,
   type LayoutChangeEvent,
-  type TextInputProps,
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -13,7 +11,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
-import { ANDROID_INPUT_FONT_STYLE, AppText as Text } from '@/components/ui/app-text';
+import {
+  AppText as Text,
+  AppTextInput,
+  type AppTextInputProps,
+} from '@/components/ui/app-text';
 import { hapticSegment } from '@/lib/haptics';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -25,7 +27,7 @@ const SEGMENT_PAD = 3;
 const SEGMENT_GAP = 3;
 const SEGMENT_HEIGHT = 34;
 
-interface GroupedInputRowProps extends TextInputProps {
+interface GroupedInputRowProps extends AppTextInputProps {
   label?: string;
   icon?: AppIconName;
   isLast?: boolean;
@@ -64,14 +66,13 @@ export function GroupedInputRow({
               <AppIcon name={icon} size={18} color={palette.textTertiary} />
             </View>
           ) : null}
-          <TextInput
+          <AppTextInput
             placeholderTextColor={palette.textTertiary}
             multiline={multiline}
             textAlignVertical={multiline ? 'top' : 'center'}
             style={[
               styles.input,
-              ANDROID_INPUT_FONT_STYLE,
-              multiline ? styles.inputMultiline : null,
+              multiline ? styles.inputMultiline : styles.groupedInputSingle,
               { color: palette.text },
               style,
             ]}
@@ -83,7 +84,7 @@ export function GroupedInputRow({
   );
 }
 
-interface GlassInputProps extends TextInputProps {
+interface GlassInputProps extends AppTextInputProps {
   label?: string;
   icon?: AppIconName;
   /** 同心圆角：位于 GlassModal(R=28, pad=16) 中时默认为 12 */
@@ -119,14 +120,13 @@ export function GlassInput({
         ]}
       >
         {icon ? <AppIcon name={icon} size={18} color={palette.textTertiary} /> : null}
-        <TextInput
+        <AppTextInput
           placeholderTextColor={palette.textTertiary}
           multiline={multiline}
           textAlignVertical={multiline ? 'top' : 'center'}
           style={[
             styles.input,
-            ANDROID_INPUT_FONT_STYLE,
-            multiline ? styles.inputMultiline : null,
+            multiline ? styles.inputMultiline : styles.glassInputSingle,
             { color: palette.text },
             style,
           ]}
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minHeight: 28,
+    minHeight: 32,
   },
   groupedFieldTop: {
     alignItems: 'flex-start',
@@ -315,6 +315,13 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15.5,
     paddingVertical: 0,
+    paddingHorizontal: 0,
+  },
+  groupedInputSingle: {
+    height: 32,
+  },
+  glassInputSingle: {
+    height: 46,
   },
   inputMultiline: {
     minHeight: 84,

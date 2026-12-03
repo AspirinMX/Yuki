@@ -374,3 +374,36 @@
 #### 距离完整交付的差距
 1. **重新编译安装 `app.pagefault.yuki` 开发版 APK**：下次联调时在 `frontend/app/` 执行 `npx expo run:android` 安装新包名客户端并可卸载旧版 `app.pagefault.dot`（所有服务目前按要求保持停机）。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 10（根治 Android 15/16 & HyperOS 输入框字体高度错误与文字垂直偏移）— 2026-12-03
+
+#### 本轮计划（Plan）
+依据对 React Native 0.88 Fabric 源码（`ReactEditText.kt`、`ReactTextInputManager.kt`、`TextLayoutManager.kt`、`AndroidTextInputComponentDescriptor.h`、`CustomLineHeightSpan.kt`）与 Android 15/16 文本度量机制（`facebook/react-native#52775` / `#53286`）的逐行排查，从 **Native 主题层 + JS 布局层** 双管齐下根治输入框字体高度与垂直偏移问题：
+1. **Native 层（Android 15/16 `targetSdk >= 35` 默认文本度量退回与零隐藏内边距）**：
+   - 新增 Expo Config Plugin `frontend/app/plugins/with-android-text-metrics.js` 并注册到 `frontend/app/app.json`，同时直接同步写入 `frontend/app/android/app/src/main/res/values/styles.xml` 与 `values-v35/styles.xml`：
+   - 定义 `Widget.Yuki.TextView` 与 `Widget.Yuki.EditText`，同时挂接到 `AppTheme` 的 `android:textViewStyle`、`android:editTextStyle` 与 AppCompat 的 `editTextStyle`（确保 `AppCompatEditText` 子类 `ReactEditText` 与 `UIManagerHelper.getDefaultTextInputPadding` 均生效）；
+   - 关闭 `android:elegantTextHeight`、`android:fallbackLineSpacing`、`android:includeFontPadding`，并在 `values-v35` 中关闭 Android 15+ 默认启用的 `android:useLocalePreferredLineHeightForMinimum` 与 `android:useBoundsForWidth`，统一 `TextLayoutManager`（`isElegantTextHeight=false`）与 `ReactEditText` 的真实行高度量；
+   - 将 `android:editTextBackground` / `EditText` 背景改为 `@android:color/transparent` 并归零 `padding` 与 `minHeight`，消除 `rn_edit_text_material` 9-patch 隐形内边距注入。
+2. **JS 层（统一 `<AppTextInput>` 原语与全站 3 处输入框重构）**：
+   - `frontend/app/src/components/ui/app-text.tsx`：新增统一 `<AppTextInput>`（React 19 直接透传 `ref`），在 Android 端自动归零四向 padding（阻止 Fabric `AndroidTextInputComponentDescriptor` 注入默认主题 padding）、剥离会导致 `CustomLineHeightSpan` 与 `hint`/中文 IME 组合态高度冲突的 `lineHeight`、显式绑定 `textAlignVertical`（单行 `center` / 多行 `top`）、`includeFontPadding: false`、`textBreakStrategy="simple"`、`maxFontSizeMultiplier={1.2}` 与 `underlineColorAndroid="transparent"`。
+   - `frontend/app/src/components/ui/glass-input.tsx`：`GroupedInputRow` 与 `GlassInput` 切换至 `<AppTextInput>`，为单行输入框显式绑定贴合容器的完整高度（`32` / `46`）避免被紧凑测量框压扁偏移。
+   - `frontend/app/src/components/chat/glass-composer.tsx`：聊天输入框切换至 `<AppTextInput>`，设置 `minHeight: 36`、`paddingTop: 4, paddingBottom: 4` 与 `textAlignVertical="center"`（iOS 保留 `lineHeight: 21` 与 `paddingTop/Bottom: 7.5`），确保单行严格与左右 36px 圆形按钮垂直居中、多行自然向上扩展。
+   - `frontend/app/src/app/(tabs)/index.tsx`：首页搜索框切换至 `<AppTextInput>` 并绑定 `height: 40` 与 `textAlignVertical="center"`。
+3. **文档同步**：更新 `docs/app/design-and-guidelines.md`、`frontend/app/AGENTS.md` 与本轮 `docs/app/todo.md` 改动记录。
+
+#### 本轮改动
+1. **Native Android 15/16 字体度量修复与持久化插件**：
+   - 新增 [with-android-text-metrics.js](../../frontend/app/plugins/with-android-text-metrics.js) 并注册至 [app.json](../../frontend/app/app.json)，同时写入 [values/styles.xml](../../frontend/app/android/app/src/main/res/values/styles.xml) 与 [values-v35/styles.xml](../../frontend/app/android/app/src/main/res/values-v35/styles.xml)。
+   - 在 `Widget.Yuki.TextView` 与 `Widget.Yuki.EditText` 上关闭 `android:elegantTextHeight`、`android:fallbackLineSpacing`、`android:includeFontPadding`，并在 `values-v35` 中关闭 Android 15+ 默认开启的 `android:useLocalePreferredLineHeightForMinimum` 与 `android:useBoundsForWidth`，同时挂接 `AppTheme` 的 `android:textViewStyle`、`android:editTextStyle` 与 AppCompat 的 `editTextStyle`，并将 `EditText` 背景置为 `@android:color/transparent` + `padding: 0dp` + `minHeight: 0dp`，消除 `ReactEditText` 与 Fabric `TextLayoutManager` 的高度度量分歧及 `rn_edit_text_material` 隐形 9-patch 内边距。
+2. **JS 统一 `<AppTextInput>` 与全站 3 处输入框重构**：
+   - [app-text.tsx](../../frontend/app/src/components/ui/app-text.tsx)：新增 `<AppTextInput>`（`buildAndroidInputStyle` 显式归零四向 padding、剥离 Android `TextInput` 会触发 `CustomLineHeightSpan` 负 leading 基线挤压的 `lineHeight`，统一 `textAlignVertical`、`textBreakStrategy="simple"`、`maxFontSizeMultiplier={1.2}`、`underlineColorAndroid="transparent"` 与 `includeFontPadding: false`）。
+   - [glass-input.tsx](../../frontend/app/src/components/ui/glass-input.tsx)：`GroupedInputRow` 与 `GlassInput` 切换至 `<AppTextInput>`，为单行输入指定贴合容器的显式高度（`32` / `46`）。
+   - [glass-composer.tsx](../../frontend/app/src/components/chat/glass-composer.tsx)：聊天输入框切换至 `<AppTextInput>`，设置 `minHeight: 36`、Android `paddingTop/Bottom: 4` 与 `textAlignVertical="center"`，单行与左右 36px 按钮严格居中且多行自然向上扩展。
+   - [(tabs)/index.tsx](../../frontend/app/src/app/(tabs)/index.tsx)：搜索框切换至 `<AppTextInput>` 并绑定 `height: 40` 与 `textAlignVertical="center"`。
+3. **规范同步**：同步更新 [docs/app/design-and-guidelines.md](design-and-guidelines.md) 与 [frontend/app/AGENTS.md](../../frontend/app/AGENTS.md)。
+
+#### 距离完整交付的差距
+1. **需重新编译安装 Android 开发版 APK 并实机验证**：由于本会话工作目录在仓库重命名（`dot -> yuki`）后命令行环境尚未重建，本轮修改尚未在终端执行 `tsc --noEmit` / `eslint src` 与 `npx expo run:android`；请在新终端执行类型/Lint 校验并重编安装 `app.pagefault.yuki` APK（`styles.xml` 原生改动需重编 APK 才能完全生效，JS 侧 `<AppTextInput>` 与显式高度修改在 Metro 热重载后即可先见效）。
+2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
