@@ -10,6 +10,32 @@ const KEY_REFRESH = 'yuki_client_refresh_token';
 const KEY_USER = 'yuki_client_user_profile';
 const KEY_DEVICE = 'yuki_client_device_id';
 
+export const MAX_DIRECT_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_DIRECT_UPLOAD_MB = 20;
+
+export function getLocalFileSize(uri: string): number | null {
+  if (Platform.OS === 'web') return null;
+  try {
+    const normalizedUri = uri.includes('://') ? uri : `file://${uri}`;
+    const localFile = new ExpoFile(normalizedUri);
+    if (!localFile.exists) return null;
+    return typeof localFile.size === 'number' ? localFile.size : null;
+  } catch {
+    return null;
+  }
+}
+
+export function validateUploadFileSize(sizeBytes?: number | null): string | null {
+  if (typeof sizeBytes !== 'number' || Number.isNaN(sizeBytes)) return null;
+  if (sizeBytes <= 0) {
+    return '所选文件为空，无法上传';
+  }
+  if (sizeBytes > MAX_DIRECT_UPLOAD_BYTES) {
+    return `文件大小不能超过 ${MAX_DIRECT_UPLOAD_MB} MB，请选择较小的文件`;
+  }
+  return null;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -247,9 +273,17 @@ export async function apiUploadMultipart<T>(
   const mimeType = file.mimeType?.trim() || 'application/octet-stream';
 
   if (Platform.OS === 'web') {
+    const localResp = await fetch(file.uri).catch(() => null);
+    if (!localResp) {
+      throw new ApiError(0, '读取本地文件失败，请重试');
+    }
+    const blob = await localResp.blob();
+    const sizeErr = validateUploadFileSize(blob.size);
+    if (sizeErr) {
+      throw new ApiError(413, sizeErr);
+    }
+
     const runWebUpload = async (token: string | null) => {
-      const localResp = await fetch(file.uri);
-      const blob = await localResp.blob();
       const formData = new FormData();
       formData.append('file', blob, file.name);
       return fetch(url, {
@@ -296,6 +330,12 @@ export async function apiUploadMultipart<T>(
   // 原生端（Android / iOS）：Expo SDK 58 全局 WinterCG fetch 拒绝 RN 旧式 { uri, name, type }
   // FormData，统一使用 expo-file-system 原生流式 Multipart 上传（支持 file:// 与 Android content://）。
   const normalizedUri = file.uri.includes('://') ? file.uri : `file://${file.uri}`;
+  const nativeSize = getLocalFileSize(normalizedUri);
+  const nativeSizeErr = validateUploadFileSize(nativeSize);
+  if (nativeSizeErr) {
+    throw new ApiError(413, nativeSizeErr);
+  }
+
   const runNativeUpload = async (token: string | null) => {
     const localFile = new ExpoFile(normalizedUri);
     return localFile.upload(url, {

@@ -1,7 +1,9 @@
+import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
+import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MarkdownText, PlainLinkText } from '@/components/chat/markdown-text';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
@@ -9,6 +11,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatClockTime, formatMessagePreview } from '@/lib/formatters/chat';
+import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
@@ -16,8 +19,79 @@ import { concentric, Radii, Typography } from '@/theme/tokens';
 const MEDIA_INSET = 4;
 const MEDIA_INNER_RADIUS = concentric(Radii.bubble, MEDIA_INSET);
 const FILE_CHIP_RADIUS = concentric(Radii.bubble, 10);
+const MEDIA_URL_TTL_MS = 10 * 60 * 1000;
+const MIN_MEDIA_URL_TTL_MS = 30 * 1000;
 
-const mediaUrlCache = new Map<string, { url: string; thumb?: string }>();
+interface CachedMediaUrl {
+  url: string;
+  thumb?: string;
+  expiresAtMs: number;
+}
+
+const mediaUrlCache = new Map<string, CachedMediaUrl>();
+const mediaUrlInflight = new Map<string, Promise<CachedMediaUrl>>();
+
+function getCachedMediaUrl(assetId: string): CachedMediaUrl | null {
+  const cached = mediaUrlCache.get(assetId);
+  if (!cached) return null;
+  if (cached.expiresAtMs <= Date.now()) {
+    mediaUrlCache.delete(assetId);
+    return null;
+  }
+  return cached;
+}
+
+function invalidateMediaUrl(assetId: string): void {
+  mediaUrlCache.delete(assetId);
+}
+
+async function fetchSignedMediaUrl(
+  assetId: string,
+  forceRefresh = false,
+): Promise<CachedMediaUrl> {
+  if (!forceRefresh) {
+    const cached = getCachedMediaUrl(assetId);
+    if (cached) return cached;
+  } else {
+    mediaUrlCache.delete(assetId);
+  }
+
+  const inflight = mediaUrlInflight.get(assetId);
+  if (inflight && !forceRefresh) {
+    return inflight;
+  }
+
+  const task = yukiApi
+    .getMediaUrl(assetId)
+    .then((res) => {
+      const now = Date.now();
+      const parsedExp = res.expires_at ? Date.parse(res.expires_at) : Number.NaN;
+      const serverSafeExp = Number.isFinite(parsedExp) ? parsedExp - 60_000 : now + MEDIA_URL_TTL_MS;
+      const expiresAtMs = Math.max(
+        now + MIN_MEDIA_URL_TTL_MS,
+        Math.min(now + MEDIA_URL_TTL_MS, serverSafeExp),
+      );
+      const entry: CachedMediaUrl = {
+        url: res.url,
+        thumb: res.thumbnail_url || res.url,
+        expiresAtMs,
+      };
+      mediaUrlCache.set(assetId, entry);
+      return entry;
+    })
+    .finally(() => {
+      mediaUrlInflight.delete(assetId);
+    });
+
+  mediaUrlInflight.set(assetId, task);
+  return task;
+}
+
+function sanitizeCacheFilename(rawName?: string): string {
+  const trimmed = rawName?.trim() || 'attachment';
+  const cleaned = trimmed.replace(/[^a-zA-Z0-9._\u4e00-\u9fff-]+/g, '_').replace(/^\.+/, '');
+  return (cleaned || 'attachment').slice(0, 80);
+}
 
 function RemoteImageBubble({
   assetId,
@@ -27,28 +101,133 @@ function RemoteImageBubble({
   onPreview: (url: string) => void;
 }) {
   const { palette } = useAppTheme();
-  const [urls, setUrls] = useState<{ url: string; thumb?: string } | null>(
-    () => mediaUrlCache.get(assetId) ?? null,
-  );
+  const [imageState, setImageState] = useState<{
+    assetId: string;
+    urls: CachedMediaUrl | null;
+    loadFailed: boolean;
+  }>(() => ({
+    assetId,
+    urls: getCachedMediaUrl(assetId),
+    loadFailed: false,
+  }));
+  const [reloading, setReloading] = useState(false);
+  const retriedAssetRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (urls) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const currentUrls =
+    imageState.assetId === assetId ? imageState.urls : getCachedMediaUrl(assetId);
+  const loadFailed = imageState.assetId === assetId ? imageState.loadFailed : false;
+
+  useEffect(() => {
+    if (currentUrls || loadFailed) return;
     let active = true;
-    yukiApi
-      .getMediaUrl(assetId)
-      .then((res) => {
-        if (!active) return;
-        const entry = { url: res.url, thumb: res.thumbnail_url || res.url };
-        mediaUrlCache.set(assetId, entry);
-        setUrls(entry);
+    fetchSignedMediaUrl(assetId)
+      .then((entry) => {
+        if (active) {
+          setImageState({ assetId, urls: entry, loadFailed: false });
+        }
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) {
+          setImageState({ assetId, urls: null, loadFailed: true });
+        }
+      });
     return () => {
       active = false;
     };
-  }, [assetId, urls]);
+  }, [assetId, currentUrls, loadFailed]);
 
-  if (!urls) {
+  const handleImageError = useCallback(() => {
+    if (retriedAssetRef.current === assetId) {
+      setImageState((prev) => ({
+        assetId,
+        urls: prev.assetId === assetId ? prev.urls : null,
+        loadFailed: true,
+      }));
+      return;
+    }
+    retriedAssetRef.current = assetId;
+    invalidateMediaUrl(assetId);
+    setReloading(true);
+    fetchSignedMediaUrl(assetId, true)
+      .then((entry) => {
+        if (!mountedRef.current) return;
+        setImageState({ assetId, urls: entry, loadFailed: false });
+      })
+      .catch(() => {
+        if (mountedRef.current) {
+          setImageState({ assetId, urls: null, loadFailed: true });
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) setReloading(false);
+      });
+  }, [assetId]);
+
+  const handleManualRetry = useCallback(() => {
+    if (reloading) return;
+    retriedAssetRef.current = null;
+    setReloading(true);
+    invalidateMediaUrl(assetId);
+    fetchSignedMediaUrl(assetId, true)
+      .then((entry) => {
+        if (!mountedRef.current) return;
+        setImageState({ assetId, urls: entry, loadFailed: false });
+      })
+      .catch(() => {
+        if (mountedRef.current) {
+          setImageState({ assetId, urls: null, loadFailed: true });
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) setReloading(false);
+      });
+  }, [assetId, reloading]);
+
+  const handleOpenPreview = useCallback(async () => {
+    const cached = getCachedMediaUrl(assetId);
+    if (cached) {
+      onPreview(cached.url);
+      return;
+    }
+    try {
+      const fresh = await fetchSignedMediaUrl(assetId, true);
+      if (mountedRef.current) {
+        setImageState({ assetId, urls: fresh, loadFailed: false });
+      }
+      onPreview(fresh.url);
+    } catch {
+      if (currentUrls?.url) onPreview(currentUrls.url);
+    }
+  }, [assetId, onPreview, currentUrls]);
+
+  if (loadFailed) {
+    return (
+      <JellyPressable onPress={handleManualRetry}>
+        <View style={[styles.imagePlaceholder, { backgroundColor: palette.fillSubtle }]}>
+          {reloading ? (
+            <ActivityIndicator size="small" color={palette.accent} />
+          ) : (
+            <>
+              <AppIcon name="refresh" size={22} color={palette.textSecondary} />
+              <Text style={[styles.imageRetryText, { color: palette.textSecondary }]}>
+                图片加载失败，轻点重试
+              </Text>
+            </>
+          )}
+        </View>
+      </JellyPressable>
+    );
+  }
+
+  if (!currentUrls) {
     return (
       <View style={[styles.imagePlaceholder, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="image" size={24} color={palette.textTertiary} />
@@ -57,12 +236,134 @@ function RemoteImageBubble({
   }
 
   return (
-    <JellyPressable onPress={() => onPreview(urls.url)}>
+    <JellyPressable onPress={() => void handleOpenPreview()}>
       <Image
-        source={{ uri: urls.thumb ?? urls.url }}
+        source={{ uri: currentUrls.thumb ?? currentUrls.url }}
         style={styles.bubbleImage}
         contentFit="cover"
+        onError={handleImageError}
       />
+    </JellyPressable>
+  );
+}
+
+function FileAttachmentChip({
+  part,
+  isMine,
+  onNotify,
+}: {
+  part: MessagePart;
+  isMine: boolean;
+  onNotify?: (msg: string) => void;
+}) {
+  const { palette } = useAppTheme();
+  const [opening, setOpening] = useState(false);
+
+  const handleOpen = async () => {
+    if (opening) return;
+    if (!part.asset_id) {
+      hapticReject();
+      onNotify?.('附件暂不可打开');
+      return;
+    }
+
+    setOpening(true);
+    try {
+      const assetId = part.asset_id;
+      const filename = part.filename || '附件文件';
+      const mimeType = part.mime_type?.trim() || undefined;
+
+      if (Platform.OS === 'web') {
+        const entry = await fetchSignedMediaUrl(assetId);
+        await WebBrowser.openBrowserAsync(entry.url).catch(() => Linking.openURL(entry.url));
+        return;
+      }
+
+      const attachDir = new Directory(Paths.cache, 'yuki-attachments');
+      attachDir.create({ intermediates: true, idempotent: true });
+      const destFile = new ExpoFile(
+        attachDir,
+        `${assetId.slice(0, 8)}_${sanitizeCacheFilename(filename)}`,
+      );
+
+      let downloaded: ExpoFile;
+      try {
+        const entry = await fetchSignedMediaUrl(assetId);
+        downloaded = await ExpoFile.downloadFileAsync(entry.url, destFile, { idempotent: true });
+      } catch {
+        // 签名链接过期或首次拉取失败时强制刷新签名并重试一次
+        invalidateMediaUrl(assetId);
+        const fresh = await fetchSignedMediaUrl(assetId, true);
+        downloaded = await ExpoFile.downloadFileAsync(fresh.url, destFile, { idempotent: true });
+      }
+
+      const canPreview = await downloaded
+        .canPreview(mimeType ? { mimeType } : undefined)
+        .catch(() => false);
+      if (canPreview) {
+        try {
+          await downloaded.preview({ title: filename, mimeType });
+          return;
+        } catch {
+          // 系统打开失败时平滑回退至分享面板
+        }
+      }
+
+      const canShare = await Sharing.isAvailableAsync().catch(() => false);
+      if (canShare) {
+        await Sharing.shareAsync(
+          downloaded.uri,
+          Platform.OS === 'android'
+            ? { mimeType, dialogTitle: filename }
+            : { dialogTitle: filename },
+        );
+        return;
+      }
+
+      hapticReject();
+      onNotify?.('当前设备暂不支持直接打开此文件');
+    } catch {
+      hapticReject();
+      onNotify?.('附件下载失败，请稍后重试');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  return (
+    <JellyPressable disabled={opening} onPress={() => void handleOpen()}>
+      <View
+        style={[
+          styles.fileChip,
+          {
+            backgroundColor: isMine ? 'rgba(255,255,255,0.18)' : palette.fillSecondary,
+          },
+        ]}
+      >
+        {opening ? (
+          <ActivityIndicator size="small" color={isMine ? '#FFFFFF' : palette.accent} />
+        ) : (
+          <AppIcon name="document" size={18} color={isMine ? '#FFFFFF' : palette.accent} />
+        )}
+        <View style={styles.fileMeta}>
+          <Text
+            numberOfLines={1}
+            style={[styles.fileName, { color: isMine ? '#FFFFFF' : palette.text }]}
+          >
+            {part.filename || '附件文件'}
+          </Text>
+          {opening ? (
+            <Text
+              style={[
+                styles.fileSub,
+                { color: isMine ? 'rgba(255,255,255,0.78)' : palette.textSecondary },
+              ]}
+            >
+              正在准备文件…
+            </Text>
+          ) : null}
+        </View>
+      </View>
     </JellyPressable>
   );
 }
@@ -196,30 +497,12 @@ export const MessageBubble = memo(function MessageBubble({
           ) : null}
 
           {fileParts.map((part, idx) => (
-            <View
+            <FileAttachmentChip
               key={`${part.asset_id ?? part.filename}-${idx}`}
-              style={[
-                styles.fileChip,
-                {
-                  backgroundColor: isMine ? 'rgba(255,255,255,0.18)' : palette.fillSecondary,
-                },
-              ]}
-            >
-              <AppIcon
-                name="document"
-                size={18}
-                color={isMine ? '#FFFFFF' : palette.accent}
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.fileName,
-                  { color: isMine ? '#FFFFFF' : palette.text },
-                ]}
-              >
-                {part.filename || '附件文件'}
-              </Text>
-            </View>
+              part={part}
+              isMine={isMine}
+              onNotify={onNotify}
+            />
           ))}
 
           {textBody ? (
@@ -416,6 +699,13 @@ const styles = StyleSheet.create({
     borderRadius: MEDIA_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  imageRetryText: {
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
   },
   fileChip: {
     flexDirection: 'row',
@@ -425,10 +715,18 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: FILE_CHIP_RADIUS,
   },
+  fileMeta: {
+    flexShrink: 1,
+    gap: 1,
+  },
   fileName: {
     fontSize: 13,
     fontWeight: '600',
     maxWidth: 180,
+  },
+  fileSub: {
+    fontSize: 11,
+    fontWeight: '500',
   },
   sourcesWrap: {
     flexDirection: 'row',

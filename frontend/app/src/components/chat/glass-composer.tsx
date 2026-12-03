@@ -19,9 +19,10 @@ import {
   AppTextInput,
   type AppTextInputHandle,
 } from '@/components/ui/app-text';
-import { ApiError } from '@/lib/api/client';
+import { ApiError, getLocalFileSize, validateUploadFileSize } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
+import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric } from '@/theme/tokens';
@@ -88,7 +89,17 @@ export function GlassComposer({
     name: string,
     mimeType: string,
     kind: 'image' | 'file',
+    knownSize?: number | null,
   ) => {
+    const resolvedSize =
+      typeof knownSize === 'number' && knownSize >= 0 ? knownSize : getLocalFileSize(uri);
+    const sizeErr = validateUploadFileSize(resolvedSize);
+    if (sizeErr) {
+      hapticReject();
+      onError?.(sizeErr);
+      return;
+    }
+
     setUploading(true);
     try {
       const asset = await yukiApi.uploadMediaDirect({ uri, name, mimeType });
@@ -103,6 +114,7 @@ export function GlassComposer({
         },
       ]);
     } catch (err) {
+      hapticReject();
       onError?.(err instanceof ApiError ? err.message : '附件上传失败，请稍后重试');
     } finally {
       setUploading(false);
@@ -126,6 +138,7 @@ export function GlassComposer({
           asset.fileName || `photo-${Date.now()}.jpg`,
           asset.mimeType || 'image/jpeg',
           'image',
+          asset.fileSize,
         );
       } else {
         const res = await ImagePicker.launchImageLibraryAsync({
@@ -139,6 +152,7 @@ export function GlassComposer({
           asset.fileName || `image-${Date.now()}.jpg`,
           asset.mimeType || 'image/jpeg',
           'image',
+          asset.fileSize,
         );
       }
     } catch {
@@ -157,6 +171,7 @@ export function GlassComposer({
         doc.name || `file-${Date.now()}`,
         doc.mimeType || 'application/octet-stream',
         'file',
+        doc.size,
       );
     } catch {
       onError?.('选择文件失败');
