@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { memo, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { MarkdownText, PlainLinkText } from '@/components/chat/markdown-text';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
@@ -85,6 +86,7 @@ interface MessageBubbleProps {
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
   onOpenActions?: (message: Message) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -96,6 +98,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPreviewImage,
   onRetry,
   onOpenActions,
+  onNotify,
 }: MessageBubbleProps) {
   const { palette } = useAppTheme();
 
@@ -220,14 +223,19 @@ export const MessageBubble = memo(function MessageBubble({
           ))}
 
           {textBody ? (
-            <Text
-              style={[
-                styles.bodyText,
-                { color: isMine ? palette.bubbleMineText : palette.bubblePeerText },
-              ]}
-            >
-              {textBody}
-            </Text>
+            isMine ? (
+              <PlainLinkText
+                text={textBody}
+                textColor={palette.bubbleMineText}
+                linkColor="#FFFFFF"
+              />
+            ) : (
+              <MarkdownText
+                text={textBody}
+                textColor={palette.bubblePeerText}
+                onCopyCode={onNotify ? () => onNotify('已复制代码') : undefined}
+              />
+            )
           ) : null}
 
           {!nextSameSender ? (
@@ -390,10 +398,6 @@ const styles = StyleSheet.create({
   },
   replyQuoteText: {
     fontSize: 12,
-  },
-  bodyText: {
-    fontSize: 15.5,
-    lineHeight: 22,
   },
   timeText: {
     fontSize: 10.5,

@@ -465,6 +465,7 @@ export default function ChatScreen() {
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
                   }
                   onOpenActions={(msg) => setActionTarget(msg)}
+                  onNotify={showToast}
                 />
               );
             }}
