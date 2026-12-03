@@ -12,6 +12,7 @@ import type {
   AssistantTemplate,
   AuthTokens,
   BootstrapPayload,
+  InterestTopic,
   MCPServer,
   MediaAsset,
   MediaDownloadURLs,
@@ -78,6 +79,8 @@ export const yukiApi = {
 
   updateMe: (payload: { display_name?: string; settings?: UserSettings }) =>
     apiRequest<User>('/me', { method: 'PATCH', body: payload }),
+
+  listInterests: () => apiRequest<{ items: InterestTopic[] }>('/interests'),
 
   async upsertPushToken(pushToken: string): Promise<void> {
     const deviceId = await getOrCreateDeviceId();

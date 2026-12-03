@@ -80,10 +80,16 @@ function RootNavigator() {
   useEffect(() => {
     if (!ready) return;
     const inAuthGroup = segments[0] === '(auth)';
+    const authSubRoute = segments[1] as string | undefined;
+    const inOnboarding = inAuthGroup && authSubRoute === 'onboarding';
     if (!user && !inAuthGroup) {
       router.replace('/(auth)/login');
-    } else if (user && inAuthGroup) {
-      router.replace('/(tabs)');
+    } else if (user && inAuthGroup && !inOnboarding) {
+      if (authSubRoute === 'register' && !user.settings?.onboarding_completed) {
+        router.replace('/(auth)/onboarding');
+      } else {
+        router.replace('/(tabs)');
+      }
     }
   }, [ready, user, segments, router]);
 

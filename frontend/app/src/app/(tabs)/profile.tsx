@@ -15,7 +15,13 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { yukiApi } from '@/lib/api/yuki';
-import { hapticToggle } from '@/lib/haptics';
+import {
+  DEFAULT_INTEREST_CARDS,
+  mergeServerInterests,
+  resolveInterestColors,
+  type InterestCardItem,
+} from '@/lib/constants/interests';
+import { hapticConfirm, hapticSegment, hapticToggle } from '@/lib/haptics';
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -87,12 +93,28 @@ export default function ProfileScreen() {
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
   const [savingProfile, setSavingProfile] = useState(false);
 
+  const [interestTopics, setInterestTopics] = useState<InterestCardItem[]>(() => [
+    ...DEFAULT_INTEREST_CARDS,
+  ]);
+  const [interestsOpen, setInterestsOpen] = useState(false);
+  const [draftInterests, setDraftInterests] = useState<string[]>([]);
+  const [savingInterests, setSavingInterests] = useState(false);
+  const [proactiveBusy, setProactiveBusy] = useState(false);
+
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     getPushEnabledPreference()
       .then((enabled) => setPushEnabled(enabled))
+      .catch(() => undefined);
+    yukiApi
+      .listInterests()
+      .then((res) => {
+        if (res.items?.length) {
+          setInterestTopics(mergeServerInterests(res.items));
+        }
+      })
       .catch(() => undefined);
   }, []);
 
@@ -157,6 +179,53 @@ export default function ProfileScreen() {
     setDisplayName(user?.display_name ?? user?.username ?? '');
     setEditOpen(true);
   };
+
+  const openInterestsModal = () => {
+    setDraftInterests(user?.settings?.interests ?? []);
+    setInterestsOpen(true);
+  };
+
+  const toggleDraftInterest = (topicId: string) => {
+    hapticSegment();
+    setDraftInterests((prev) =>
+      prev.includes(topicId) ? prev.filter((item) => item !== topicId) : [...prev, topicId],
+    );
+  };
+
+  const handleSaveInterests = async () => {
+    if (savingInterests) return;
+    hapticConfirm();
+    setSavingInterests(true);
+    try {
+      await updateProfile({
+        settings: {
+          interests: draftInterests,
+          onboarding_completed: true,
+        },
+      });
+      setInterestsOpen(false);
+    } finally {
+      setSavingInterests(false);
+    }
+  };
+
+  const handleToggleProactive = async (next: boolean) => {
+    if (proactiveBusy) return;
+    hapticToggle(next);
+    setProactiveBusy(true);
+    try {
+      await updateProfile({
+        settings: {
+          proactive_enabled: next,
+        },
+      });
+    } finally {
+      setProactiveBusy(false);
+    }
+  };
+
+  const selectedInterestsCount = user?.settings?.interests?.length ?? 0;
+  const proactiveEnabled = user?.settings?.proactive_enabled ?? true;
 
   const activeAssistantsCount = assistants.filter((a) => !a.archived).length;
   const userTitle = user?.display_name || user?.username || 'Yuki 用户';
@@ -229,6 +298,28 @@ export default function ProfileScreen() {
       <View style={styles.groupBlock}>
         <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>偏好设置</Text>
         <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
+          <SettingsLinkRow
+            icon="sparkles"
+            badgeColor={palette.accent}
+            title="兴趣话题"
+            value={selectedInterestsCount > 0 ? `已选 ${selectedInterestsCount} 项` : '去选择'}
+            onPress={openInterestsModal}
+          />
+
+          <View style={styles.listRow}>
+            <View style={[styles.iconBadge, { backgroundColor: palette.purple }]}>
+              <AppIcon name="chat" size={17} color="#FFFFFF" />
+            </View>
+            <Text style={[styles.rowTitle, { color: palette.text }]}>好友主动聊与分享</Text>
+            <Switch
+              value={proactiveEnabled}
+              disabled={proactiveBusy}
+              onValueChange={(val) => void handleToggleProactive(val)}
+              trackColor={{ false: palette.fillSubtle, true: palette.success }}
+              thumbColor="#FFFFFF"
+            />
+          </View>
+
           <View style={styles.listRow}>
             <View style={[styles.iconBadge, { backgroundColor: palette.success }]}>
               <AppIcon name="bell" size={17} color="#FFFFFF" />
@@ -287,6 +378,65 @@ export default function ProfileScreen() {
           >
             <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.saveBtnText}>{savingProfile ? '保存中…' : '保存'}</Text>
+            </View>
+          </JellyPressable>
+        </View>
+      </GlassModal>
+
+      <GlassModal
+        visible={interestsOpen}
+        onClose={() => setInterestsOpen(false)}
+        position="bottom"
+      >
+        <View style={styles.modalStack}>
+          <Text style={[styles.modalTitle, { color: palette.text }]}>感兴趣的话题</Text>
+          <View style={styles.interestChipGrid}>
+            {interestTopics.map((topic) => {
+              const selected = draftInterests.includes(topic.id);
+              const tone = resolveInterestColors(palette, topic.tone);
+              return (
+                <JellyPressable
+                  key={topic.id}
+                  compact
+                  haptic="none"
+                  onPress={() => toggleDraftInterest(topic.id)}
+                >
+                  <View
+                    key={`${topic.id}-${selected ? 'on' : 'off'}`}
+                    style={[
+                      styles.interestChip,
+                      {
+                        backgroundColor: selected ? palette.accent : palette.fillSecondary,
+                      },
+                    ]}
+                  >
+                    <AppIcon
+                      name={topic.icon}
+                      size={15}
+                      color={selected ? '#FFFFFF' : tone.solid}
+                    />
+                    <Text
+                      style={[
+                        styles.interestChipText,
+                        { color: selected ? '#FFFFFF' : palette.text },
+                      ]}
+                    >
+                      {topic.label}
+                    </Text>
+                  </View>
+                </JellyPressable>
+              );
+            })}
+          </View>
+          <JellyPressable
+            onPress={() => void handleSaveInterests()}
+            disabled={savingInterests}
+            haptic="none"
+          >
+            <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
+              <Text style={styles.saveBtnText}>
+                {savingInterests ? '保存中…' : '保存'}
+              </Text>
             </View>
           </JellyPressable>
         </View>
@@ -408,5 +558,25 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15.5,
     fontWeight: '700',
+  },
+  interestChipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+    paddingVertical: 4,
+  },
+  interestChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 13,
+    borderRadius: MODAL_INNER_RADIUS,
+    overflow: 'hidden',
+  },
+  interestChipText: {
+    fontSize: 13.5,
+    fontWeight: '600',
   },
 });

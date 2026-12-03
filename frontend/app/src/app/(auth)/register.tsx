@@ -42,7 +42,7 @@ export default function RegisterScreen() {
         display_name: displayName.trim() || undefined,
         password,
       });
-      router.replace('/(tabs)');
+      router.replace('/(auth)/onboarding');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : '注册失败，请稍后重试');
     } finally {

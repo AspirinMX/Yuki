@@ -4,6 +4,16 @@ export type AssistantStatus = 'idle' | 'typing' | 'running_tool' | 'compacting';
 export interface UserSettings {
   timezone?: string;
   locale?: string;
+  interests?: string[];
+  onboarding_completed?: boolean;
+  proactive_enabled?: boolean;
+}
+
+export interface InterestTopic {
+  id: string;
+  label: string;
+  subtitle: string;
+  icon: string;
 }
 
 export interface User {

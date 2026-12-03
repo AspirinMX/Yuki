@@ -47,7 +47,15 @@ export type AppIconName =
   | 'link'
   | 'reply'
   | 'copy'
-  | 'chevron-down';
+  | 'chevron-down'
+  | 'code'
+  | 'phone'
+  | 'trending'
+  | 'flame'
+  | 'game'
+  | 'film'
+  | 'planet'
+  | 'cafe';
 
 const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
@@ -92,6 +100,14 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   reply: { ion: 'arrow-undo-outline', sf: 'arrowshape.turn.up.left' },
   copy: { ion: 'copy-outline', sf: 'doc.on.doc' },
   'chevron-down': { ion: 'chevron-down', sf: 'chevron.down' },
+  code: { ion: 'code-slash-outline', sf: 'chevron.left.forwardslash.chevron.right' },
+  phone: { ion: 'phone-portrait-outline', sf: 'iphone' },
+  trending: { ion: 'trending-up-outline', sf: 'chart.line.uptrend.xyaxis' },
+  flame: { ion: 'flame-outline', sf: 'flame' },
+  game: { ion: 'game-controller-outline', sf: 'gamecontroller' },
+  film: { ion: 'film-outline', sf: 'film' },
+  planet: { ion: 'planet-outline', sf: 'globe.asia.australia' },
+  cafe: { ion: 'cafe-outline', sf: 'cup.and.saucer' },
 };
 
 interface AppIconProps {
