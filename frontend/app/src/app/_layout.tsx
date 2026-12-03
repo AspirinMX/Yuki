@@ -5,6 +5,7 @@ import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ModalPortalProvider } from '@/components/glass/modal-portal';
+import { AppErrorBoundary } from '@/components/ui/error-boundary';
 import { ImeProvider } from '@/components/ui/ime-provider';
 import {
   clearInitialNotificationResponse,
@@ -128,21 +129,23 @@ function RootNavigator() {
 
 export default function RootLayout() {
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <ImeProvider>
-          <AppThemeProvider>
-            <AuthProvider>
-              <ChatProvider>
-                <ModalPortalProvider>
-                  <RootNavigator />
-                </ModalPortalProvider>
-              </ChatProvider>
-            </AuthProvider>
-          </AppThemeProvider>
-        </ImeProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <AppErrorBoundary>
+      <GestureHandlerRootView style={styles.root}>
+        <SafeAreaProvider>
+          <ImeProvider>
+            <AppThemeProvider>
+              <AuthProvider>
+                <ChatProvider>
+                  <ModalPortalProvider>
+                    <RootNavigator />
+                  </ModalPortalProvider>
+                </ChatProvider>
+              </AuthProvider>
+            </AppThemeProvider>
+          </ImeProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </AppErrorBoundary>
   );
 }
 
