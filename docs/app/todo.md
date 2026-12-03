@@ -468,3 +468,33 @@
 1. **需在真机重新编译安装 `app.pagefault.yuki` APK 并端到端验收**：本轮新增了原生模块 `expo-sharing` 以及 Expo Config Plugin `with-android-permissions.js`（叠加 Round 10 的 `with-android-text-metrics.js` 原生样式改动），需在连接 Android 真机后执行 `pnpm --dir frontend/app android` 重新编译安装开发版 APK，实机验证 Markdown/代码块、附件预览与分享、推送通知跳转、后台切回探活/离线秒开及权限清单裁剪效果（服务当前继续按约定保持停机）。
 2. **大文件（>20 MB）3 步预签名直传分支待按需补充**：当前直传入口已在前端与后端统一校验 20 MB 上限；若后续需要支持超过 20 MB 的大文档/音视频上传，可在 `GlassComposer` 中按大小分流至 `POST /api/v1/media/uploads/init` → RustFS Presigned PUT → `POST /api/v1/media/uploads/{id}/complete`。
 3. **跨平台 iOS 真机验收与上线前第二批打磨**：原生 iOS 26 `GlassView`、Quick Look 文件预览、APNs 推送实机验证、隐私政策/应用商店合规配置及生产环境 EAS Build / 签名配置待后续批次推进。
+
+---
+
+### Round 12（注册兴趣卡片引导 + 好友主动聊天/趣味分享偏好设置）— 2026-12-03
+
+#### 本轮计划（Plan）
+配合后端「微信好友式随机主动聊天 + 自建 NewsNow 兴趣新闻分享」能力，打造符合微信/消费级 App 直觉的零配置体验：
+1. **兴趣目录与 API 类型同步**：
+   - 新增 `frontend/app/src/lib/constants/interests.ts`（9 个消费级兴趣卡片常量，支持服务端 `GET /api/v1/interests` 同步与本地离线兜底）；
+   - 更新 `frontend/app/src/lib/types/api.ts`（`UserSettings` 新增 `interests`、`onboarding_completed`、`proactive_enabled`）、`frontend/app/src/lib/api/yuki.ts`（新增 `listInterests`）、`frontend/app/src/components/ui/app-icon.tsx`（补充兴趣卡片所需图标映射）。
+2. **注册后一次性兴趣卡片引导页**：
+   - 新增 `frontend/app/src/app/(auth)/onboarding.tsx`：纯苹果画布 + 双列单层无描边 `BentoCard` 兴趣卡片（点击果冻弹性 + 硬件线性马达 `hapticSegment` + 同心选中角标），支持「完成，开始聊天」与「先跳过」，保存至 `PATCH /api/v1/me` 后进入 `/(tabs)`；
+   - 更新 `frontend/app/src/app/(auth)/register.tsx`（注册成功后跳转 `/(auth)/onboarding`）与 `frontend/app/src/app/_layout.tsx`（已登录用户位于 `/(auth)/onboarding` 时允许停留在引导页直至完成/跳过）。
+3. **「我的」页面轻量管理入口**：
+   - 更新 `frontend/app/src/app/(tabs)/profile.tsx`：在「偏好设置」Inset Grouped 卡片内新增「兴趣话题」（点击弹出液态玻璃兴趣卡片面板随时调整）与「好友主动聊与分享」开关（默认开启，可随时静音）。
+4. **验证**：执行 `tsc --noEmit`、`eslint src` 与红线扫描。
+
+#### 本轮改动
+1. **Commit（`fa54de6`）— 注册兴趣卡片引导 + 「我的」兴趣与主动聊天偏好**：
+   - 新增 [interests.ts](../../frontend/app/src/lib/constants/interests.ts)（9 个消费级兴趣卡片常量与服务端目录合并），更新 [types/api.ts](../../frontend/app/src/lib/types/api.ts)（`UserSettings` 新增 `interests` / `onboarding_completed` / `proactive_enabled`）、[yuki.ts](../../frontend/app/src/lib/api/yuki.ts)（`listInterests`）与 [app-icon.tsx](../../frontend/app/src/components/ui/app-icon.tsx)（补充 8 个跨平台 Ionicons / SF Symbols 图标）。
+   - 新增 [(auth)/onboarding.tsx](../../frontend/app/src/app/(auth)/onboarding.tsx) 并注册至 [(auth)/_layout.tsx](../../frontend/app/src/app/(auth)/_layout.tsx)：纯苹果画布 + 双列单层无描边兴趣卡片（严格同心圆角、果冻弹性与硬件线性马达 `hapticSegment` 刻度），支持多选「选好了，开始聊天」或「先跳过」，自动保存至 `PATCH /api/v1/me` 后进入主页；同步更新 [(auth)/register.tsx](../../frontend/app/src/app/(auth)/register.tsx) 与 [_layout.tsx](../../frontend/app/src/app/_layout.tsx) 路由守卫，避免注册跳转与全局鉴权守卫竞态。
+   - 更新 [(tabs)/profile.tsx](../../frontend/app/src/app/(tabs)/profile.tsx)：在「偏好设置」Inset Grouped 分组内新增「兴趣话题」（点击弹出液态玻璃兴趣多选面板随时调整）与「好友主动聊与分享」开关（默认开启，可随时静音）。
+2. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 视觉与文案红线扫描（`android_ripple` / `borderWidth` / `expo-haptics` / `NewsNow` / `Tavily`）：**CLEAN**。
+
+#### 距离架构设计提案与完整交付的差距
+1. **Android 真机端到端验收与 APK 重编**：与 Round 10/11 一并，下次联调时执行 `pnpm --dir frontend/app android` 重编安装 `app.pagefault.yuki` 并实机验证注册兴趣卡片动效、好友主动发消息 + `web_sources` 链接芯片展示及推送点击跳转。
+2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11 记录，留待后续批次补齐。

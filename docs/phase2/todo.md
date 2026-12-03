@@ -326,3 +326,49 @@
 #### 距离架构设计提案的差距
 1. **本地目录重命名与远端仓库同步（需用户手动执行）**：GitHub 仓库需在网页端由 `dot` 更名为 `yuki`，本地目录需在退出当前会话后执行 `mv ~/Development/dot ~/Development/yuki`，Android 真机需按 `app.pagefault.yuki` 重编安装开发客户端并可卸载旧版 `app.pagefault.dot`。
 2. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~5，留待后续生产化阶段补齐。
+
+---
+
+### Round 7（微信好友式随机主动聊天 + 自建 NewsNow 容器与共享趣味新闻分享）— 2026-12-03
+
+#### 本轮计划（Plan）
+将产品形态进一步贴近「活着的微信好友」：用户无需为每个好友手写定时任务，也不通过 Tavily 查新闻（避免多用户账单爆炸），而是由后端统一调度、按用户随机挑选一位助手主动发起闲聊或基于注册所选兴趣分享自建 NewsNow 新鲜热点：
+1. **基础设施与共享 NewsNow 适配器**：
+   - `docker-compose.yaml` & `.env.example` & `backend/internal/app/config.go`：新增 `newsnow` 容器（`ghcr.io/ourongxing/newsnow:latest`，端口 `4444`，启用内置缓存），新增 `NEWSNOW_BASE_URL`、`NEWSNOW_CACHE_TTL`、`PROACTIVE_ENABLED`、`PROACTIVE_SCAN_INTERVAL` 配置项（所有容器保持停机，仅校验 Compose 语法）。
+   - 新增 `backend/internal/core/proactive/`（零基础设施依赖）：`interests.go`（规范兴趣卡片目录与 NewsNow 源映射、校验归一化）、`types.go`、`ports.go`、`service.go` + `service_test.go`。
+   - 新增 `backend/internal/adapter/newsnow/{client,client_test}.go`：调用 `GET /api/s?id={source_id}` 并结合 Redis `ByteCache` 做全局共享缓存（默认 20m，千人共享一份抓取），彻底零 Tavily 账单。
+   - 扩展 `backend/internal/adapter/redis/proactive.go`：提供用户级每日主动计数、冷却时间戳与已分享新闻去重集合（14 天 TTL）。
+2. **用户兴趣画像与 Account API**：
+   - `backend/internal/core/account/{types,service,service_test}.go`：在 `UserSettings` JSONB 新增 `interests`、`onboarding_completed`、`proactive_enabled`（默认开启）；`Register` 支持可选传入 `interests`；`UpdateMe` 改为**合并更新** `UserSettings`（防止仅改兴趣或开关时误覆盖 `timezone`/`locale`）。
+   - `backend/internal/delivery/httpapi/{account,routes,routes_test}.go` & `docs/api/openapi.yaml`：新增 `GET /api/v1/interests` 返回官方兴趣卡片目录，同步更新 `openapi.yaml`。
+3. **随机主动聊天 & 趣味新闻分享引擎 + Temporal 集群唯一巡检**：
+   - `backend/internal/core/agent/{types,loop,reminder,context}.go`：扩展 `DueScheduleEvent.Kind`（兼容旧历史回放，`""`/`"schedule"` / `"proactive_chat"` / `"proactive_news"`）；`loop.go` 在 `ScheduleID == uuid.Nil` 时跳过 `MarkScheduleTriggered`；`reminder.go` 对 `proactive_chat` 仅注入极简随机闲聊信号（**零额外记忆灌水，完全信任 L0 上下文**），对 `proactive_news` 注入去重后的 NewsNow 候选条目并要求绝不调用 Tavily；微调 `context.go` 沟通指令更贴近自然微信好友口吻。
+   - `backend/internal/core/agent/tools/{send_message,news}.go`：`send_message` 支持可选 `web_sources` 链接卡片（复用移动端现有 `web_sources` 芯片展示）；新增免费共享源内置工具 `fetch_hot_news`（走 NewsNow 共享缓存，供平时聊热点时替代 Tavily）。
+   - `backend/internal/core/proactive/service.go`：用户级定时巡检——免打扰时段（用户时区 `23:00–08:00`）、每日主动上限、距最近聊天冷却、排除连续 2 条主动未回复的助手，**在符合条件的助手里随机挑选 1 位**，按冷却与概率发起 `proactive_news`（匹配用户兴趣 + NewsNow 共享缓存 + 用户级去重）或 `proactive_chat`（随机寒暄，零注入）。
+   - `backend/internal/delivery/temporal/`、`backend/internal/adapter/temporal/dispatcher.go` & `backend/internal/app/{bridges,wire_api,wire_worker}.go`、`backend/cmd/worker/main.go`：注册 `ProactiveTickWorkflow` + `RunProactiveTickActivity` 并在 Worker 启动时幂等确保集群唯一 Temporal Schedule `yuki-proactive-tick`（`Overlap: Skip`），同时装配 `newsnow` 客户端与 `fetch_hot_news` 工具。
+4. **验证**：执行 `podman compose -f docker-compose.yaml config --quiet`、`go -C backend build ./...`、`go -C backend vet ./...`、`go -C backend test -race -count=1 ./...`（含 `arch_test.go`、`routes_test.go`、`replay_test.go`）。
+
+#### 本轮改动
+分 3 次原子提交落地全链路后端与基础设施能力：
+1. **Commit 1（`aca7911`）— 自建 NewsNow 容器 + 共享缓存适配器 + 去重状态存储**：
+   - `docker-compose.yaml`、`.env.example`、`backend/internal/app/config.go`：新增 `newsnow` 服务容器（`ghcr.io/ourongxing/newsnow:latest`，端口 `4444`，启用内置缓存与 `newsnow-data` 持久化卷）及 `NEWSNOW_*` / `PROACTIVE_*` 配置项。
+   - 新增 `backend/internal/core/proactive/{interests,types,ports}.go`（零外部 SDK 依赖）：定义 9 类消费级兴趣卡片目录及其 NewsNow 源池映射、归一化校验与窄端口接口。
+   - 新增 `backend/internal/adapter/newsnow/{client,client_test}.go`：调用 `GET /api/s?id=...` 并通过 Redis `ByteCache` 共享源缓存（默认 20m），千人共享同一份热点抓取，彻底零 Tavily 新闻账单。
+   - 新增 `backend/internal/adapter/redis/proactive.go`：提供用户级每日主动计数、冷却时间戳与 14 天新闻去重集合。
+2. **Commit 2（`d73b2bb`）— 用户兴趣设置合并更新 + `GET /api/v1/interests`**：
+   - `backend/internal/core/account/{types,service,service_test}.go`：在 `UserSettings` JSONB 新增 `interests`、`onboarding_completed`、`proactive_enabled`（默认 `true`）；`Register` 支持可选传入 `interests`；`UpdateMe` 改为合并式部分更新（保留原有 `timezone`/`locale` 等字段并对兴趣做目录归一化）。
+   - `backend/internal/delivery/httpapi/{account,routes}.go` & `docs/api/openapi.yaml`：新增认证端点 `GET /api/v1/interests` 并同步 OpenAPI 契约。
+3. **Commit 3（`a1ab0b6`）— 随机挑一位好友主动闲聊 + NewsNow 兴趣分享循环 + 共享热点工具**：
+   - 新增 `backend/internal/core/proactive/{service,service_test}.go`：实现用户级巡检协调器——免打扰时段（用户本地时区 `23:00–08:00`）、每日主动上限（2 次）、全助手近期聊天冷却（3h）、按助手排除连续 2 条主动消息未回复的助手，均以 **0 Token 确定性拦截**；对通过门禁的用户**随机挑选 1 位活跃助手**，按冷却与概率发起 `proactive_news`（读取匹配兴趣的 NewsNow 共享缓存并做 14 天用户去重）或 `proactive_chat`（极简空载荷随机触发，**完全信任 L0 上下文，不额外灌水记忆**）。
+   - `backend/internal/core/agent/{types,loop_signals,loop,context,reminder}.go`：扩展 `DueScheduleEvent.Kind`（兼容历史回放）、`ScheduleID == uuid.Nil` 跳过显式定时表回写、区分渲染 `[Spontaneous Friend Check-in]`（零记忆灌水）与 `[Interesting News to Share]`（明确禁止调 `web_search`），并微调 `baseMessagingDirective` 为自然微信好友口吻。
+   - `backend/internal/core/agent/tools/{send_message,news}.go`：`send_message` 新增可选 `web_sources` 链接芯片参数；新增免费共享内置工具 `fetch_hot_news`（走自建 NewsNow Redis 共享缓存，供日常聊热点替代 Tavily）。
+   - `backend/internal/delivery/temporal/{signals,activities,loop_workflow,replay_test}.go`、`backend/internal/adapter/temporal/dispatcher.go`、`backend/internal/app/{bridges,wire_api,wire_worker}.go`：注册 `ProactiveTickWorkflow` + `RunProactiveTickActivity`，并在 Worker 启动时幂等确保集群唯一 Temporal Schedule `yuki-proactive-tick`（默认每 30m、2m Jitter、`Overlap: Skip`）。
+4. **验证结果**：
+   - `podman compose -f docker-compose.yaml config --quiet`：**PASS**
+   - `go -C backend build ./...` & `go -C backend vet ./...`：**PASS**
+   - `go -C backend test -race -count=1 ./...`：**全部 31 个测试包 PASS**（含 `arch_test.go` 四层边界检查、`routes_test.go` OpenAPI 路由全覆盖、`replay_test.go` Temporal 回放与 `ProactiveTickWorkflow` 测试、`core/proactive` 与 `adapter/newsnow` 单测）。
+
+#### 距离架构设计提案的差距
+1. **实机联调 `newsnow` 容器与端到端主动触发验证待执行**：按约定所有基础设施容器与后端进程保持停机状态；下次启动 Docker/Podman 栈时需拉取 `ghcr.io/ourongxing/newsnow:latest` 镜像、核实国内/海外网络环境下所映射的 NewsNow 源 ID 可用性，并在真实 Temporal 环境下验证 `yuki-proactive-tick` 触发随机好友聊天、NewsNow 分享芯片及离线 Expo Push 推送闭环。
+2. **管理后台热点源与主动策略动态化**：当前兴趣目录→NewsNow 源映射及主动节奏默认参数（免打扰 `23:00–08:00`、每日上限 `2`、冷却与概率）位于 `core/proactive` 默认策略中；后续可按需接入 `system_settings` 供管理后台热调整。
+3. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~6，留待生产化阶段补齐。
