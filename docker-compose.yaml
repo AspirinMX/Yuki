@@ -205,6 +205,21 @@ services:
       timeout: 5s
       retries: 15
 
+  newsnow:
+    image: ghcr.io/ourongxing/newsnow:latest
+    container_name: yuki-newsnow
+    restart: unless-stopped
+    ports:
+      - "${NEWSNOW_PORT:-4444}:4444"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "4444"
+      NODE_ENV: production
+      INIT_TABLE: "true"
+      ENABLE_CACHE: "true"
+    volumes:
+      - newsnow-data:/usr/app/.data
+
 volumes:
   postgres-data:
   redis-data:
@@ -212,3 +227,4 @@ volumes:
   elasticsearch-data:
   kafka-data:
   clickhouse-data:
+  newsnow-data:

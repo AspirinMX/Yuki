@@ -110,6 +110,12 @@ type Config struct {
 	TavilyBaseURL  string
 	TavilyCacheTTL time.Duration
 
+	// Self-Hosted NewsNow & Proactive Friend Loop
+	NewsNowBaseURL        string
+	NewsNowCacheTTL       time.Duration
+	ProactiveEnabled      bool
+	ProactiveScanInterval time.Duration
+
 	// Expo Push Notifications
 	ExpoPushEndpoint    string
 	ExpoPushAccessToken string
@@ -208,6 +214,11 @@ func LoadConfig() (Config, error) {
 		TavilyAPIKey:   envString("TAVILY_API_KEY", ""),
 		TavilyBaseURL:  strings.TrimRight(envString("TAVILY_BASE_URL", "https://api.tavily.com"), "/"),
 		TavilyCacheTTL: envDuration("TAVILY_CACHE_TTL", 10*time.Minute),
+
+		NewsNowBaseURL:        strings.TrimRight(envString("NEWSNOW_BASE_URL", "http://localhost:4444"), "/"),
+		NewsNowCacheTTL:       envDuration("NEWSNOW_CACHE_TTL", 20*time.Minute),
+		ProactiveEnabled:      envBool("PROACTIVE_ENABLED", true),
+		ProactiveScanInterval: envDuration("PROACTIVE_SCAN_INTERVAL", 30*time.Minute),
 
 		ExpoPushEndpoint:    envString("EXPO_PUSH_ENDPOINT", "https://exp.host/--/api/v2/push/send"),
 		ExpoPushAccessToken: envString("EXPO_PUSH_ACCESS_TOKEN", ""),
