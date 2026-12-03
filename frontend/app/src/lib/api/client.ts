@@ -9,7 +9,9 @@ const KEY_ACCESS = 'yuki_client_access_token';
 const KEY_REFRESH = 'yuki_client_refresh_token';
 const KEY_USER = 'yuki_client_user_profile';
 const KEY_DEVICE = 'yuki_client_device_id';
+const KEY_API_BASE_URL = 'yuki_client_api_base_url';
 
+export const DEFAULT_API_BASE_URL = 'https://yuki-api.pagefault.app';
 export const MAX_DIRECT_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_DIRECT_UPLOAD_MB = 20;
 
@@ -45,15 +47,123 @@ export class ApiError extends Error {
   }
 }
 
-export function getApiBaseUrl(): string {
+let customApiBaseUrlMem: string | null = null;
+const apiBaseUrlListeners = new Set<(url: string) => void>();
+
+function notifyApiBaseUrlListeners(): void {
+  const current = getApiBaseUrl();
+  for (const listener of apiBaseUrlListeners) {
+    listener(current);
+  }
+}
+
+export function normalizeApiBaseUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: '请输入服务器地址' };
+  }
+  if (!/^https?:\/\//i.test(trimmed)) {
+    return { ok: false, error: '请以 https:// 或 http:// 开头' };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.hostname) {
+      return { ok: false, error: '服务器地址格式不正确' };
+    }
+    const cleanPath = parsed.pathname
+      .replace(/\/+$/, '')
+      .replace(/\/api\/v1$/i, '');
+    return { ok: true, url: `${parsed.origin}${cleanPath}` };
+  } catch {
+    return { ok: false, error: '服务器地址格式不正确' };
+  }
+}
+
+export function getDefaultApiBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (configured) {
+    const normalized = normalizeApiBaseUrl(configured);
+    if (normalized.ok) {
+      return normalized.url;
+    }
     return configured.replace(/\/+$/, '');
   }
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:8080';
+  return DEFAULT_API_BASE_URL;
+}
+
+export function getStoredCustomApiBaseUrl(): string | null {
+  return customApiBaseUrlMem;
+}
+
+export function getApiBaseUrl(): string {
+  return customApiBaseUrlMem ?? getDefaultApiBaseUrl();
+}
+
+export function subscribeApiBaseUrl(cb: (url: string) => void): () => void {
+  apiBaseUrlListeners.add(cb);
+  return () => {
+    apiBaseUrlListeners.delete(cb);
+  };
+}
+
+export async function saveCustomApiBaseUrl(raw: string | null): Promise<string> {
+  if (raw === null || !raw.trim()) {
+    customApiBaseUrlMem = null;
+    await AsyncStorage.removeItem(KEY_API_BASE_URL);
+    notifyApiBaseUrlListeners();
+    return getApiBaseUrl();
   }
-  return 'http://localhost:8080';
+
+  const normalized = normalizeApiBaseUrl(raw);
+  if (!normalized.ok) {
+    throw new Error(normalized.error);
+  }
+
+  if (normalized.url === getDefaultApiBaseUrl()) {
+    customApiBaseUrlMem = null;
+    await AsyncStorage.removeItem(KEY_API_BASE_URL);
+  } else {
+    customApiBaseUrlMem = normalized.url;
+    await AsyncStorage.setItem(KEY_API_BASE_URL, normalized.url);
+  }
+  notifyApiBaseUrlListeners();
+  return getApiBaseUrl();
+}
+
+export async function testApiConnection(
+  rawUrl: string,
+): Promise<{ ok: true; latencyMs: number; url: string } | { ok: false; error: string }> {
+  const normalized = normalizeApiBaseUrl(rawUrl);
+  if (!normalized.ok) {
+    return normalized;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  const startedAt = Date.now();
+  try {
+    const res = await fetch(`${normalized.url}/healthz`, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { ok: false, error: '该地址响应异常，请确认是否为有效的 Yuki 服务' };
+    }
+    return {
+      ok: true,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      url: normalized.url,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return { ok: false, error: '连接超时，请检查地址与网络' };
+    }
+    return { ok: false, error: '无法连接到该服务地址，请检查网络或地址是否正确' };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function getWsBaseUrl(): string {
@@ -126,11 +236,19 @@ export async function loadStoredSession(): Promise<{
   refreshToken: string | null;
   user: User | null;
 }> {
-  const [access, refresh, userRaw] = await Promise.all([
+  const [access, refresh, userRaw, storedApiUrl] = await Promise.all([
     secureGet(KEY_ACCESS),
     secureGet(KEY_REFRESH),
     AsyncStorage.getItem(KEY_USER),
+    AsyncStorage.getItem(KEY_API_BASE_URL),
   ]);
+  if (storedApiUrl) {
+    const normalized = normalizeApiBaseUrl(storedApiUrl);
+    customApiBaseUrlMem = normalized.ok ? normalized.url : null;
+  } else {
+    customApiBaseUrlMem = null;
+  }
+  notifyApiBaseUrlListeners();
   accessTokenMem = access;
   refreshTokenMem = refresh;
   let user: User | null = null;
