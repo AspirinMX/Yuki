@@ -10,6 +10,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
+	"github.com/AspirinMX/yuki/internal/adapter/newsnow"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/push"
 	"github.com/AspirinMX/yuki/internal/adapter/redis"
@@ -26,6 +27,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
@@ -163,6 +165,10 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}).WithAuditAndRisk(auditSvc, riskSvc)
 
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
+	newsClient := newsnow.NewClient(newsnow.Config{
+		BaseURL:  cfg.NewsNowBaseURL,
+		CacheTTL: cfg.NewsNowCacheTTL,
+	}, rdb)
 	pushClient := push.NewExpoClient(push.ExpoConfig{
 		Endpoint:    cfg.ExpoPushEndpoint,
 		AccessToken: cfg.ExpoPushAccessToken,
@@ -184,6 +190,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	agentTools := []agent.Tool{
 		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient),
 		tools.NewTimelineReadTool(chatSvc),
+		tools.NewHotNewsTool(newsClient),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
@@ -215,12 +222,27 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		DynamicTools: mcpSvc,
 	})
 
+	proactiveSvc := proactive.NewService(
+		proactiveDirectoryBridge{accounts: accountSvc, chat: chatSvc},
+		newsClient,
+		rdb,
+		proactiveSignalerBridge{dispatcher: dispatcher},
+		proactive.DefaultPolicy(),
+	)
+
 	w := sdkworker.New(tc.SDK, cfg.TemporalTaskQueue, sdkworker.Options{})
 	delivtemporal.Register(w, &delivtemporal.Activities{
-		Engine:   agentEngine,
-		Curator:  curator,
-		Signaler: dispatcher,
+		Engine:    agentEngine,
+		Curator:   curator,
+		Signaler:  dispatcher,
+		Proactive: proactiveSvc,
 	})
+
+	if cfg.ProactiveEnabled {
+		if err := dispatcher.EnsureProactiveTickSchedule(ctx, cfg.ProactiveScanInterval); err != nil {
+			logger.Warn("ensure proactive tick temporal schedule failed; will retry on next restart", "error", err)
+		}
+	}
 
 	return &WorkerApp{
 		Config:            cfg,

@@ -11,6 +11,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
+	"github.com/AspirinMX/yuki/internal/adapter/newsnow"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/push"
 	"github.com/AspirinMX/yuki/internal/adapter/redis"
@@ -187,6 +188,10 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}).WithAuditAndRisk(auditSvc, riskSvc)
 
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
+	newsClient := newsnow.NewClient(newsnow.Config{
+		BaseURL:  cfg.NewsNowBaseURL,
+		CacheTTL: cfg.NewsNowCacheTTL,
+	}, rdb)
 	pushClient := push.NewExpoClient(push.ExpoConfig{
 		Endpoint:    cfg.ExpoPushEndpoint,
 		AccessToken: cfg.ExpoPushAccessToken,
@@ -199,6 +204,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	agentTools := []agent.Tool{
 		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient),
 		tools.NewTimelineReadTool(chatSvc),
+		tools.NewHotNewsTool(newsClient),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)

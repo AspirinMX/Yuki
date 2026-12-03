@@ -15,12 +15,14 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/openai"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/tavily"
+	"github.com/AspirinMX/yuki/internal/adapter/temporal"
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 )
@@ -377,4 +379,84 @@ func buildDynamicTavilyClient(provSvc *provider.Service, cache tavily.ByteCache)
 			Timeout:  target.Timeout,
 		}, nil
 	}, cache)
+}
+
+// proactiveDirectoryBridge adapts account.Service and chat.Service to proactive.UserDirectory
+// without introducing cross-core coupling.
+type proactiveDirectoryBridge struct {
+	accounts *account.Service
+	chat     *chat.Service
+}
+
+func (b proactiveDirectoryBridge) ListActiveUsers(ctx context.Context, limit, offset int) ([]proactive.UserCandidate, error) {
+	users, _, err := b.accounts.ListUsers(ctx, "", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proactive.UserCandidate, 0, len(users))
+	for _, u := range users {
+		if u.Status != account.StatusActive {
+			continue
+		}
+		out = append(out, proactive.UserCandidate{
+			ID:               u.ID,
+			Timezone:         u.Settings.Timezone,
+			Interests:        u.Settings.Interests,
+			ProactiveEnabled: u.Settings.IsProactiveEnabled(),
+		})
+	}
+	return out, nil
+}
+
+func (b proactiveDirectoryBridge) ListUserAssistants(ctx context.Context, userID uuid.UUID) ([]proactive.AssistantCandidate, error) {
+	assts, err := b.chat.ListAssistants(ctx, userID, false)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proactive.AssistantCandidate, 0, len(assts))
+	for _, a := range assts {
+		out = append(out, proactive.AssistantCandidate{
+			ID:            a.ID,
+			Name:          a.Name,
+			Busy:          a.Status != "" && a.Status != domain.StatusIdle,
+			LastSeq:       a.LastSeq,
+			UnreadCount:   a.UnreadCount,
+			LastMessageAt: a.LastMessageAt,
+		})
+	}
+	return out, nil
+}
+
+func (b proactiveDirectoryBridge) ListRecentMessages(ctx context.Context, userID, assistantID uuid.UUID, limit int) ([]proactive.RecentMessage, error) {
+	msgs, err := b.chat.ListMessages(ctx, userID, assistantID, nil, nil, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]proactive.RecentMessage, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, proactive.RecentMessage{
+			Seq:       m.Seq,
+			Role:      m.Role,
+			CreatedAt: m.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// proactiveSignalerBridge forwards proactive events into AssistantLoopWorkflow via Temporal Dispatcher.
+type proactiveSignalerBridge struct {
+	dispatcher *temporal.Dispatcher
+}
+
+func (b proactiveSignalerBridge) SignalProactive(ctx context.Context, userID, assistantID uuid.UUID, evt proactive.ProactiveEvent) error {
+	if b.dispatcher == nil {
+		return nil
+	}
+	return b.dispatcher.SignalScheduleDue(ctx, userID, assistantID, agent.DueScheduleEvent{
+		ScheduleID:    uuid.Nil,
+		Name:          evt.Name,
+		PromptPayload: evt.PromptPayload,
+		TriggeredAt:   evt.TriggeredAt,
+		Kind:          string(evt.Kind),
+	})
 }

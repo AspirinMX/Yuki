@@ -12,6 +12,8 @@ import (
 const (
 	AssistantLoopWorkflowName   = "AssistantLoopWorkflow"
 	ScheduleTriggerWorkflowName = "ScheduleTriggerWorkflow"
+	ProactiveTickWorkflowName   = "ProactiveTickWorkflow"
+	ProactiveTickScheduleID     = "yuki-proactive-tick"
 
 	SigUserMessage = "user_message"
 	SigScheduleDue = "schedule_due"

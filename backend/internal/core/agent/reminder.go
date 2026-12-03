@@ -115,17 +115,59 @@ func (e *Engine) BuildStepReminder(
 		}
 	}
 
-	// Due schedules (fired while idle OR mid-loop!).
+	// Due schedules & proactive friend wakeups (fired while idle OR mid-loop!).
 	if len(inbox.DueSchedules) > 0 {
-		triggerKinds = append(triggerKinds, "schedule")
-		var sb strings.Builder
-		sb.WriteString("[Scheduled Tasks Due]\n")
+		var explicitScheds []DueScheduleEvent
+		var proactiveChats []DueScheduleEvent
+		var proactiveNews []DueScheduleEvent
 		for _, ds := range inbox.DueSchedules {
-			scheduleIDs = append(scheduleIDs, ds.ScheduleID)
-			sb.WriteString(fmt.Sprintf("- [%s] (%s, triggered=%s): %s\n",
-				ds.Name, ds.ScheduleID.String(), ds.TriggeredAt.In(loc).Format(time.RFC3339), ds.PromptPayload))
+			switch ds.Kind {
+			case ScheduleKindProactiveChat:
+				proactiveChats = append(proactiveChats, ds)
+			case ScheduleKindProactiveNews:
+				proactiveNews = append(proactiveNews, ds)
+			default:
+				explicitScheds = append(explicitScheds, ds)
+			}
 		}
-		sections = append(sections, strings.TrimSpace(sb.String()))
+
+		if len(explicitScheds) > 0 {
+			triggerKinds = append(triggerKinds, "schedule")
+			var sb strings.Builder
+			sb.WriteString("[Scheduled Tasks Due]\n")
+			for _, ds := range explicitScheds {
+				if ds.ScheduleID != uuid.Nil {
+					scheduleIDs = append(scheduleIDs, ds.ScheduleID)
+				}
+				sb.WriteString(fmt.Sprintf("- [%s] (%s, triggered=%s): %s\n",
+					ds.Name, ds.ScheduleID.String(), ds.TriggeredAt.In(loc).Format(time.RFC3339), ds.PromptPayload))
+			}
+			sections = append(sections, strings.TrimSpace(sb.String()))
+		}
+
+		// Spontaneous friend check-in: intentionally minimal (NO redundant memory dump — L0 already remembers).
+		if len(proactiveChats) > 0 {
+			triggerKinds = append(triggerKinds, ScheduleKindProactiveChat)
+			sections = append(sections, "[Spontaneous Friend Check-in]\n"+
+				"This is a casual random moment to drop the user a message like a WeChat friend if it feels natural based on your conversation history. "+
+				"Send 1-2 short, relaxed bubbles via send_message, or stay completely silent if nothing feels natural right now.")
+		}
+
+		// Interest-based NewsNow share: provide pre-fetched deduplicated headlines, zero Tavily calls.
+		if len(proactiveNews) > 0 {
+			triggerKinds = append(triggerKinds, ScheduleKindProactiveNews)
+			var sb strings.Builder
+			sb.WriteString("[Interesting News to Share]\n")
+			sb.WriteString("Below are fresh trending items matching the user's chosen interests (already fetched from our shared NewsNow feed — do NOT call web_search). ")
+			sb.WriteString("Pick at most ONE item you think they'd genuinely enjoy, share it casually like a WeChat friend in 1-2 short bubbles via send_message (passing the link in web_sources), or finish silently if nothing looks interesting.\n")
+			for _, ds := range proactiveNews {
+				if strings.TrimSpace(ds.PromptPayload) != "" {
+					sb.WriteString(strings.TrimSpace(ds.PromptPayload))
+					sb.WriteString("\n")
+				}
+			}
+			sections = append(sections, strings.TrimSpace(sb.String()))
+		}
 	}
 
 	// Working memory DELTA broadcast ONLY (Invariant #9 — never dump full working memory).

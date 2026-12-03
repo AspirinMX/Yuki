@@ -6,6 +6,8 @@ import "github.com/AspirinMX/yuki/internal/core/agent"
 const (
 	AssistantLoopWorkflowName   = agent.AssistantLoopWorkflowName
 	ScheduleTriggerWorkflowName = agent.ScheduleTriggerWorkflowName
+	ProactiveTickWorkflowName   = agent.ProactiveTickWorkflowName
+	ProactiveTickScheduleID     = agent.ProactiveTickScheduleID
 	SigUserMessage              = agent.SigUserMessage
 	SigScheduleDue              = agent.SigScheduleDue
 	SigCancel                   = agent.SigCancel

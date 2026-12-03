@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
@@ -160,4 +161,36 @@ func (d *Dispatcher) DeleteTemporalSchedule(ctx context.Context, temporalSchedul
 		return nil
 	}
 	return d.client.SDK.ScheduleClient().GetHandle(ctx, temporalScheduleID).Delete(ctx)
+}
+
+// EnsureProactiveTickSchedule idempotently creates the cluster-unique Temporal Schedule
+// driving periodic WeChat-friend spontaneous chat & NewsNow interest share scans.
+func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval time.Duration) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	if interval <= 0 {
+		interval = 30 * time.Minute
+	}
+	sc := d.client.SDK.ScheduleClient()
+	handle := sc.GetHandle(ctx, agent.ProactiveTickScheduleID)
+	if _, err := handle.Describe(ctx); err == nil {
+		return nil
+	}
+	_, err := sc.Create(ctx, client.ScheduleOptions{
+		ID: agent.ProactiveTickScheduleID,
+		Spec: client.ScheduleSpec{
+			Intervals: []client.ScheduleIntervalSpec{
+				{Every: interval},
+			},
+			Jitter: 2 * time.Minute,
+		},
+		Action: &client.ScheduleWorkflowAction{
+			ID:        "proactive-tick",
+			Workflow:  agent.ProactiveTickWorkflowName,
+			TaskQueue: d.client.TaskQueue,
+		},
+		Overlap: enumspb.SCHEDULE_OVERLAP_POLICY_SKIP,
+	})
+	return err
 }

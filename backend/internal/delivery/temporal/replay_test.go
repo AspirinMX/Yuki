@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -77,9 +78,34 @@ func TestScheduleTriggerWorkflowAndReplayerRegistration(t *testing.T) {
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
 
-	// Verify WorkflowReplayer cleanly registers both durable workflows for history replay checks.
+	// Verify WorkflowReplayer cleanly registers all durable workflows for history replay checks.
 	replayer := worker.NewWorkflowReplayer()
 	replayer.RegisterWorkflowWithOptions(delivtemporal.AssistantLoopWorkflow, workflow.RegisterOptions{Name: delivtemporal.AssistantLoopWorkflowName})
 	replayer.RegisterWorkflowWithOptions(delivtemporal.ScheduleTriggerWorkflow, workflow.RegisterOptions{Name: delivtemporal.ScheduleTriggerWorkflowName})
+	replayer.RegisterWorkflowWithOptions(delivtemporal.ProactiveTickWorkflow, workflow.RegisterOptions{Name: delivtemporal.ProactiveTickWorkflowName})
 	require.NotNil(t, replayer)
+}
+
+func TestProactiveTickWorkflowExecutesActivity(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+
+	var acts *delivtemporal.Activities
+	env.RegisterWorkflow(delivtemporal.ProactiveTickWorkflow)
+	env.OnActivity(acts.RunProactiveTickActivity, mock.Anything).Return(proactive.DispatchStats{
+		UsersScanned: 3,
+		ChatSent:     1,
+		NewsSent:     1,
+		SkippedGate:  1,
+	}, nil).Once()
+
+	env.ExecuteWorkflow(delivtemporal.ProactiveTickWorkflow)
+	require.True(t, env.IsWorkflowCompleted())
+	require.NoError(t, env.GetWorkflowError())
+
+	var stats proactive.DispatchStats
+	require.NoError(t, env.GetWorkflowResult(&stats))
+	require.Equal(t, 3, stats.UsersScanned)
+	require.Equal(t, 1, stats.ChatSent)
+	require.Equal(t, 1, stats.NewsSent)
 }

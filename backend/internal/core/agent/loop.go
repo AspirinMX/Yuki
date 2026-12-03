@@ -209,9 +209,11 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 		})
 	}
 
-	// Mark any due schedules as triggered immediately.
+	// Mark any persisted explicit schedules as triggered immediately (skip nil IDs for proactive wakeups).
 	for _, ds := range in.Inbox.DueSchedules {
-		_ = e.chat.MarkScheduleTriggered(ctx, ds.ScheduleID)
+		if ds.ScheduleID != uuid.Nil {
+			_ = e.chat.MarkScheduleTriggered(ctx, ds.ScheduleID)
+		}
 	}
 
 	// === Step 1: Assemble Context ===

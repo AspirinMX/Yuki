@@ -8,6 +8,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 )
 
 const (
@@ -19,11 +20,31 @@ const (
 func Register(w worker.Worker, acts *Activities) {
 	w.RegisterWorkflowWithOptions(AssistantLoopWorkflow, workflow.RegisterOptions{Name: AssistantLoopWorkflowName})
 	w.RegisterWorkflowWithOptions(ScheduleTriggerWorkflow, workflow.RegisterOptions{Name: ScheduleTriggerWorkflowName})
+	w.RegisterWorkflowWithOptions(ProactiveTickWorkflow, workflow.RegisterOptions{Name: ProactiveTickWorkflowName})
 	w.RegisterActivity(acts.StartRunActivity)
 	w.RegisterActivity(acts.ExecuteStepActivity)
 	w.RegisterActivity(acts.FinishRunActivity)
 	w.RegisterActivity(acts.CurateWorkingMemoryActivity)
 	w.RegisterActivity(acts.SignalScheduleDueActivity)
+	w.RegisterActivity(acts.RunProactiveTickActivity)
+}
+
+// ProactiveTickWorkflow is invoked by a cluster-unique Temporal Schedule to evaluate
+// spontaneous friend check-ins and interest-matched NewsNow shares across active users.
+func ProactiveTickWorkflow(ctx workflow.Context) (proactive.DispatchStats, error) {
+	ao := workflow.ActivityOptions{
+		StartToCloseTimeout: 3 * time.Minute,
+		RetryPolicy: &temporal.RetryPolicy{
+			InitialInterval:    2 * time.Second,
+			BackoffCoefficient: 2.0,
+			MaximumAttempts:    3,
+		},
+	}
+	ctx = workflow.WithActivityOptions(ctx, ao)
+	var acts *Activities
+	var stats proactive.DispatchStats
+	err := workflow.ExecuteActivity(ctx, acts.RunProactiveTickActivity).Get(ctx, &stats)
+	return stats, err
 }
 
 // ScheduleTriggerWorkflow is the tiny entry target for Temporal Schedules; it simply forwards

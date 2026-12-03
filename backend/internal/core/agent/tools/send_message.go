@@ -54,6 +54,19 @@ func (t *SendMessageTool) Spec() agent.ToolSpec {
 					"type": "array",
 					"items": {"type": "string"},
 					"description": "Optional list of media_asset UUIDs to attach to this message."
+				},
+				"web_sources": {
+					"type": "array",
+					"description": "Optional list of up to 4 clickable web article links to display as compact source chips below the bubble.",
+					"items": {
+						"type": "object",
+						"properties": {
+							"title": {"type": "string", "description": "Concise source or article title"},
+							"url": {"type": "string", "description": "Valid http:// or https:// URL"}
+						},
+						"required": ["url"],
+						"additionalProperties": false
+					}
 				}
 			},
 			"required": ["content"],
@@ -67,6 +80,10 @@ func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 		Content       string   `json:"content"`
 		ReplyToSeq    *int64   `json:"reply_to_seq"`
 		AttachmentIDs []string `json:"attachment_ids"`
+		WebSources    []struct {
+			Title string `json:"title"`
+			URL   string `json:"url"`
+		} `json:"web_sources"`
 	}
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid arguments: %v"}`, err)}, nil
@@ -90,6 +107,34 @@ func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 			Type:    "file",
 			AssetID: &aidCopy,
 		})
+	}
+	if len(args.WebSources) > 0 {
+		type cleanSource struct {
+			Title string `json:"title,omitempty"`
+			URL   string `json:"url"`
+		}
+		cleaned := make([]cleanSource, 0, min(len(args.WebSources), 4))
+		for _, src := range args.WebSources {
+			u := strings.TrimSpace(src.URL)
+			if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+				continue
+			}
+			cleaned = append(cleaned, cleanSource{
+				Title: strings.TrimSpace(src.Title),
+				URL:   u,
+			})
+			if len(cleaned) >= 4 {
+				break
+			}
+		}
+		if len(cleaned) > 0 {
+			if rawSources, err := json.Marshal(cleaned); err == nil {
+				parts = append(parts, chat.MessagePart{
+					Type: "web_sources",
+					Data: rawSources,
+				})
+			}
+		}
 	}
 
 	rID := execCtx.RunID

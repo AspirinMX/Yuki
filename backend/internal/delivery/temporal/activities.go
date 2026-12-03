@@ -8,6 +8,7 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 )
 
 // LoopSignaler sends signals from ScheduleTriggerWorkflow into AssistantLoopWorkflow.
@@ -20,11 +21,17 @@ type MemoryCurator interface {
 	CurateAfterRun(ctx context.Context, userID, assistantID, runID uuid.UUID) error
 }
 
-// Activities hosts thin Temporal Activity wrappers around core/agent services.
+// ProactiveRunner runs one cluster-wide proactive friend chat & NewsNow interest share scan tick.
+type ProactiveRunner interface {
+	RunTick(ctx context.Context) (proactive.DispatchStats, error)
+}
+
+// Activities hosts thin Temporal Activity wrappers around core/agent and core/proactive services.
 type Activities struct {
-	Engine   *agent.Engine
-	Curator  MemoryCurator
-	Signaler LoopSignaler
+	Engine    *agent.Engine
+	Curator   MemoryCurator
+	Signaler  LoopSignaler
+	Proactive ProactiveRunner
 }
 
 type StartRunActivityInput struct {
@@ -83,4 +90,11 @@ func (a *Activities) SignalScheduleDueActivity(ctx context.Context, in ScheduleT
 		PromptPayload: in.PromptPayload,
 		TriggeredAt:   time.Now().UTC(),
 	})
+}
+
+func (a *Activities) RunProactiveTickActivity(ctx context.Context) (proactive.DispatchStats, error) {
+	if a.Proactive == nil {
+		return proactive.DispatchStats{}, nil
+	}
+	return a.Proactive.RunTick(ctx)
 }

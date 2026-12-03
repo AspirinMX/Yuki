@@ -90,12 +90,19 @@ type LLMResponse struct {
 	Usage       LLMUsage
 }
 
-// DueScheduleEvent carries a triggered Temporal Schedule into Step 2's <system-reminder>.
+const (
+	ScheduleKindExplicit      = "schedule"
+	ScheduleKindProactiveChat = "proactive_chat"
+	ScheduleKindProactiveNews = "proactive_news"
+)
+
+// DueScheduleEvent carries a triggered Temporal Schedule or proactive friend wakeup into Step 2's <system-reminder>.
 type DueScheduleEvent struct {
 	ScheduleID    uuid.UUID `json:"schedule_id"`
 	Name          string    `json:"name"`
 	PromptPayload string    `json:"prompt_payload"`
 	TriggeredAt   time.Time `json:"triggered_at"`
+	Kind          string    `json:"kind,omitempty"` // "" | "schedule" | "proactive_chat" | "proactive_news"
 }
 
 // StepInbox holds runtime signals queued before or during the previous loop step.
