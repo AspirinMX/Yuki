@@ -79,8 +79,9 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!ready) return;
-    const inAuthGroup = segments[0] === '(auth)';
-    const authSubRoute = segments[1] as string | undefined;
+    const routeSegments: readonly string[] = segments;
+    const inAuthGroup = routeSegments[0] === '(auth)';
+    const authSubRoute = routeSegments[1];
     const inOnboarding = inAuthGroup && authSubRoute === 'onboarding';
     if (!user && !inAuthGroup) {
       router.replace('/(auth)/login');
