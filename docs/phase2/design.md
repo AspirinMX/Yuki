@@ -37,7 +37,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
   - 强制 `routing = user_id`（单用户查询只打 1 个 Shard）；
   - 中文分词采用 `analysis-ik`：**索引时 `ik_max_word` + 查询时 `ik_smart`**，并配套 `keyword` / 代码标识符切词；
   - 向量采用 `text-embedding-3-small` 512 维截断（`dimensions=512`）+ ES 量化 kNN（`int8_hnsw` / `bbq_hnsw`），内存占用较 `float32 1536d` 降低 12–96 倍；
-  - 混合检索：ES BM25（`tags^2 + content^1`）+ ES kNN 向量召回 → Go 侧 RRF（$k=60$）融合；L3 支持按 `(doc_id, chunk_index ± 1)` 批量回读邻居切片（Neighbor Expansion）。
+  - 混合检索：ES BM25（`tags^2 + content^1`）+ ES kNN 向量召回 → Go 侧分通道归一化至 `[0, 1]`（BM25 零锚定最大值归一化 + 向量余弦零点锚定与噪声底保护归一化）后线性加权融合（保留 RRF $k=60$ 兼容原语）；L3 支持按 `(doc_id, chunk_index ± 1)` 批量回读邻居切片（Neighbor Expansion）。
 - **增量与全量闭环**：增量走 `Outbox → Debezium → Kafka → cmd/indexer`；修改 ES Mapping 时通过 `cmd/indexer --reindex` 按 `user_id` 扫 PG 权威表重放重建。
 
 ### 1.3 精简后的 L2 情景记忆模型（`core/memory/episodic`）

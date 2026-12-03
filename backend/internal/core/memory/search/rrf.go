@@ -49,8 +49,19 @@ func FuseRRF(bm25Hits, vecHits []RankedHit, k, bm25Weight, vecWeight float64) []
 		cur.RRFScore += vecWeight / (k + float64(rank))
 	}
 
+	maxPossible := 0.0
+	if len(bm25Hits) > 0 {
+		maxPossible += bm25Weight / (k + 1.0)
+	}
+	if len(vecHits) > 0 {
+		maxPossible += vecWeight / (k + 1.0)
+	}
+
 	out := make([]FusedResult, 0, len(byID))
 	for _, r := range byID {
+		if maxPossible > 0 {
+			r.Score = clamp01(r.RRFScore / maxPossible)
+		}
 		out = append(out, *r)
 	}
 	sort.Slice(out, func(i, j int) bool {

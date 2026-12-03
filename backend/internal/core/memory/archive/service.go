@@ -256,7 +256,8 @@ func (s *Service) DeleteDocument(ctx context.Context, userID, assistantID, docID
 	return s.repo.DeleteDocumentWithOutbox(ctx, userID, assistantID, docID, delEvt)
 }
 
-// Search executes hybrid BM25 + 512d kNN search via Elasticsearch routed by user_id, merges with RRF,
+// Search executes hybrid BM25 + 512d kNN search via Elasticsearch routed by user_id,
+// normalizes both keyword and vector scores onto [0, 1] before weighted fusion,
 // hydrates chunks from PostgreSQL, and optionally stitches neighbor chunks (chunk_index - 1..+1).
 func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, error) {
 	q := strings.TrimSpace(in.Query)
@@ -312,7 +313,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, erro
 		return nil, err
 	}
 
-	fused := search.FuseRRF(bm25Hits, vecHits, search.DefaultRRFK, 1.0, 1.0)
+	fused := search.FuseNormalized(bm25Hits, vecHits, search.DefaultBM25Weight, search.DefaultVectorWeight)
 	if len(fused) == 0 {
 		return nil, nil
 	}
@@ -345,7 +346,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, erro
 		if !ok {
 			continue
 		}
-		out = append(out, enrichHit(ch, docs[ch.DocID], f.RRFScore, f.BM25Score, f.VectorScore))
+		out = append(out, enrichHit(ch, docs[ch.DocID], f.Score, f.BM25Score, f.VectorScore))
 	}
 
 	if in.ExpandNeighbors && len(out) > 0 {

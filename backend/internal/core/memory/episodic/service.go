@@ -171,7 +171,8 @@ func (s *Service) ListTopTags(ctx context.Context, userID, assistantID uuid.UUID
 	return s.repo.ListTopTags(ctx, userID, assistantID, limit)
 }
 
-// Search executes hybrid BM25 + 512d kNN search via Elasticsearch routed by user_id, fuses with RRF,
+// Search executes hybrid BM25 + 512d kNN search via Elasticsearch routed by user_id,
+// normalizes both keyword and vector scores onto [0, 1] before weighted fusion,
 // and hydrates authoritative records from PostgreSQL with strict cross-user isolation checks.
 func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, error) {
 	q := strings.TrimSpace(in.Query)
@@ -233,7 +234,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, erro
 		return nil, err
 	}
 
-	fused := search.FuseRRF(bm25Hits, vecHits, search.DefaultRRFK, 1.0, 1.0)
+	fused := search.FuseNormalized(bm25Hits, vecHits, search.DefaultBM25Weight, search.DefaultVectorWeight)
 	if len(fused) == 0 {
 		return nil, nil
 	}
@@ -272,7 +273,7 @@ func (s *Service) Search(ctx context.Context, in SearchInput) ([]SearchHit, erro
 		}
 		out = append(out, SearchHit{
 			Memory:      mem,
-			Score:       f.RRFScore,
+			Score:       f.Score,
 			BM25Score:   f.BM25Score,
 			VectorScore: f.VectorScore,
 		})

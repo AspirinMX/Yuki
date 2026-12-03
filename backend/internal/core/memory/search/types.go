@@ -15,6 +15,20 @@ const (
 
 	DefaultTopicSuffix = "index.v1"
 	DefaultRRFK        = 60.0
+
+	// DefaultBM25Weight and DefaultVectorWeight balance normalized keyword (BM25)
+	// and semantic vector (kNN) scores onto a unified [0, 1] scale.
+	DefaultBM25Weight   = 0.5
+	DefaultVectorWeight = 0.5
+
+	// DefaultVectorFloor is Elasticsearch dense_vector cosine similarity's zero-cosine
+	// baseline: ES maps cos(a, b) in [-1, 1] to _score = (1 + cos) / 2 in [0, 1], so
+	// 0.5 corresponds to orthogonal (unrelated) vectors.
+	DefaultVectorFloor = 0.5
+
+	// DefaultVectorMinSpan guards against amplifying pure low-cosine noise to 1.0 when
+	// no candidate is semantically close (0.15 in ES score space == cos 0.30).
+	DefaultVectorMinSpan = 0.15
 )
 
 // OutboxEvent is the canonical CDC payload written into memory_outbox_events inside the
@@ -84,9 +98,11 @@ type RankedHit struct {
 	Rank  int // 1-based rank; if 0, slice index + 1 is used
 }
 
-// FusedResult combines BM25 and vector rankings via Reciprocal Rank Fusion.
+// FusedResult combines keyword (BM25) and dense vector rankings into one candidate result.
+// When produced by FuseNormalized, Score, BM25Score, and VectorScore are all normalized to [0, 1].
 type FusedResult struct {
 	ID          uuid.UUID
+	Score       float64
 	RRFScore    float64
 	BM25Score   float64
 	VectorScore float64

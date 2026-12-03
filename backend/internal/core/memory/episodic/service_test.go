@@ -203,7 +203,16 @@ func TestEpisodicSupersedeOutboxAndMultiTenantIsolation(t *testing.T) {
 	for _, h := range hits {
 		require.Equal(t, userA, h.Memory.UserID)
 		require.True(t, h.Memory.IsActive())
+		require.GreaterOrEqual(t, h.Score, 0.0)
+		require.LessOrEqual(t, h.Score, 1.0)
+		require.GreaterOrEqual(t, h.BM25Score, 0.0)
+		require.LessOrEqual(t, h.BM25Score, 1.0)
+		require.GreaterOrEqual(t, h.VectorScore, 0.0)
+		require.LessOrEqual(t, h.VectorScore, 1.0)
 	}
+	require.Greater(t, hits[0].Score, hits[1].Score)
+	require.InDelta(t, 1.0, hits[0].VectorScore, 1e-9)
+	require.Greater(t, hits[1].VectorScore, 0.5)
 
 	// With IncludeHistorical=true, superseded oldMem is inspectable for audit/evolution history.
 	histHits, err := svc.Search(context.Background(), episodic.SearchInput{

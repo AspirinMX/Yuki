@@ -372,3 +372,41 @@
 1. **实机联调 `newsnow` 容器与端到端主动触发验证待执行**：按约定所有基础设施容器与后端进程保持停机状态；下次启动 Docker/Podman 栈时需拉取 `ghcr.io/ourongxing/newsnow:latest` 镜像、核实国内/海外网络环境下所映射的 NewsNow 源 ID 可用性，并在真实 Temporal 环境下验证 `yuki-proactive-tick` 触发随机好友聊天、NewsNow 分享芯片及离线 Expo Push 推送闭环。
 2. **管理后台热点源与主动策略动态化**：当前兴趣目录→NewsNow 源映射及主动节奏默认参数（免打扰 `23:00–08:00`、每日上限 `2`、冷却与概率）位于 `core/proactive` 默认策略中；后续可按需接入 `system_settings` 供管理后台热调整。
 3. **多节点 Provider 写后即时失效广播、CubeSandbox 宿主机 SELinux AVC 实时采集及 ClickHouse 生产高可用**：同 Round 2~6，留待生产化阶段补齐。
+
+---
+
+### Round 8（关键词检索与向量检索分数归一化与归一化混合融合）— 2026-12-04
+
+#### 本轮计划（Plan）
+将 L2 情景记忆与 L3 归档知识库的混合检索从纯位次 RRF 升级为**分通道分数归一化（统一映射至 `[0, 1]`）+ 归一化加权混合融合**，消除无界 BM25 分数（`[0, +∞)`）与 Elasticsearch `dense_vector` 余弦分数（`(1 + cos)/2 ∈ [0, 1]`）量纲不一致、纯位次丢弃分差幅度及弱语义噪声在无匹配时被误放大的问题：
+1. **`backend/internal/core/memory/search/`（零外部 SDK 依赖）**：
+   - 新增 `normalize.go`：
+     - `NormalizeKeywordHits(hits []RankedHit) []RankedHit`：对 BM25 关键词检索分数做非法值清洗（`NaN`/`±Inf`/`<=0` 归零）、按 `ID` 取最高分去重，采用**零锚定最大值归一化** `score / maxScore ∈ [0, 1]`（保留 BM25 自然零点与真实分差比例，避免双命中强匹配被 Min-Max 压零，兼容单命中与平局，且对用户分片文档量无关）。
+     - `NormalizeVectorHits(hits []RankedHit) []RankedHit`：对向量检索分数做非法值清洗与按 `ID` 取最高分去重；针对 Elasticsearch `similarity: cosine` 输出的 `(1 + cos)/2 ∈ [0, 1]`，采用**余弦零点锚定 + 噪声底保护归一化** `max(0, s - 0.5) / max(maxScore - 0.5, 0.15) ∈ [0, 1]`（正交/负相关 `<=0.5` 归零，有效语义最高命中对齐 `1.0`，同时防止全噪声低余弦候选被放大至 `1.0` 压过精确关键词命中；若输入为 `> 1.0` 的非余弦得分则平滑降级为零锚定最大值归一化）。
+     - `FuseNormalized(bm25Hits, vecHits []RankedHit, bm25Weight, vecWeight float64) []FusedResult`：对双路先分别归一化，再按权重线性融合为 `[0, 1]` 综合分 `Score`；单路为空时自动按有效路权重重归一，保持单路检索得分同样落在 `[0, 1]`，并输出归一化后的 `BM25Score`、`VectorScore` 与严格确定性排序。
+   - 更新 `types.go`：补充 `DefaultBM25Weight`、`DefaultVectorWeight`、`DefaultVectorFloor`、`DefaultVectorMinSpan` 及 `FusedResult.Score`（同时保留 `FuseRRF` 与 `RRFScore` 向后兼容）。
+2. **接入 L2 与 L3 混合检索**：
+   - `backend/internal/core/memory/episodic/service.go`：将 `Search` 切换为 `search.FuseNormalized(bm25Hits, vecHits, search.DefaultBM25Weight, search.DefaultVectorWeight)`，输出全部位于 `[0, 1]` 的 `Score`、`BM25Score`、`VectorScore`。
+   - `backend/internal/core/memory/archive/service.go`：同步将 `Search` 切换为 `search.FuseNormalized(...)`，统一 L2/L3 检索分数量纲。
+3. **测试与验证**：
+   - 扩充 `backend/internal/core/memory/search/search_test.go`、`backend/internal/core/memory/episodic/service_test.go`、`backend/internal/core/memory/archive/service_test.go`，覆盖正常多命中、双强命中防压零、单命中、平局、全零/负数/`NaN`/`Inf`、重复 ID、低余弦噪声防护、单路降级与双路融合排序。
+   - 执行 `go -C backend build ./...`、`go -C backend vet ./...`、`go -C backend test -race -count=1 ./...`（含 `arch_test.go`），确保全部测试包通过。
+
+#### 本轮改动
+1. **分通道分数归一化与归一化混合融合（`backend/internal/core/memory/search/`）**：
+   - 新增 `backend/internal/core/memory/search/normalize.go`：
+     - `NormalizeKeywordHits`：对无界 BM25 分数做非法值清洗（`NaN`/`±Inf`/`<= 0` → `0`）与按 `ID` 取最高分去重，采用零锚定最大值归一化 `s / maxScore ∈ [0, 1]`，保留 BM25 自然零点与真实相对分差，避免小候选集强次优项被纯 Min-Max 压零。
+     - `NormalizeVectorHits`：对 ES `dense_vector` 余弦分数（`_score = (1 + cos)/2 ∈ [0, 1]`）采用余弦零点锚定 + 噪声底保护归一化 `max(0, s - 0.5) / max(maxScore - 0.5, 0.15) ∈ [0, 1]`（正交/负相关归零、有效检索顶部对齐 `1.0`、纯低余弦噪声保持压制；对 `> 1.0` 的非余弦相似度自动降级为零锚定最大值归一化）。
+     - `FuseNormalized`：先分别归一化关键词与向量两路得分，再按权重线性融合为 `[0, 1]` 综合分 `Score`；单路无命中时自动按有效通道重归一，使纯 BM25 或纯向量降级结果同样完整映射到 `[0, 1]`，并保证严格确定性排序。
+   - 更新 `backend/internal/core/memory/search/types.go` & `rrf.go`：新增 `DefaultBM25Weight`（`0.5`）、`DefaultVectorWeight`（`0.5`）、`DefaultVectorFloor`（`0.5`）、`DefaultVectorMinSpan`（`0.15`）及 `FusedResult.Score`，同时保留 `FuseRRF`（并为其补齐归一化 `Score`）保持完全向后兼容。
+2. **接入 L2 与 L3 混合检索**：
+   - `backend/internal/core/memory/episodic/service.go` & `backend/internal/core/memory/archive/service.go`：`Search` 均由 `FuseRRF` 切换为 `search.FuseNormalized(bm25Hits, vecHits, search.DefaultBM25Weight, search.DefaultVectorWeight)`，对外返回的 `Score`、`BM25Score`、`VectorScore` 全部统一归一化至 `[0, 1]`。
+3. **测试与验证结果**：
+   - 扩充 `backend/internal/core/memory/search/search_test.go`（`TestNormalizeKeywordHits`、`TestNormalizeVectorHits`、`TestFuseNormalized`）、`backend/internal/core/memory/episodic/service_test.go` 与 `backend/internal/core/memory/archive/service_test.go`。
+   - `go -C backend build ./...`：**PASS**
+   - `go -C backend vet ./...`：**PASS**
+   - `go -C backend test -race -count=1 ./...`：**全部 31 个测试包 PASS**（含 `arch_test.go` 四层依赖检查）。
+
+#### 距离架构设计提案的差距
+1. **混合检索权重与向量噪声底动态配置**：当前 `DefaultBM25Weight = 0.5`、`DefaultVectorWeight = 0.5`、`DefaultVectorMinSpan = 0.15` 为代码默认常量；若后续需按助手/业务线动态微调关键词与语义权重，可接入 `system_settings` 热更新。
+2. **实机联调 `newsnow` 容器、管理后台主动策略动态化、多节点 Provider 失效广播、CubeSandbox SELinux AVC 采集与 ClickHouse 生产高可用**：同 Round 2~7，留待后续生产化阶段补齐。

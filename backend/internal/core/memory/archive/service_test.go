@@ -254,6 +254,9 @@ func TestArchiveTimelineDedupAndNeighborExpansion(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, hits, 1)
+	require.InDelta(t, 1.0, hits[0].Score, 1e-9)
+	require.InDelta(t, 1.0, hits[0].BM25Score, 1e-9)
+	require.InDelta(t, 0.0, hits[0].VectorScore, 1e-9)
 	require.Contains(t, hits[0].Expanded, "Nginx 502")
 	require.Contains(t, hits[0].Expanded, "keepalive")
 }
