@@ -407,3 +407,64 @@
 #### 距离完整交付的差距
 1. **需重新编译安装 Android 开发版 APK 并实机验证**：由于本会话工作目录在仓库重命名（`dot -> yuki`）后命令行环境尚未重建，本轮修改尚未在终端执行 `tsc --noEmit` / `eslint src` 与 `npx expo run:android`；请在新终端执行类型/Lint 校验并重编安装 `app.pagefault.yuki` APK（`styles.xml` 原生改动需重编 APK 才能完全生效，JS 侧 `<AppTextInput>` 与显式高度修改在 Metro 热重载后即可先见效）。
 2. **大文件 3 步预签名上传与离线本地持久化**：延续前序规划，后续按需迭代。
+
+---
+
+### Round 11（移动端上线准备第一批：Markdown / 附件闭环 / 推送链路 / WS 健壮性与离线缓存 / 异常边界与权限收口）— 2026-12-03
+
+#### 本轮计划（Plan）
+先修复基线排查发现的 Round 10 `app-text.tsx` TypeScript 6 `TS2704` 只读属性 `delete` 编译错误，随后按 5 次原子提交完成上线准备第一批核心能力（每次提交前均执行 `tsc --noEmit` 与 `eslint src`）：
+
+0. **前置修复（`fix(app)`）**：
+   - `frontend/app/src/components/ui/app-text.tsx`：`buildAndroidInputStyle` 移除对只读 `TextStyle` 属性的 `delete` 操作，改为浅拷贝过滤键集合，确保 TypeScript 6 `tsc --noEmit` 零报错。
+1. **Commit 1（`feat(app)`）：助手消息 Markdown 与代码块渲染**
+   - 新增 `frontend/app/src/components/chat/markdown-text.tsx`，接入 `frontend/app/src/components/chat/message-bubble.tsx` 与 `frontend/app/src/app/chat/[id].tsx`。
+   - 全量基于 `<AppText>`（零裸 `<Text>`），支持标题、加粗/斜体/删除线、行内代码、多行围栏代码块（带语言标签、横向滚动、一键复制按钮 + 硬件线性马达触觉反馈）、无序/有序列表、引用块、可点击链接与裸 URL（`WebBrowser.openBrowserAsync`）；我方气泡保持清爽纯文本 + 轻量链接点击，助手气泡完整渲染 Markdown，无描边、同心圆角、浅/深色高对比度。
+2. **Commit 2（`feat(app)`）：文件附件下载/打开/分享 + 图片预签名 URL 自动刷新 + 上传大小校验**
+   - 安装 SDK 58 兼容的 `expo-sharing` 兜底分享能力，更新 `frontend/app/src/components/chat/message-bubble.tsx`、`frontend/app/src/components/chat/glass-composer.tsx`、`frontend/app/src/lib/api/client.ts` 与 `frontend/app/src/app/chat/[id].tsx`。
+   - `fileChip` 改为可点击交互：拉取签名地址，原生端用 `expo-file-system`（`File.downloadFileAsync`）下载至缓存子目录后优先调用 `file.preview()` 打开并支持 `expo-sharing` 系统分享兜底（含加载中态、URL 过期重签重试与失败中文提示），Web 端打开下载链接。
+   - `mediaUrlCache` 升级为带 10 分钟（且不超过后端 `expires_at - 60s`）TTL 缓存与并发去重，`<Image onError>` 自动失效缓存并重签刷新一次，并提供失败轻点重试兜底。
+   - `glass-composer.tsx` 与 `client.ts` 上传前校验空文件与 20 MB 大小上限（对齐后端 `media.MaxDirectUploadBytes`），给出清晰中文提示。
+3. **Commit 3（`feat(app)`）：推送通知全链路闭环（前台展示 + 冷/热启动跳转 + Token 静默刷新）**
+   - 新增 `frontend/app/src/lib/notifications.ts`，接入 `frontend/app/src/app/_layout.tsx`、`frontend/app/src/app/(tabs)/profile.tsx` 与 `frontend/app/src/stores/chat-store.tsx`。
+   - 核对后端 `backend/internal/core/agent/tools/send_message.go` 下发 payload 键名确认为 `assistant_id`；注册全局 `Notifications.setNotificationHandler`（当前正处于目标助手会话页时静默不打扰，否则展示横幅/通知列表并播放声音）。
+   - 在根布局处理冷启动 `getLastNotificationResponse()` 与运行期 `addNotificationResponseReceivedListener`，待鉴权与路由就绪后自动跳转 `/chat/[id]` 并去重防重复跳转。
+   - 已开启通知的用户在启动/登录后静默校验权限并刷新上报 Push Token（绝不重复弹窗打扰）。
+4. **Commit 4（`feat(app)`）：WebSocket 健壮性（`pong` 超时重连 + 前台探活）与离线本地持久化缓存**
+   - 更新 `frontend/app/src/lib/ws/client.ts`、新增 `frontend/app/src/lib/storage/chat-cache.ts`、更新 `frontend/app/src/stores/chat-store.tsx` 与 `frontend/app/src/stores/auth-store.tsx`。
+   - `YukiWsClient` 发送 `ping` 后启动 10 秒 `pong` 超时定时器，超时无任何帧到达即判定僵尸连接并主动关闭触发退避重连；暴露 `ensureAlive()` 供 `AppState` 切回前台时立即探活或零等待重连。
+   - 按 `user.id` 命名空间在 `AsyncStorage` 分键持久化助手列表与每位助手最近 60 条已确认消息；启动秒开渲染本地缓存，再静默 `syncBootstrap` + `syncDelta` 补齐合并；退出登录与会话过期时清理对应用户缓存。
+5. **Commit 5（`feat(app)`）：全局错误边界（Error Boundary）+ 清理 Android 多余敏感权限**
+   - 新增 `frontend/app/src/components/ui/error-boundary.tsx` 包裹 `frontend/app/src/app/_layout.tsx` 根节点：捕获未处理渲染异常，呈现极简苹果风恢复页面与「重新加载」按钮（绝不暴露堆栈或技术术语）。
+   - 新增 Expo Config Plugin `frontend/app/plugins/with-android-permissions.js` 并注册至 `frontend/app/app.json`，同步更新 `frontend/app/android/app/src/main/AndroidManifest.xml`，使用 `tools:node="remove"` 移除未使用的 `android.permission.RECORD_AUDIO` 与 `android.permission.SYSTEM_ALERT_WINDOW`。
+
+#### 本轮改动
+分 1 次基线修复 + 5 次功能原子提交完成上线准备第一批：
+0. **前置修复（`9a1ad67`）— 修复 Round 10 TypeScript 6 只读属性 `delete` 报错**：
+   - [app-text.tsx](../../frontend/app/src/components/ui/app-text.tsx)：`buildAndroidInputStyle` 改用 `OMITTED_ANDROID_INPUT_KEYS` 过滤构造浅拷贝对象，消除 TS2704 只读 `TextStyle` 属性 `delete` 报错。
+1. **Commit 1（`f823c7f`）— 助手消息 Markdown 与代码块渲染**：
+   - 新增 [markdown-text.tsx](../../frontend/app/src/components/chat/markdown-text.tsx)（`MarkdownText` & `PlainLinkText`），全量基于 `<AppText>`（零裸 `<Text>`、零描边、严格同心圆角 `concentric(Radii.bubble, 10)`），支持标题、加粗/斜体/删除线、行内代码、可横向滚动的多行围栏代码块（带语言标签与一键复制按钮 + 线性马达触感）、引用块、有序/无序列表、分割胶囊与可点击外链（`WebBrowser.openBrowserAsync`）。
+   - 接入 [message-bubble.tsx](../../frontend/app/src/components/chat/message-bubble.tsx) 与 [chat/[id].tsx](../../frontend/app/src/app/chat/[id].tsx)：助手气泡完整渲染 Markdown 并在复制代码后展示轻提示；用户气泡保持字面纯文本 + 轻量链接点击。
+2. **Commit 2（`91d9b45`）— 文件附件下载/打开/分享 + 图片预签名 URL 自动刷新 + 上传大小校验**：
+   - 通过 `expo install` 安装 SDK 58 兼容依赖 `expo-sharing@~58.0.24` 并自动注册至 [app.json](../../frontend/app/app.json) / [package.json](../../frontend/app/package.json) / [pnpm-lock.yaml](../../frontend/app/pnpm-lock.yaml)。
+   - [message-bubble.tsx](../../frontend/app/src/components/chat/message-bubble.tsx)：将 `fileChip` 升级为可点击 `FileAttachmentChip`（拉取签名地址 → 原生端 `expo-file-system` `File.downloadFileAsync` 下载至缓存目录 `yuki-attachments` → 优先 `file.preview()` 打开并支持 `expo-sharing` 系统分享兜底，过期自动重签重试一次，带加载中态与失败提示；Web 端直接打开链接）；将 `mediaUrlCache` 升级为 10 分钟（受后端 `expires_at - 60s` 约束）TTL 缓存 + 并发去重，`<Image onError>` 自动失效缓存并重签刷新一次，并提供失败轻点重试兜底。
+   - [client.ts](../../frontend/app/src/lib/api/client.ts) & [glass-composer.tsx](../../frontend/app/src/components/chat/glass-composer.tsx)：对齐后端 `MaxDirectUploadBytes`（20 MB），在选图/选文件阶段与底层 `apiUploadMultipart` 上传前统一校验空文件与 20 MB 上限，超限时触发拒绝触感并提示清晰中文文案。
+3. **Commit 3（`15ab24e`）— 推送通知全链路闭环**：
+   - 新增 [notifications.ts](../../frontend/app/src/lib/notifications.ts)，核对后端 `backend/internal/core/agent/tools/send_message.go` 下发 payload 确认 `assistant_id` 键名 100% 对齐；注册全局 `setNotificationHandler`（当前处于目标助手对话页时静默不打扰，否则展示横幅/通知列表并播放提醒音）；统一封装权限检查、Android `default` 高优先级通知通道与去重静默 Token 刷新。
+   - 接入 [_layout.tsx](../../frontend/app/src/app/_layout.tsx)、[(tabs)/profile.tsx](../../frontend/app/src/app/(tabs)/profile.tsx) 与 [chat-store.tsx](../../frontend/app/src/stores/chat-store.tsx)：根布局处理冷启动 `getLastNotificationResponse()` 与运行期 `addNotificationResponseReceivedListener`，响应去重并等待鉴权与路由就绪后自动跳转 `/chat/[id]`；登录/启动/切回前台静默校验权限并刷新上报 Push Token。
+4. **Commit 4（`147b95f`）— WebSocket 健壮性与按用户隔离的离线本地缓存**：
+   - [ws/client.ts](../../frontend/app/src/lib/ws/client.ts)：`YukiWsClient` 发送 `ping` 后启动 10 秒 `pong` 超时定时器（任意下行帧重置计时），超时主动剥离并关闭僵尸连接触发退避重连；新增 `ensureAlive()` 供前台恢复时立即发 `ping` 探活或零等待重连。
+   - 新增 [chat-cache.ts](../../frontend/app/src/lib/storage/chat-cache.ts)，按 `user.id` 命名空间在 `AsyncStorage` 分键持久化助手列表（重置瞬时输入态为 `idle`）与每位助手最近 60 条已确认消息；接入 [chat-store.tsx](../../frontend/app/src/stores/chat-store.tsx) 实现启动秒开渲染本地缓存 + 并发 `syncBootstrap` / `syncDelta` 缺口拉齐 + 防抖落盘，并在 [auth-store.tsx](../../frontend/app/src/stores/auth-store.tsx) 退出登录与会话过期时清理对应用户缓存。
+5. **Commit 5（`de18fdf`）— 全局错误边界与清理 Android 未使用敏感权限**：
+   - 新增 [error-boundary.tsx](../../frontend/app/src/components/ui/error-boundary.tsx) 并包裹 [_layout.tsx](../../frontend/app/src/app/_layout.tsx) 根节点：不依赖上层 Provider，自动适配深浅色纯画布，捕获未处理渲染异常并展示极简恢复页与「重新加载」按钮（绝不暴露堆栈或技术术语）。
+   - 新增 [with-android-permissions.js](../../frontend/app/plugins/with-android-permissions.js) 并注册至 [app.json](../../frontend/app/app.json)，同时更新本地 [AndroidManifest.xml](../../frontend/app/android/app/src/main/AndroidManifest.xml)（`.gitignore` 忽略），使用 `tools:node="remove"` 移除未使用的 `android.permission.RECORD_AUDIO` 与 `android.permission.SYSTEM_ALERT_WINDOW`。
+6. **验证结果**：
+   - 每次提交前均执行 `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - 每次提交前均执行 `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - `node` 冒烟加载 `plugins/with-android-permissions.js`：**PASS**
+   - 红线静态扫描（`android_ripple` / `borderWidth` / `expo-haptics`）：**CLEAN**（仅保留 `avatar-badge.tsx` 在线圆点切口与 `src/lib/haptics.ts` 单点触感封装）。
+
+#### 距离架构设计提案与完整交付的差距
+1. **需在真机重新编译安装 `app.pagefault.yuki` APK 并端到端验收**：本轮新增了原生模块 `expo-sharing` 以及 Expo Config Plugin `with-android-permissions.js`（叠加 Round 10 的 `with-android-text-metrics.js` 原生样式改动），需在连接 Android 真机后执行 `pnpm --dir frontend/app android` 重新编译安装开发版 APK，实机验证 Markdown/代码块、附件预览与分享、推送通知跳转、后台切回探活/离线秒开及权限清单裁剪效果（服务当前继续按约定保持停机）。
+2. **大文件（>20 MB）3 步预签名直传分支待按需补充**：当前直传入口已在前端与后端统一校验 20 MB 上限；若后续需要支持超过 20 MB 的大文档/音视频上传，可在 `GlassComposer` 中按大小分流至 `POST /api/v1/media/uploads/init` → RustFS Presigned PUT → `POST /api/v1/media/uploads/{id}/complete`。
+3. **跨平台 iOS 真机验收与上线前第二批打磨**：原生 iOS 26 `GlassView`、Quick Look 文件预览、APNs 推送实机验证、隐私政策/应用商店合规配置及生产环境 EAS Build / 签名配置待后续批次推进。
