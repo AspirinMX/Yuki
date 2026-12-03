@@ -1,14 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import Constants from 'expo-constants';
-import {
-  AndroidImportance,
-  getExpoPushTokenAsync,
-  requestPermissionsAsync,
-  setNotificationChannelAsync,
-} from 'expo-notifications';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -24,6 +16,11 @@ import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  getPushEnabledPreference,
+} from '@/lib/notifications';
 import { useAuth } from '@/stores/auth-store';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -31,7 +28,6 @@ import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tok
 
 const GROUP_PAD_H = 14;
 const SEGMENT_OUTER_RADIUS = concentric(Radii.card, GROUP_PAD_H);
-const PUSH_PREF_KEY = 'yuki_app_push_enabled';
 
 const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: '跟随系统' },
@@ -95,8 +91,8 @@ export default function ProfileScreen() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(PUSH_PREF_KEY)
-      .then((val) => setPushEnabled(val === 'true'))
+    getPushEnabledPreference()
+      .then((enabled) => setPushEnabled(enabled))
       .catch(() => undefined);
   }, []);
 
@@ -123,30 +119,10 @@ export default function ProfileScreen() {
     setPushBusy(true);
     try {
       if (next) {
-        if (Platform.OS === 'android') {
-          await setNotificationChannelAsync('default', {
-            name: '消息通知',
-            importance: AndroidImportance.DEFAULT,
-          });
-        }
-        const perms = await requestPermissionsAsync();
-        if (perms.status !== 'granted') {
-          setPushEnabled(false);
-          return;
-        }
-        const projectId =
-          Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-        const tokenRes = await getExpoPushTokenAsync(
-          projectId ? { projectId } : undefined,
-        ).catch(() => null);
-        if (tokenRes?.data) {
-          await yukiApi.upsertPushToken(tokenRes.data);
-        }
-        await AsyncStorage.setItem(PUSH_PREF_KEY, 'true');
-        setPushEnabled(true);
+        const result = await enablePushNotifications();
+        setPushEnabled(result.granted);
       } else {
-        await yukiApi.upsertPushToken('').catch(() => undefined);
-        await AsyncStorage.setItem(PUSH_PREF_KEY, 'false');
+        await disablePushNotifications();
         setPushEnabled(false);
       }
     } finally {

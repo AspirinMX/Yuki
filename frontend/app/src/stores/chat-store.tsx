@@ -10,6 +10,10 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { yukiApi } from '@/lib/api/yuki';
+import {
+  resetPushTokenSyncState,
+  setActiveNotificationChatId,
+} from '@/lib/notifications';
 import type {
   Assistant,
   AssistantStatus,
@@ -92,6 +96,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const setActiveChatId = useCallback((assistantId: string | null) => {
     activeChatRef.current = assistantId;
+    setActiveNotificationChatId(assistantId);
   }, []);
 
   const refreshBootstrap = useCallback(async () => {
@@ -267,6 +272,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     if (!user) {
       wsRef.current?.stop();
       wsRef.current = null;
+      setActiveNotificationChatId(null);
+      resetPushTokenSyncState();
       return;
     }
 

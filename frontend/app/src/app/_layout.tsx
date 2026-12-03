@@ -1,28 +1,80 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { useCallback, useEffect, useRef } from 'react';
+import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ModalPortalProvider } from '@/components/glass/modal-portal';
 import { ImeProvider } from '@/components/ui/ime-provider';
+import {
+  clearInitialNotificationResponse,
+  configureNotificationHandler,
+  getActiveNotificationChatId,
+  getInitialNotificationTarget,
+  refreshPushTokenSilently,
+  subscribeNotificationResponses,
+  type NotificationChatTarget,
+} from '@/lib/notifications';
 import { AuthProvider, useAuth } from '@/stores/auth-store';
 import { ChatProvider } from '@/stores/chat-store';
 import { AppThemeProvider, useAppTheme } from '@/theme/theme-provider';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+configureNotificationHandler();
 
 function RootNavigator() {
   const { ready, user } = useAuth();
   const { palette } = useAppTheme();
   const segments = useSegments();
   const router = useRouter();
+  const pendingTargetRef = useRef<NotificationChatTarget | null>(null);
+  const handledResponsesRef = useRef<Set<string>>(new Set());
+
+  const flushPendingNotification = useCallback(() => {
+    if (!ready) return;
+    if (!user) {
+      pendingTargetRef.current = null;
+      return;
+    }
+    if (segments[0] === '(auth)') return;
+
+    const pending = pendingTargetRef.current;
+    if (!pending) return;
+
+    pendingTargetRef.current = null;
+    if (handledResponsesRef.current.has(pending.responseKey)) return;
+    handledResponsesRef.current.add(pending.responseKey);
+    clearInitialNotificationResponse();
+
+    if (getActiveNotificationChatId() !== pending.assistantId) {
+      router.push({ pathname: '/chat/[id]', params: { id: pending.assistantId } });
+    }
+  }, [ready, user, segments, router]);
+
+  const flushRef = useRef(flushPendingNotification);
+  useEffect(() => {
+    flushRef.current = flushPendingNotification;
+  }, [flushPendingNotification]);
+
+  const enqueueNotificationTarget = useCallback((target: NotificationChatTarget | null) => {
+    if (!target) return;
+    if (handledResponsesRef.current.has(target.responseKey)) return;
+    pendingTargetRef.current = target;
+    flushRef.current();
+  }, []);
 
   useEffect(() => {
     if (ready) {
       SplashScreen.hideAsync().catch(() => undefined);
     }
   }, [ready]);
+
+  useEffect(() => {
+    // 1. 处理冷启动点击推送拉起 App
+    enqueueNotificationTarget(getInitialNotificationTarget());
+    // 2. 处理运行期（前台/后台）点击推送
+    return subscribeNotificationResponses(enqueueNotificationTarget);
+  }, [enqueueNotificationTarget]);
 
   useEffect(() => {
     if (!ready) return;
@@ -33,6 +85,24 @@ function RootNavigator() {
       router.replace('/(tabs)');
     }
   }, [ready, user, segments, router]);
+
+  useEffect(() => {
+    flushPendingNotification();
+  }, [flushPendingNotification]);
+
+  useEffect(() => {
+    if (!ready || !user?.id) return;
+    void refreshPushTokenSilently();
+
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void refreshPushTokenSilently();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [ready, user?.id]);
 
   return (
     <Stack
