@@ -14,6 +14,12 @@ import {
   resetPushTokenSyncState,
   setActiveNotificationChatId,
 } from '@/lib/notifications';
+import {
+  deleteAssistantMessagesCache,
+  loadChatCache,
+  saveAssistantMessagesCache,
+  saveAssistantsCache,
+} from '@/lib/storage/chat-cache';
 import type {
   Assistant,
   AssistantStatus,
@@ -89,10 +95,64 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const wsRef = useRef<YukiWsClient | null>(null);
   const activeChatRef = useRef<string | null>(null);
+  const userIdRef = useRef<string | null>(null);
   const assistantsRef = useRef<Assistant[]>([]);
+  const messagesRef = useRef<Record<string, Message[]>>({});
+  const assistantsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const msgSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user?.id]);
+
   useEffect(() => {
     assistantsRef.current = assistants;
   }, [assistants]);
+
+  useEffect(() => {
+    messagesRef.current = messagesByAssistant;
+  }, [messagesByAssistant]);
+
+  const clearPendingPersistTimers = useCallback(() => {
+    if (assistantsSaveTimerRef.current) {
+      clearTimeout(assistantsSaveTimerRef.current);
+      assistantsSaveTimerRef.current = null;
+    }
+    for (const timer of msgSaveTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    msgSaveTimersRef.current.clear();
+  }, []);
+
+  const schedulePersistAssistants = useCallback((nextAssistants: Assistant[]) => {
+    const uid = userIdRef.current;
+    if (!uid) return;
+    if (assistantsSaveTimerRef.current) {
+      clearTimeout(assistantsSaveTimerRef.current);
+    }
+    assistantsSaveTimerRef.current = setTimeout(() => {
+      assistantsSaveTimerRef.current = null;
+      if (userIdRef.current === uid) {
+        void saveAssistantsCache(uid, nextAssistants);
+      }
+    }, 350);
+  }, []);
+
+  const schedulePersistMessages = useCallback((assistantId: string, nextMessages: Message[]) => {
+    const uid = userIdRef.current;
+    if (!uid || !assistantId) return;
+    const prevTimer = msgSaveTimersRef.current.get(assistantId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+    }
+    const timer = setTimeout(() => {
+      msgSaveTimersRef.current.delete(assistantId);
+      if (userIdRef.current === uid) {
+        void saveAssistantMessagesCache(uid, assistantId, nextMessages);
+      }
+    }, 400);
+    msgSaveTimersRef.current.set(assistantId, timer);
+  }, []);
 
   const setActiveChatId = useCallback((assistantId: string | null) => {
     activeChatRef.current = assistantId;
@@ -103,173 +163,203 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setBootstrapping(true);
     try {
       const payload = await yukiApi.syncBootstrap();
-      setAssistants(sortAssistants(payload.assistants ?? []));
+      const sorted = sortAssistants(payload.assistants ?? []);
+      setAssistants(sorted);
+      schedulePersistAssistants(sorted);
     } finally {
       setBootstrapping(false);
     }
-  }, []);
+  }, [schedulePersistAssistants]);
 
-  const syncMissedDeltas = useCallback(async () => {
-    const cursors: Record<string, number> = {};
-    for (const a of assistantsRef.current) {
-      cursors[a.id] = a.last_seq;
-    }
-    try {
-      const res = await yukiApi.syncDelta(cursors);
-      const deltas = res.deltas ?? [];
-      if (deltas.length === 0) return;
+  const syncMissedDeltas = useCallback(
+    async (
+      overrideAssistants?: Assistant[],
+      overrideMessages?: Record<string, Message[]>,
+    ) => {
+      const sourceAssistants = overrideAssistants ?? assistantsRef.current;
+      if (sourceAssistants.length === 0) return;
 
-      setMessagesByAssistant((prev) => {
-        const next = { ...prev };
-        for (const d of deltas) {
-          if (d.messages && d.messages.length > 0) {
-            next[d.assistant_id] = mergeMessages(next[d.assistant_id] ?? [], d.messages);
-          }
-        }
-        return next;
-      });
-
-      setAssistants((prev) =>
-        sortAssistants(
-          prev.map((a) => {
-            const hit = deltas.find((d) => d.assistant_id === a.id);
-            if (!hit) return a;
-            const latestMsg =
-              hit.messages && hit.messages.length > 0
-                ? hit.messages[hit.messages.length - 1]
-                : a.last_message;
-            return {
-              ...a,
-              last_seq: Math.max(a.last_seq, hit.last_seq),
-              last_read_seq: Math.max(a.last_read_seq, hit.last_read_seq),
-              unread_count: hit.unread_count,
-              last_message: latestMsg,
-              last_message_at: latestMsg?.created_at ?? a.last_message_at,
-            };
-          }),
-        ),
-      );
-    } catch {
-      // ignore background delta errors
-    }
-  }, []);
-
-  const handleWsEvent = useCallback((evt: WSEnvelope) => {
-    const aid = evt.assistant_id;
-    const data = evt.data ?? {};
-
-    if (evt.type === 'message.created' && aid) {
-      const msg = data as unknown as Message;
-      if (!msg || !msg.id) return;
-
-      setMessagesByAssistant((prev) => ({
-        ...prev,
-        [aid]: mergeMessages(prev[aid] ?? [], [msg]),
-      }));
-
-      const isViewing = activeChatRef.current === aid;
-      setAssistants((prev) =>
-        sortAssistants(
-          prev.map((a) => {
-            if (a.id !== aid) return a;
-            const unreadDelta = msg.role === 'assistant' && !isViewing ? 1 : 0;
-            return {
-              ...a,
-              last_seq: Math.max(a.last_seq, msg.seq),
-              last_message: msg,
-              last_message_at: msg.created_at,
-              unread_count: isViewing ? 0 : a.unread_count + unreadDelta,
-            };
-          }),
-        ),
-      );
-
-      if (isViewing && msg.seq > 0) {
-        wsRef.current?.sendAckRead(aid, msg.seq);
+      const sourceMessages = overrideMessages ?? messagesRef.current;
+      const cursors: Record<string, number> = {};
+      for (const a of sourceAssistants) {
+        const localMsgs = sourceMessages[a.id] ?? messagesRef.current[a.id] ?? [];
+        const localMaxSeq = localMsgs.reduce(
+          (acc, m) => (!m._optimistic && !m._failed && m.seq > acc ? m.seq : acc),
+          0,
+        );
+        // 若本地已有该助手缓存消息，优先以本地消息游标拉齐缺口，避免 bootstrap 推进 last_seq 跳过未缓存消息
+        cursors[a.id] = localMaxSeq > 0 ? Math.min(a.last_seq, localMaxSeq) : a.last_seq;
       }
-      return;
-    }
+      try {
+        const res = await yukiApi.syncDelta(cursors);
+        const deltas = res.deltas ?? [];
+        if (deltas.length === 0) return;
 
-    if (evt.type === 'assistant.status' && aid) {
-      const status = (data.status as AssistantStatus | undefined) ?? 'idle';
-      setAssistants((prev) =>
-        prev.map((a) => (a.id === aid ? { ...a, status } : a)),
-      );
-      if (status === 'idle') {
+        setMessagesByAssistant((prev) => {
+          const next = { ...prev };
+          for (const d of deltas) {
+            if (d.messages && d.messages.length > 0) {
+              const merged = mergeMessages(next[d.assistant_id] ?? [], d.messages);
+              next[d.assistant_id] = merged;
+              schedulePersistMessages(d.assistant_id, merged);
+            }
+          }
+          return next;
+        });
+
+        setAssistants((prev) => {
+          const sorted = sortAssistants(
+            prev.map((a) => {
+              const hit = deltas.find((d) => d.assistant_id === a.id);
+              if (!hit) return a;
+              const latestMsg =
+                hit.messages && hit.messages.length > 0
+                  ? hit.messages[hit.messages.length - 1]
+                  : a.last_message;
+              return {
+                ...a,
+                last_seq: Math.max(a.last_seq, hit.last_seq),
+                last_read_seq: Math.max(a.last_read_seq, hit.last_read_seq),
+                unread_count: hit.unread_count,
+                last_message: latestMsg,
+                last_message_at: latestMsg?.created_at ?? a.last_message_at,
+              };
+            }),
+          );
+          schedulePersistAssistants(sorted);
+          return sorted;
+        });
+      } catch {
+        // ignore background delta errors
+      }
+    },
+    [schedulePersistAssistants, schedulePersistMessages],
+  );
+
+  const handleWsEvent = useCallback(
+    (evt: WSEnvelope) => {
+      const aid = evt.assistant_id;
+      const data = evt.data ?? {};
+
+      if (evt.type === 'message.created' && aid) {
+        const msg = data as unknown as Message;
+        if (!msg || !msg.id) return;
+
+        setMessagesByAssistant((prev) => {
+          const merged = mergeMessages(prev[aid] ?? [], [msg]);
+          schedulePersistMessages(aid, merged);
+          return {
+            ...prev,
+            [aid]: merged,
+          };
+        });
+
+        const isViewing = activeChatRef.current === aid;
+        setAssistants((prev) => {
+          const sorted = sortAssistants(
+            prev.map((a) => {
+              if (a.id !== aid) return a;
+              const unreadDelta = msg.role === 'assistant' && !isViewing ? 1 : 0;
+              return {
+                ...a,
+                last_seq: Math.max(a.last_seq, msg.seq),
+                last_message: msg,
+                last_message_at: msg.created_at,
+                unread_count: isViewing ? 0 : a.unread_count + unreadDelta,
+              };
+            }),
+          );
+          schedulePersistAssistants(sorted);
+          return sorted;
+        });
+
+        if (isViewing && msg.seq > 0) {
+          wsRef.current?.sendAckRead(aid, msg.seq);
+        }
+        return;
+      }
+
+      if (evt.type === 'assistant.status' && aid) {
+        const status = (data.status as AssistantStatus | undefined) ?? 'idle';
+        setAssistants((prev) => prev.map((a) => (a.id === aid ? { ...a, status } : a)));
+        if (status === 'idle') {
+          setActiveRuns((prev) => {
+            if (!prev[aid]) return prev;
+            const next = { ...prev };
+            delete next[aid];
+            return next;
+          });
+        }
+        return;
+      }
+
+      if (evt.type === 'assistant.unread_updated' && aid) {
+        const unread = typeof data.unread_count === 'number' ? data.unread_count : undefined;
+        const readSeq = typeof data.last_read_seq === 'number' ? data.last_read_seq : undefined;
+        setAssistants((prev) => {
+          const updated = prev.map((a) =>
+            a.id === aid
+              ? {
+                  ...a,
+                  unread_count: unread ?? a.unread_count,
+                  last_read_seq: readSeq ?? a.last_read_seq,
+                }
+              : a,
+          );
+          schedulePersistAssistants(updated);
+          return updated;
+        });
+        return;
+      }
+
+      if (evt.type === 'run.started' && aid) {
+        const runId = typeof data.run_id === 'string' ? data.run_id : '';
+        if (runId) {
+          setActiveRuns((prev) => ({ ...prev, [aid]: { runId, toolName: null } }));
+        }
+        return;
+      }
+
+      if (evt.type === 'run.tool.started' && aid) {
+        const toolName = typeof data.tool_name === 'string' ? data.tool_name : null;
+        const runId = typeof data.run_id === 'string' ? data.run_id : '';
+        setActiveRuns((prev) => ({
+          ...prev,
+          [aid]: { runId: runId || prev[aid]?.runId || '', toolName },
+        }));
+        return;
+      }
+
+      if (evt.type === 'run.tool.finished' && aid) {
+        setActiveRuns((prev) => {
+          if (!prev[aid]) return prev;
+          return { ...prev, [aid]: { ...prev[aid], toolName: null } };
+        });
+        return;
+      }
+
+      if (
+        (evt.type === 'run.completed' ||
+          evt.type === 'run.failed' ||
+          evt.type === 'run.cancelled' ||
+          evt.type === 'run.force_stopped') &&
+        aid
+      ) {
         setActiveRuns((prev) => {
           if (!prev[aid]) return prev;
           const next = { ...prev };
           delete next[aid];
           return next;
         });
+        setAssistants((prev) => prev.map((a) => (a.id === aid ? { ...a, status: 'idle' } : a)));
       }
-      return;
-    }
-
-    if (evt.type === 'assistant.unread_updated' && aid) {
-      const unread = typeof data.unread_count === 'number' ? data.unread_count : undefined;
-      const readSeq = typeof data.last_read_seq === 'number' ? data.last_read_seq : undefined;
-      setAssistants((prev) =>
-        prev.map((a) =>
-          a.id === aid
-            ? {
-                ...a,
-                unread_count: unread ?? a.unread_count,
-                last_read_seq: readSeq ?? a.last_read_seq,
-              }
-            : a,
-        ),
-      );
-      return;
-    }
-
-    if (evt.type === 'run.started' && aid) {
-      const runId = typeof data.run_id === 'string' ? data.run_id : '';
-      if (runId) {
-        setActiveRuns((prev) => ({ ...prev, [aid]: { runId, toolName: null } }));
-      }
-      return;
-    }
-
-    if (evt.type === 'run.tool.started' && aid) {
-      const toolName = typeof data.tool_name === 'string' ? data.tool_name : null;
-      const runId = typeof data.run_id === 'string' ? data.run_id : '';
-      setActiveRuns((prev) => ({
-        ...prev,
-        [aid]: { runId: runId || prev[aid]?.runId || '', toolName },
-      }));
-      return;
-    }
-
-    if (evt.type === 'run.tool.finished' && aid) {
-      setActiveRuns((prev) => {
-        if (!prev[aid]) return prev;
-        return { ...prev, [aid]: { ...prev[aid], toolName: null } };
-      });
-      return;
-    }
-
-    if (
-      (evt.type === 'run.completed' ||
-        evt.type === 'run.failed' ||
-        evt.type === 'run.cancelled' ||
-        evt.type === 'run.force_stopped') &&
-      aid
-    ) {
-      setActiveRuns((prev) => {
-        if (!prev[aid]) return prev;
-        const next = { ...prev };
-        delete next[aid];
-        return next;
-      });
-      setAssistants((prev) =>
-        prev.map((a) => (a.id === aid ? { ...a, status: 'idle' } : a)),
-      );
-    }
-  }, []);
+    },
+    [schedulePersistAssistants, schedulePersistMessages],
+  );
 
   useEffect(() => {
     if (!user) {
+      clearPendingPersistTimers();
       wsRef.current?.stop();
       wsRef.current = null;
       setActiveNotificationChatId(null);
@@ -277,13 +367,56 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const uid = user.id;
     let active = true;
+    let cachedMessagesMap: Record<string, Message[]> | null = null;
+    let serverAssistantsList: Assistant[] | null = null;
+
+    const reconcileCachedGap = () => {
+      if (!active || !cachedMessagesMap || !serverAssistantsList) return;
+      const hasCachedGap = serverAssistantsList.some((a) => {
+        const localMsgs = cachedMessagesMap?.[a.id];
+        if (!localMsgs || localMsgs.length === 0) return false;
+        const localMax = localMsgs.reduce((acc, m) => Math.max(acc, m.seq), 0);
+        return localMax < a.last_seq;
+      });
+      if (hasCachedGap) {
+        void syncMissedDeltas(serverAssistantsList, cachedMessagesMap);
+      }
+    };
+
+    // 1. 秒开渲染本地缓存的助手列表与各助手最近 60 条消息
+    loadChatCache(uid)
+      .then((cached) => {
+        if (!active) return;
+        cachedMessagesMap = cached.messagesByAssistant;
+        if (!serverAssistantsList && cached.assistants.length > 0) {
+          setAssistants(sortAssistants(cached.assistants));
+        }
+        const cachedMsgIds = Object.keys(cached.messagesByAssistant);
+        if (cachedMsgIds.length > 0) {
+          setMessagesByAssistant((prev) => {
+            const next = { ...prev };
+            for (const aid of cachedMsgIds) {
+              next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
+            }
+            return next;
+          });
+        }
+        reconcileCachedGap();
+      })
+      .catch(() => undefined);
+
+    // 2. 并发拉取权威 Bootstrap，并在存在本地消息缺口时静默触发 Delta 补齐
     yukiApi
       .syncBootstrap()
       .then((payload) => {
-        if (active) {
-          setAssistants(sortAssistants(payload.assistants ?? []));
-        }
+        if (!active) return;
+        const sorted = sortAssistants(payload.assistants ?? []);
+        serverAssistantsList = sorted;
+        setAssistants(sorted);
+        void saveAssistantsCache(uid, sorted);
+        reconcileCachedGap();
       })
       .catch(() => undefined);
 
@@ -299,12 +432,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        ws.ensureAlive();
         void syncMissedDeltas();
       }
     });
 
     return () => {
       active = false;
+      clearPendingPersistTimers();
       appSub.remove();
       ws.stop();
       wsRef.current = null;
@@ -313,20 +448,27 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setActiveRuns({});
       setWsState('disconnected');
     };
-  }, [user, handleWsEvent, syncMissedDeltas]);
+  }, [user, handleWsEvent, syncMissedDeltas, clearPendingPersistTimers]);
 
-  const loadMessages = useCallback(async (assistantId: string, beforeSeq?: number) => {
-    const res = await yukiApi.listMessages(assistantId, {
-      before_seq: beforeSeq,
-      limit: 40,
-    });
-    const list = res.items ?? [];
-    setMessagesByAssistant((prev) => ({
-      ...prev,
-      [assistantId]: mergeMessages(prev[assistantId] ?? [], list),
-    }));
-    return list;
-  }, []);
+  const loadMessages = useCallback(
+    async (assistantId: string, beforeSeq?: number) => {
+      const res = await yukiApi.listMessages(assistantId, {
+        before_seq: beforeSeq,
+        limit: 40,
+      });
+      const list = res.items ?? [];
+      setMessagesByAssistant((prev) => {
+        const merged = mergeMessages(prev[assistantId] ?? [], list);
+        schedulePersistMessages(assistantId, merged);
+        return {
+          ...prev,
+          [assistantId]: merged,
+        };
+      });
+      return list;
+    },
+    [schedulePersistMessages],
+  );
 
   const sendMessage = useCallback(
     async (assistantId: string, text: string, parts?: MessagePart[], replyToSeq?: number) => {
@@ -363,12 +505,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           parts,
           reply_to_seq: replyToSeq,
         });
-        setMessagesByAssistant((prev) => ({
-          ...prev,
-          [assistantId]: mergeMessages(prev[assistantId] ?? [], [persisted]),
-        }));
-        setAssistants((prev) =>
-          sortAssistants(
+        setMessagesByAssistant((prev) => {
+          const merged = mergeMessages(prev[assistantId] ?? [], [persisted]);
+          schedulePersistMessages(assistantId, merged);
+          return {
+            ...prev,
+            [assistantId]: merged,
+          };
+        });
+        setAssistants((prev) => {
+          const sorted = sortAssistants(
             prev.map((a) =>
               a.id === assistantId
                 ? {
@@ -379,8 +525,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                   }
                 : a,
             ),
-          ),
-        );
+          );
+          schedulePersistAssistants(sorted);
+          return sorted;
+        });
         return persisted;
       } catch (err) {
         setMessagesByAssistant((prev) => ({
@@ -392,7 +540,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [messagesByAssistant, user?.id],
+    [messagesByAssistant, user?.id, schedulePersistAssistants, schedulePersistMessages],
   );
 
   const retryMessage = useCallback(
@@ -414,10 +562,14 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           parts: failed.parts,
           reply_to_seq: failed.reply_to_seq ?? undefined,
         });
-        setMessagesByAssistant((prev) => ({
-          ...prev,
-          [assistantId]: mergeMessages(prev[assistantId] ?? [], [persisted]),
-        }));
+        setMessagesByAssistant((prev) => {
+          const merged = mergeMessages(prev[assistantId] ?? [], [persisted]);
+          schedulePersistMessages(assistantId, merged);
+          return {
+            ...prev,
+            [assistantId]: merged,
+          };
+        });
       } catch {
         setMessagesByAssistant((prev) => ({
           ...prev,
@@ -427,21 +579,26 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }));
       }
     },
-    [messagesByAssistant],
+    [messagesByAssistant, schedulePersistMessages],
   );
 
-  const markRead = useCallback((assistantId: string, seq: number) => {
-    if (seq <= 0) return;
-    setAssistants((prev) =>
-      prev.map((a) =>
-        a.id === assistantId
-          ? { ...a, last_read_seq: Math.max(a.last_read_seq, seq), unread_count: 0 }
-          : a,
-      ),
-    );
-    wsRef.current?.sendAckRead(assistantId, seq);
-    yukiApi.markRead(assistantId, seq).catch(() => undefined);
-  }, []);
+  const markRead = useCallback(
+    (assistantId: string, seq: number) => {
+      if (seq <= 0) return;
+      setAssistants((prev) => {
+        const updated = prev.map((a) =>
+          a.id === assistantId
+            ? { ...a, last_read_seq: Math.max(a.last_read_seq, seq), unread_count: 0 }
+            : a,
+        );
+        schedulePersistAssistants(updated);
+        return updated;
+      });
+      wsRef.current?.sendAckRead(assistantId, seq);
+      yukiApi.markRead(assistantId, seq).catch(() => undefined);
+    },
+    [schedulePersistAssistants],
+  );
 
   const cancelActiveRun = useCallback(
     async (assistantId: string) => {
@@ -452,24 +609,44 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [activeRuns],
   );
 
-  const upsertAssistantLocal = useCallback((assistant: Assistant) => {
-    setAssistants((prev) => {
-      const exists = prev.some((a) => a.id === assistant.id);
-      const next = exists
-        ? prev.map((a) => (a.id === assistant.id ? { ...a, ...assistant } : a))
-        : [assistant, ...prev];
-      return sortAssistants(next);
-    });
-  }, []);
+  const upsertAssistantLocal = useCallback(
+    (assistant: Assistant) => {
+      setAssistants((prev) => {
+        const exists = prev.some((a) => a.id === assistant.id);
+        const next = exists
+          ? prev.map((a) => (a.id === assistant.id ? { ...a, ...assistant } : a))
+          : [assistant, ...prev];
+        const sorted = sortAssistants(next);
+        schedulePersistAssistants(sorted);
+        return sorted;
+      });
+    },
+    [schedulePersistAssistants],
+  );
 
-  const removeAssistantLocal = useCallback((assistantId: string) => {
-    setAssistants((prev) => prev.filter((a) => a.id !== assistantId));
-    setMessagesByAssistant((prev) => {
-      const next = { ...prev };
-      delete next[assistantId];
-      return next;
-    });
-  }, []);
+  const removeAssistantLocal = useCallback(
+    (assistantId: string) => {
+      const pendingTimer = msgSaveTimersRef.current.get(assistantId);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        msgSaveTimersRef.current.delete(assistantId);
+      }
+      if (userIdRef.current) {
+        void deleteAssistantMessagesCache(userIdRef.current, assistantId);
+      }
+      setAssistants((prev) => {
+        const filtered = prev.filter((a) => a.id !== assistantId);
+        schedulePersistAssistants(filtered);
+        return filtered;
+      });
+      setMessagesByAssistant((prev) => {
+        const next = { ...prev };
+        delete next[assistantId];
+        return next;
+      });
+    },
+    [schedulePersistAssistants],
+  );
 
   const totalUnread = useMemo(
     () => assistants.reduce((sum, a) => sum + (a.archived ? 0 : Math.max(0, a.unread_count || 0)), 0),

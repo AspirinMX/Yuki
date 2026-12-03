@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -15,6 +16,7 @@ import {
   saveCachedUser,
 } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
+import { clearUserChatCache } from '@/lib/storage/chat-cache';
 import type { User, UserSettings } from '@/lib/types/api';
 
 interface AuthContextValue {
@@ -37,9 +39,18 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const userIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    userIdRef.current = user?.id ?? null;
+  }, [user?.id]);
 
   useEffect(() => {
     registerSessionExpiredHandler(() => {
+      const uid = userIdRef.current;
+      if (uid) {
+        void clearUserChatCache(uid);
+      }
       setUser(null);
     });
     return () => registerSessionExpiredHandler(null);
@@ -97,8 +108,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    const uid = userIdRef.current;
     await yukiApi.logout().catch(() => undefined);
     await clearAuthSession();
+    if (uid) {
+      await clearUserChatCache(uid);
+    }
     setUser(null);
   }, []);
 
