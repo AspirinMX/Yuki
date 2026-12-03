@@ -64,22 +64,30 @@ function resolveAndroidFontPatch(style: StyleProp<TextStyle>): TextStyle {
  * 3. 结合原生 `styles.xml`（关闭 `elegantTextHeight` / `useLocalePreferredLineHeightForMinimum` / `fallbackLineSpacing`），
  *    保证 `TextLayoutManager` 与 `ReactEditText` 的真实行高严格一致。
  */
+const OMITTED_ANDROID_INPUT_KEYS = new Set([
+  'lineHeight',
+  'padding',
+  'paddingHorizontal',
+  'paddingVertical',
+  'paddingStart',
+  'paddingEnd',
+]);
+
 function buildAndroidInputStyle(style: StyleProp<TextStyle>): TextStyle {
   const flat: TextStyle = StyleSheet.flatten(style) ?? {};
-  const next: TextStyle = { ...flat };
-  delete next.lineHeight;
-  delete next.padding;
-  delete next.paddingHorizontal;
-  delete next.paddingVertical;
-  delete next.paddingStart;
-  delete next.paddingEnd;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(flat)) {
+    if (!OMITTED_ANDROID_INPUT_KEYS.has(key)) {
+      next[key] = value;
+    }
+  }
 
   const pad = typeof flat.padding === 'number' ? flat.padding : 0;
   const padH = typeof flat.paddingHorizontal === 'number' ? flat.paddingHorizontal : pad;
   const padV = typeof flat.paddingVertical === 'number' ? flat.paddingVertical : pad;
 
   return {
-    ...next,
+    ...(next as TextStyle),
     ...resolveAndroidFontPatch(flat),
     paddingTop: flat.paddingTop ?? padV,
     paddingBottom: flat.paddingBottom ?? padV,
