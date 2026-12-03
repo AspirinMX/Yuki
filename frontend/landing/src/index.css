@@ -1,0 +1,253 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Geist', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    --ease-weighted: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans);
+    background-color: #ffffff;
+    color: #111827;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  a,
+  button {
+    font-family: inherit;
+  }
+}
+
+/* Named Typography Styles (Tailwind scale steps, no italics, capped at semibold) */
+.heading-1 {
+  @apply text-3xl sm:text-5xl lg:text-6xl font-light tracking-[0.06em];
+  line-height: 1.24;
+  text-wrap: balance;
+}
+
+.heading-3 {
+  @apply text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight;
+  text-wrap: balance;
+}
+
+.title-2 {
+  @apply text-base sm:text-lg font-normal;
+  text-wrap: pretty;
+}
+
+.title-3 {
+  @apply text-base font-medium;
+}
+
+.title-4 {
+  @apply text-sm font-medium;
+}
+
+.body-3 {
+  @apply text-base font-normal;
+  text-wrap: pretty;
+}
+
+.button-lg {
+  @apply text-base sm:text-xl font-medium;
+}
+
+.button-md {
+  @apply text-base font-semibold;
+}
+
+.button-sm {
+  @apply text-sm font-semibold;
+}
+
+.caption-1 {
+  @apply text-sm font-medium;
+}
+
+.caption-2 {
+  @apply text-sm font-normal;
+}
+
+.caption-4 {
+  @apply text-xs font-medium;
+}
+
+.caption-5 {
+  @apply text-xs font-normal;
+}
+
+/* WebGL / Video Aurora Fluted-Glass Stage */
+.fluted-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background-color: #1248c8;
+}
+
+/* Native DOM <video> fallback when remote video host omits CORS headers */
+.aurora-video-blur {
+  filter: blur(45px);
+  transform: scale(1.22) translate3d(0, 3%, 0);
+  pointer-events: none;
+}
+
+.aurora-glass-strips {
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 0px,
+    rgba(0, 0, 0, 0.08) 48px
+  );
+}
+
+.bg-spotlight-beam {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 340px;
+  height: 340px;
+  border-radius: 9999px;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(204, 240, 255, 0.1) 36%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  will-change: transform, opacity;
+}
+
+/* Compact GPU-only foreground spotlight glaze (240px, fades cleanly to 0 when idle) */
+.fg-spotlight-glaze {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 240px;
+  height: 240px;
+  border-radius: 9999px;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(204, 240, 255, 0.06) 42%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  will-change: transform, opacity;
+}
+
+/* Balanced Hero Headline Optical Glare / Halation (柔和明亮眩光) */
+.hero-glare-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.hero-glare-bloom-soft {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  color: rgba(235, 247, 255, 0.82);
+  filter: blur(11px);
+  opacity: 0.54;
+}
+
+.hero-glare-text {
+  position: relative;
+  color: #ffffff;
+  text-shadow:
+    0 0 5px rgba(255, 255, 255, 0.82),
+    0 0 18px rgba(220, 244, 255, 0.64),
+    0 0 40px rgba(145, 212, 255, 0.4),
+    0 0 72px rgba(165, 160, 255, 0.22);
+}
+
+.hero-subtitle-glare {
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow:
+    0 0 10px rgba(255, 255, 255, 0.4),
+    0 0 22px rgba(150, 218, 255, 0.22),
+    0 1px 8px rgba(14, 28, 72, 0.18);
+}
+
+/* Frosted tactile pill button (zero live backdrop-filter over animating WebGL canvas) */
+.hero-pill-cta {
+  background-color: rgba(244, 247, 253, 0.94);
+  color: #111827;
+  box-shadow:
+    0 12px 30px rgba(14, 26, 66, 0.2),
+    0 0 18px rgba(210, 238, 255, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+  transition:
+    transform 300ms var(--ease-weighted),
+    background-color 300ms var(--ease-weighted),
+    box-shadow 300ms var(--ease-weighted);
+}
+
+.hero-pill-cta:hover {
+  background-color: #ffffff;
+  transform: translateY(-2px);
+  box-shadow:
+    0 18px 40px rgba(14, 26, 66, 0.26),
+    0 0 24px rgba(220, 244, 255, 0.24),
+    inset 0 1px 0 #ffffff;
+}
+
+.hero-pill-cta:active {
+  transform: scale(0.98);
+}
+
+/* Weighted entrance transitions (transform + opacity only) */
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-hero-1 {
+  animation: hero-rise 650ms var(--ease-weighted) both;
+}
+
+.animate-hero-2 {
+  animation: hero-rise 650ms var(--ease-weighted) 90ms both;
+}
+
+.animate-hero-3 {
+  animation: hero-rise 650ms var(--ease-weighted) 180ms both;
+}
+
+.animate-hero-4 {
+  animation: hero-rise 650ms var(--ease-weighted) 260ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hero-1,
+  .animate-hero-2,
+  .animate-hero-3,
+  .animate-hero-4 {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .hero-pill-cta,
+  .hero-pill-cta:hover,
+  .hero-pill-cta:active {
+    transform: none;
+    transition: background-color 200ms ease, opacity 200ms ease;
+  }
+}
