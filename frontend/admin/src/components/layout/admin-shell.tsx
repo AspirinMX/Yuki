@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Avatar,
@@ -185,9 +186,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
             className="flex h-14 items-center gap-2.5 border-b border-[var(--admin-border-subtle)] px-4"
             style={{ justifyContent: collapsed ? 'center' : 'flex-start' }}
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[rgb(var(--arcoblue-6))] text-sm font-semibold text-white">
-              Y
-            </div>
+            <Image
+              src="/logo.svg"
+              alt="Yuki"
+              width={28}
+              height={28}
+              unoptimized
+              className="h-7 w-7 shrink-0 rounded-md object-cover"
+            />
             {!collapsed && (
               <span className="truncate text-[15px] font-semibold text-[var(--color-text-1)]">
                 Yuki 管理后台

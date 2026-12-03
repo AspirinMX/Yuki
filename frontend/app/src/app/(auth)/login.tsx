@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
@@ -12,6 +12,8 @@ import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+
+const YUKI_LOGO = require('../../../assets/images/icon.png');
 
 export default function LoginScreen() {
   const { palette } = useAppTheme();
@@ -53,9 +55,11 @@ export default function LoginScreen() {
           ]}
         >
           <View style={styles.brandBlock}>
-            <View style={[styles.logoMark, { backgroundColor: palette.accent }]}>
-              <Text style={styles.logoLetter}>Y</Text>
-            </View>
+            <Image
+              source={YUKI_LOGO}
+              style={styles.logoImage}
+              accessibilityLabel="Yuki"
+            />
             <Text style={[styles.title, { color: palette.text }]}>Yuki</Text>
           </View>
 
@@ -125,17 +129,10 @@ const styles = StyleSheet.create({
     marginBottom: 32,
     gap: 12,
   },
-  logoMark: {
-    width: 64,
-    height: 64,
+  logoImage: {
+    width: 68,
+    height: 68,
     borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoLetter: {
-    color: '#FFFFFF',
-    fontSize: 30,
-    fontWeight: '800',
   },
   title: {
     fontSize: 30,

@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, Card, Form, Input, Message } from '@arco-design/web-react';
@@ -45,9 +46,14 @@ export function LoginView() {
         bodyStyle={{ padding: '32px 28px' }}
       >
         <div className="mb-7 flex flex-col items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[rgb(var(--arcoblue-6))] text-lg font-semibold text-white">
-            Y
-          </div>
+          <Image
+            src="/logo.svg"
+            alt="Yuki"
+            width={44}
+            height={44}
+            unoptimized
+            className="h-11 w-11 rounded-[10px] object-cover"
+          />
           <h1 className="m-0 text-xl font-semibold text-[var(--color-text-1)]">Yuki 管理后台</h1>
         </div>
 

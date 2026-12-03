@@ -498,3 +498,37 @@
 #### 距离架构设计提案与完整交付的差距
 1. **Android 真机端到端验收与 APK 重编**：与 Round 10/11 一并，下次联调时执行 `pnpm --dir frontend/app android` 重编安装 `app.pagefault.yuki` 并实机验证注册兴趣卡片动效、好友主动发消息 + `web_sources` 链接芯片展示及推送点击跳转。
 2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11 记录，留待后续批次补齐。
+
+---
+
+### Round 13（全量替换 App 品牌 Logo、启动屏、Android 自适应图标与登录标识）— 2026-12-03
+
+#### 本轮计划（Plan）
+统一基于仓库 `assets/logo.svg` 替换客户端全链路图标与界面 Logo：
+1. **Expo 通用与双端静态图标资源（`frontend/app/assets/images/` & `app.json`）**：
+   - 生成并替换 `icon.png`（1024×1024）、`favicon.png`（48×48）、`splash-icon.png`（512×512 圆角徽标）；
+   - 按 Android Adaptive Icon 安全区规范生成 `android-icon-background.png`（512×512 天空蓝渐变底）、`android-icon-foreground.png`（512×512 透明底雪球前景，确保双目完整落在 66% 安全区内）与 `android-icon-monochrome.png`（432×432 Android 13+ 主题单色镂空前景）；
+   - 更新 `frontend/app/app.json`：移除默认 Expo 模板 `ios.icon`（`./assets/expo.icon`）以使 iOS 统一复用新 `icon.png`，并将 `android.adaptiveIcon.backgroundColor` 对齐为 `#74C1FF`。
+2. **本地 Android 原生资源同步（`frontend/app/android/app/src/main/res/`，gitignore 忽略）**：
+   - 同步更新全套 `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.webp` 与 `drawable-*/splashscreen_logo.png`，确保无需重新 prebuild 即可在下次构建直接生效。
+3. **App 内品牌标识组件**：
+   - 更新 `frontend/app/src/app/(auth)/login.tsx`，将原纯色字母 `Y` 占位框替换为 `assets/images/icon.png`（同心圆角、无描边）。
+4. **验证**：视觉抽检生成图标、执行 `tsc --noEmit` 与 `eslint src`。
+
+#### 本轮改动
+1. **Expo 双端静态图标与配置替换**：
+   - 基于 `assets/logo.svg` 生成并替换 [icon.png](../../frontend/app/assets/images/icon.png)（1024×1024）、[favicon.png](../../frontend/app/assets/images/favicon.png)（48×48 圆角）、[splash-icon.png](../../frontend/app/assets/images/splash-icon.png)（512×512 圆角）；
+   - 按 Android Adaptive Icon 安全区规范生成并替换 [android-icon-background.png](../../frontend/app/assets/images/android-icon-background.png)（512×512 天空蓝渐变底）、[android-icon-foreground.png](../../frontend/app/assets/images/android-icon-foreground.png)（512×512 透明底雪球前景，双目完整居中于 66% 安全圆）与 [android-icon-monochrome.png](../../frontend/app/assets/images/android-icon-monochrome.png)（432×432 Android 13+ 主题单色镂空前景，并视觉复核无裁剪瑕疵）；
+   - 更新 [app.json](../../frontend/app/app.json)：移除默认 `ios.icon: "./assets/expo.icon"` 以使 iOS 统一使用新 `icon.png`，并将 `android.adaptiveIcon.backgroundColor` 对齐 `#74C1FF`、`expo-splash-screen.imageWidth` 调整为 `96`。
+2. **本地 Android 原生资源同步（gitignore 目录）**：
+   - 同步刷新 `frontend/app/android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.webp`、`drawable-*/splashscreen_logo.png` 与 `values/colors.xml`（`iconBackground = #74C1FF`）。
+3. **App 内登录页 Logo 替换**：
+   - 更新 [(auth)/login.tsx](../../frontend/app/src/app/(auth)/login.tsx)：将原蓝色字母 `Y` 占位框替换为 `assets/images/icon.png`（68×68、18px 圆角、无描边）。
+4. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 视觉抽检 `android-icon-foreground.png`、`android-icon-monochrome.png`、`splash-icon.png`、`splashscreen_logo.png`：**PASS**。
+
+#### 距离架构设计提案与完整交付的差距
+1. **Android 真机重编安装验收**：需在下次真机联调执行 `pnpm --dir frontend/app android` 重新打包安装 `app.pagefault.yuki`，实机确认桌面圆角/圆形/主题图标与 Android 12+ 启动屏视觉效果（服务按约定保持停机）。
+2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11/12 记录，留待后续批次补齐。

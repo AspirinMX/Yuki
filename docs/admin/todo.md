@@ -130,3 +130,31 @@
 #### 距离架构设计提案与规范的差距
 1. **一键从上游导入模型目录**：当前支持手动添加模型与测试连接时展示发现模型数，后续可增加“从上游 `/models` 列表勾选批量导入”快捷弹窗以进一步减少手工录入。
 2. **浏览器自动化 E2E 测试**：同 Round 2，待后续引入 Playwright 覆盖交互回归。
+
+---
+
+### Round 4（全量替换管理后台品牌 Logo 与 Favicon）— 2026-12-03
+
+#### 本轮计划（Plan）
+统一基于仓库 `assets/logo.svg` 替换管理后台全部品牌标识与浏览器图标：
+1. **静态品牌与图标资源**：
+   - 复制 `assets/logo.svg` 至 `frontend/admin/public/logo.svg` 与 `frontend/admin/src/app/icon.svg`；
+   - 由 `assets/logo.svg` 生成多分辨率（16×16、32×32、48×48）`frontend/admin/src/app/favicon.ico` 替换默认 Next.js 图标。
+2. **控制台与登录页 Logo 替换**：
+   - 更新 `frontend/admin/src/components/layout/admin-shell.tsx`（侧栏折叠/展开顶部品牌标志）与 `frontend/admin/src/features/auth/login-view.tsx`（登录卡片顶部品牌标志），将原字母 `Y` 占位块替换为 `/logo.svg`。
+3. **验证**：执行 `tsc --noEmit`、`eslint` 与 `next build` 全量通过。
+
+#### 本轮改动
+1. **静态品牌与图标资源替换**：
+   - 同步 `assets/logo.svg` 至 [public/logo.svg](../../frontend/admin/public/logo.svg) 与 [src/app/icon.svg](../../frontend/admin/src/app/icon.svg)；
+   - 基于 `assets/logo.svg` 重新生成多分辨率（16×16、32×32、48×48）圆角 [src/app/favicon.ico](../../frontend/admin/src/app/favicon.ico) 替换默认 Next.js 图标。
+2. **界面品牌 Logo 替换**：
+   - 更新 [admin-shell.tsx](../../frontend/admin/src/components/layout/admin-shell.tsx) 侧栏顶部与 [login-view.tsx](../../frontend/admin/src/features/auth/login-view.tsx) 登录卡片顶部，将字母 `Y` 占位块替换为 `next/image` 渲染的 `/logo.svg`（`unoptimized` 保持 SVG 矢量清晰）。
+3. **验证结果**：
+   - `pnpm --dir frontend/admin exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/admin lint`：**PASS**（0 errors, 0 warnings）
+   - `pnpm --dir frontend/admin build`：**PASS**（18/18 路由构建通过，含 `/icon.svg`）。
+
+#### 距离架构设计提案与规范的差距
+1. **一键从上游导入模型目录**：同 Round 3。
+2. **浏览器自动化 E2E 测试**：同 Round 2/3，待后续引入 Playwright 覆盖交互回归。
