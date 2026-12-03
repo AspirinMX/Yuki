@@ -71,6 +71,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.POST("/auth/ws-ticket", ah.issueWSTicket)
 		authed.GET("/me", ah.getMe)
 		authed.PATCH("/me", ah.updateMe)
+		authed.GET("/interests", ah.listInterests)
 		authed.PUT("/devices/:device_id/push-token", ah.upsertPushToken)
 
 		authed.GET("/sync/bootstrap", ch.syncBootstrap)

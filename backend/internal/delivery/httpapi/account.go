@@ -11,6 +11,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 )
 
 type accountHandler struct {
@@ -111,6 +112,10 @@ func (h *accountHandler) updateMe(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, u)
+}
+
+func (h *accountHandler) listInterests(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"items": proactive.InterestCatalog()})
 }
 
 func (h *accountHandler) upsertPushToken(c *gin.Context) {

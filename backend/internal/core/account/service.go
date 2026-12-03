@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/pkg/crypto"
 	"github.com/AspirinMX/yuki/pkg/id"
 	"github.com/AspirinMX/yuki/pkg/pagination"
@@ -53,15 +54,16 @@ func NewService(repo Repository, tickets TicketStore, cfg Config) *Service {
 
 // RegisterInput carries required invite-code registration fields.
 type RegisterInput struct {
-	Email       string `json:"email"`
-	Username    string `json:"username"`
-	Password    string `json:"password"`
-	DisplayName string `json:"display_name"`
-	InviteCode  string `json:"invite_code"`
-	DeviceID    string `json:"device_id"`
-	DeviceName  string `json:"device_name"`
-	Platform    string `json:"platform"`
-	Timezone    string `json:"timezone"`
+	Email       string   `json:"email"`
+	Username    string   `json:"username"`
+	Password    string   `json:"password"`
+	DisplayName string   `json:"display_name"`
+	InviteCode  string   `json:"invite_code"`
+	DeviceID    string   `json:"device_id"`
+	DeviceName  string   `json:"device_name"`
+	Platform    string   `json:"platform"`
+	Timezone    string   `json:"timezone"`
+	Interests   []string `json:"interests,omitempty"`
 }
 
 // Register creates a new user after atomically redeeming a valid invite code.
@@ -94,6 +96,15 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 		displayName = username
 	}
 	now := time.Now().UTC()
+	settings := UserSettings{
+		Timezone: tz,
+		Locale:   "zh-CN",
+	}
+	if normalized := proactive.NormalizeInterests(in.Interests); len(normalized) > 0 {
+		done := true
+		settings.Interests = normalized
+		settings.OnboardingCompleted = &done
+	}
 	u := User{
 		ID:            id.New(),
 		Email:         email,
@@ -103,7 +114,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 		Role:          RoleUser,
 		Status:        StatusActive,
 		InvitedByCode: code,
-		Settings:      UserSettings{Timezone: tz, Locale: "zh-CN"},
+		Settings:      settings,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
@@ -271,9 +282,39 @@ func (s *Service) GetMe(ctx context.Context, userID uuid.UUID) (User, error) {
 	return s.repo.GetUserByID(ctx, userID)
 }
 
-// UpdateMe updates display name, avatar, or settings for the authenticated user.
+// UpdateMe updates display name, avatar, or merges partial settings for the authenticated user.
 func (s *Service) UpdateMe(ctx context.Context, userID uuid.UUID, displayName *string, avatarAssetID *uuid.UUID, settings *UserSettings) (User, error) {
-	return s.repo.UpdateUserProfile(ctx, userID, displayName, avatarAssetID, settings)
+	var mergedSettings *UserSettings
+	if settings != nil {
+		existing, err := s.repo.GetUserByID(ctx, userID)
+		if err != nil {
+			return User{}, err
+		}
+		merged := existing.Settings
+		if tz := strings.TrimSpace(settings.Timezone); tz != "" {
+			merged.Timezone = tz
+		}
+		if loc := strings.TrimSpace(settings.Locale); loc != "" {
+			merged.Locale = loc
+		}
+		if settings.Interests != nil {
+			normalized := proactive.NormalizeInterests(settings.Interests)
+			if normalized == nil {
+				normalized = []string{}
+			}
+			merged.Interests = normalized
+		}
+		if settings.OnboardingCompleted != nil {
+			v := *settings.OnboardingCompleted
+			merged.OnboardingCompleted = &v
+		}
+		if settings.ProactiveEnabled != nil {
+			v := *settings.ProactiveEnabled
+			merged.ProactiveEnabled = &v
+		}
+		mergedSettings = &merged
+	}
+	return s.repo.UpdateUserProfile(ctx, userID, displayName, avatarAssetID, mergedSettings)
 }
 
 // UpsertPushToken binds or removes an Expo Push Token for a user's device.

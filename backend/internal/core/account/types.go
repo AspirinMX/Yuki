@@ -15,10 +15,19 @@ const (
 	StatusSuspended = "suspended"
 )
 
-// UserSettings stores per-user non-billing preferences such as timezone and locale.
+// UserSettings stores per-user non-billing preferences such as timezone, locale,
+// onboarding interest cards, and proactive friend chat preferences.
 type UserSettings struct {
-	Timezone string `json:"timezone,omitempty"`
-	Locale   string `json:"locale,omitempty"`
+	Timezone            string   `json:"timezone,omitempty"`
+	Locale              string   `json:"locale,omitempty"`
+	Interests           []string `json:"interests,omitempty"`
+	OnboardingCompleted *bool    `json:"onboarding_completed,omitempty"`
+	ProactiveEnabled    *bool    `json:"proactive_enabled,omitempty"`
+}
+
+// IsProactiveEnabled reports whether spontaneous friend chat and news sharing are enabled (default true).
+func (s UserSettings) IsProactiveEnabled() bool {
+	return s.ProactiveEnabled == nil || *s.ProactiveEnabled
 }
 
 // User is the canonical account entity.

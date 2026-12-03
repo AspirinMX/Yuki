@@ -72,8 +72,13 @@ paths:
       responses: { "200": { description: User profile } }
     patch:
       security: [{ bearerAuth: [] }]
-      summary: Update profile and timezone/locale settings
+      summary: Update profile, timezone/locale, onboarding interest cards, and proactive chat preferences
       responses: { "200": { description: Updated profile } }
+  /api/v1/interests:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List canonical user interest topics mapped to self-hosted NewsNow sources
+      responses: { "200": { description: Interest topic catalog } }
   /api/v1/devices/{device_id}/push-token:
     put:
       security: [{ bearerAuth: [] }]

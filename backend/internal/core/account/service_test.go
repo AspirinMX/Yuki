@@ -371,3 +371,55 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 }
+
+func TestUpdateMeMergesUserSettingsAndNormalizesInterests(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemAccountRepo()
+	svc := account.NewService(repo, &memTickets{}, account.Config{
+		JWTSecret: "test-jwt-secret-must-be-long-enough",
+	})
+
+	_, err := svc.CreateInviteCodes(ctx, id.New(), account.CreateInviteCodesInput{Code: "YUKI-MERGE-1"})
+	require.NoError(t, err)
+
+	tokens, err := svc.Register(ctx, account.RegisterInput{
+		Email:      "merge@example.com",
+		Username:   "mergeuser",
+		Password:   "secret123",
+		InviteCode: "YUKI-MERGE-1",
+		Timezone:   "Asia/Tokyo",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Tokyo", tokens.User.Settings.Timezone)
+	require.True(t, tokens.User.Settings.IsProactiveEnabled())
+
+	done := true
+	updated, err := svc.UpdateMe(ctx, tokens.User.ID, nil, nil, &account.UserSettings{
+		Interests:           []string{"tech_ai", "unknown_topic", "tech_ai", "finance"},
+		OnboardingCompleted: &done,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "Asia/Tokyo", updated.Settings.Timezone)
+	require.Equal(t, "zh-CN", updated.Settings.Locale)
+	require.Equal(t, []string{"tech_ai", "finance"}, updated.Settings.Interests)
+	require.NotNil(t, updated.Settings.OnboardingCompleted)
+	require.True(t, *updated.Settings.OnboardingCompleted)
+
+	// Partial update toggling proactive_enabled must preserve interests and timezone.
+	disabled := false
+	updated2, err := svc.UpdateMe(ctx, tokens.User.ID, nil, nil, &account.UserSettings{
+		ProactiveEnabled: &disabled,
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"tech_ai", "finance"}, updated2.Settings.Interests)
+	require.False(t, updated2.Settings.IsProactiveEnabled())
+	require.Equal(t, "Asia/Tokyo", updated2.Settings.Timezone)
+
+	// Passing an explicit empty slice clears interests cleanly while keeping other settings.
+	updated3, err := svc.UpdateMe(ctx, tokens.User.ID, nil, nil, &account.UserSettings{
+		Interests: []string{},
+	})
+	require.NoError(t, err)
+	require.Empty(t, updated3.Settings.Interests)
+	require.False(t, updated3.Settings.IsProactiveEnabled())
+}
