@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-const DEFAULT_AURORA_VIDEO_URL = 'https://static.pagefault.app/video-bg.mp4';
+const DEFAULT_SAME_ORIGIN_VIDEO_URL = '/video-bg.mp4';
+const REMOTE_AURORA_VIDEO_URL = 'https://static.pagefault.app/video-bg.mp4';
 
 const STRIP_WIDTH_PX = 48;
 const BLUR_SIGMA_CSS_PX = 45;
@@ -287,24 +288,26 @@ function computeVideoCoverScale(
 interface AuroraFlutedStageProps {
   id?: string;
   className?: string;
-  /** Aurora video URL (defaults to static.pagefault.app/video-bg.mp4) */
+  /** Same-origin aurora video URL (defaults to /video-bg.mp4 proxied to static.pagefault.app) */
   videoSrc?: string;
+  /** Remote fallback URL when deployed without a /video-bg.mp4 reverse proxy */
+  fallbackVideoSrc?: string;
   children: ReactNode;
 }
 
 /**
  * High-Performance Video-Backed 48px Vertical Frosted Glass Stage:
- * - When the video host sends CORS headers: runs a 2-pass WebGL 45px Gaussian blur on 256x256 FBOs
- *   plus exact 48px strip compositing and compact spotlight
- * - When the video host has no CORS header (or WebGL is unavailable): seamlessly switches to a
- *   single hardware-decoded <video> with CSS blur(45px) + single repeating 48px strip overlay
- *   and pure GPU transform spotlight (zero multi-node backdrop-filter overhead)
+ * - Loads /video-bg.mp4 same-origin first (via Vite proxy, Cloudflare Pages Function, or Vercel rewrite)
+ *   so WebGL 2-pass 45px FBO Gaussian blur + 48px glass strips run natively without CORS issues
+ * - Falls back automatically to the remote CDN URL with CORS check, then to a single hardware-decoded
+ *   DOM <video> with CSS blur(45px) + repeating 48px strip overlay if CORS is absent
  * - Spotlight wakes on pointer move and slowly fades out after 100ms of pointer stillness
  */
 export function AuroraFlutedStage({
   id,
   className = '',
-  videoSrc = DEFAULT_AURORA_VIDEO_URL,
+  videoSrc = DEFAULT_SAME_ORIGIN_VIDEO_URL,
+  fallbackVideoSrc = REMOTE_AURORA_VIDEO_URL,
   children,
 }: AuroraFlutedStageProps) {
   const stageRef = useRef<HTMLElement>(null);
@@ -313,6 +316,7 @@ export function AuroraFlutedStage({
   const bgSpotRef = useRef<HTMLDivElement>(null);
   const fgGlazeRef = useRef<HTMLDivElement>(null);
   const [useDomVideo, setUseDomVideo] = useState(false);
+  const [domVideoSrc, setDomVideoSrc] = useState(fallbackVideoSrc || videoSrc);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -456,6 +460,7 @@ export function AuroraFlutedStage({
     let videoScaleX = 1;
     let videoScaleY = 1;
     let blurDirty = true;
+    let triedRemoteCors = false;
 
     const video = document.createElement('video');
     video.muted = true;
@@ -464,7 +469,6 @@ export function AuroraFlutedStage({
     video.loop = true;
     video.playsInline = true;
     video.preload = 'auto';
-    video.crossOrigin = 'anonymous';
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
 
@@ -637,9 +641,19 @@ export function AuroraFlutedStage({
 
     const onVideoError = () => {
       videoReady = false;
-      // If cross-origin WebGL video load was blocked by missing CORS headers, switch cleanly to DOM <video>
-      if (videoSrc) {
+      // Stage 1 failed (e.g. /video-bg.mp4 absent on a plain static host): retry remote URL with CORS
+      if (!triedRemoteCors && fallbackVideoSrc && fallbackVideoSrc !== videoSrc) {
+        triedRemoteCors = true;
+        video.crossOrigin = 'anonymous';
+        video.src = fallbackVideoSrc;
+        video.load();
+        return;
+      }
+      // Stage 2 failed (missing CORS headers on remote host): fall back cleanly to native DOM <video>
+      const domTarget = fallbackVideoSrc || videoSrc;
+      if (domTarget) {
         domVideoActive = true;
+        setDomVideoSrc(domTarget);
         setUseDomVideo(true);
       }
     };
@@ -649,6 +663,10 @@ export function AuroraFlutedStage({
       video.addEventListener('canplay', onVideoReady);
       video.addEventListener('error', onVideoError);
       if (videoSrc) {
+        // Same-origin relative path needs no crossOrigin attribute; cross-origin URLs request CORS
+        if (/^https?:\/\//i.test(videoSrc)) {
+          video.crossOrigin = 'anonymous';
+        }
         video.src = videoSrc;
         video.load();
       }
@@ -782,11 +800,11 @@ export function AuroraFlutedStage({
         if (progComp) gl.deleteProgram(progComp);
       }
     };
-  }, [videoSrc]);
+  }, [videoSrc, fallbackVideoSrc]);
 
   return (
     <main id={id} ref={stageRef} className={`fluted-stage ${className}`}>
-      {/* Layer 1 (z-0): WebGL FBO path (when CORS enabled) or seamless blurred DOM <video> + 48px strips */}
+      {/* Layer 1 (z-0): WebGL FBO path (same-origin or CORS) or seamless blurred DOM <video> + 48px strips */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
@@ -800,7 +818,7 @@ export function AuroraFlutedStage({
           <>
             <video
               ref={fallbackVideoRef}
-              src={videoSrc}
+              src={domVideoSrc}
               autoPlay
               loop
               muted

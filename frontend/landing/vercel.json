@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/video-bg.mp4",
+      "destination": "https://static.pagefault.app/video-bg.mp4"
+    }
+  ]
+}
