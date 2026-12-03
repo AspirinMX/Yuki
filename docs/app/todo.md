@@ -532,3 +532,36 @@
 #### 距离架构设计提案与完整交付的差距
 1. **Android 真机重编安装验收**：需在下次真机联调执行 `pnpm --dir frontend/app android` 重新打包安装 `app.pagefault.yuki`，实机确认桌面圆角/圆形/主题图标与 Android 12+ 启动屏视觉效果（服务按约定保持停机）。
 2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11/12 记录，留待后续批次补齐。
+
+---
+
+### Round 14（登录页右上角菜单与独立后端服务地址配置页）— 2026-12-04
+
+#### 本轮计划（Plan）
+满足自托管用户与官方默认服务灵活切换的需求，在启动登录流中增加独立的后端 URL 配置入口，同时将项目默认后端地址切换为 `https://yuki-api.pagefault.app`：
+1. **默认地址与持久化存储（`frontend/app/src/lib/api/client.ts` & `.env.example`）**：
+   - 将 `DEFAULT_API_BASE_URL` 统一设为 `https://yuki-api.pagefault.app`（`EXPO_PUBLIC_API_URL` 未显式设置时默认使用该地址）；
+   - 新增基于 `AsyncStorage` 的自定义后端地址读写、格式规范化校验（自动去除末尾斜杠与 `/api/v1`）、变更订阅与 `/healthz` 连通性测试方法，并在 `loadStoredSession()` 冷启动阶段优先水合，使 REST、媒体上传、Token 刷新与 WebSocket 自动同步生效；
+   - 更新 `frontend/app/.env.example` 注释说明默认地址为 `https://yuki-api.pagefault.app`。
+2. **独立后端地址配置页（`frontend/app/src/app/(auth)/server.tsx` & `(auth)/_layout.tsx`）**：
+   - 新增 `(auth)/server.tsx` 页面并注册至 `(auth)/_layout.tsx`（`ios_from_right` 转场）：采用纯净苹果系统画布 + 顶部悬浮液态玻璃返回岛 + 单层无描边 Inset Grouped `BentoCard` 输入地址，支持「保存」「测试连接」（展示耗时或清晰中文失败提示）与「恢复默认地址」，全量使用 `<AppText>` / `<AppTextInput>` 与硬件线性马达触觉反馈。
+3. **登录页右上角菜单入口（`frontend/app/src/app/(auth)/login.tsx`）**：
+   - 在 `GlassStage` 的 `overlay` 右上角放置悬浮液态玻璃菜单按钮（`•••`），轻点弹出液态玻璃菜单（含「服务器地址」菜单项并副标题展示当前地址），点击进入独立页面 `/(auth)/server`。
+4. **验证**：执行 `tsc --noEmit`、`eslint src` 与红线扫描。
+
+#### 本轮改动
+1. **默认后端地址与持久化配置（[client.ts](../../frontend/app/src/lib/api/client.ts)、[.env.example](../../frontend/app/.env.example)）**：
+   - 将 `DEFAULT_API_BASE_URL` 切换为 `https://yuki-api.pagefault.app`（`EXPO_PUBLIC_API_URL` 未配置时默认直连官方服务地址）；
+   - 新增 `normalizeApiBaseUrl`、`getDefaultApiBaseUrl`、`getStoredCustomApiBaseUrl`、`saveCustomApiBaseUrl`、`subscribeApiBaseUrl` 与 `testApiConnection`（6 秒超时探测 `/healthz`），并在 `loadStoredSession()` 冷启动时优先从 `AsyncStorage` 水合自定义地址，自动联动 REST、媒体上传、Token 刷新与 WebSocket（`getWsBaseUrl`）。
+2. **独立后端地址配置页（[(auth)/server.tsx](../../frontend/app/src/app/(auth)/server.tsx)、[(auth)/_layout.tsx](../../frontend/app/src/app/(auth)/_layout.tsx)）**：
+   - 新增独立配置页并注册至认证路由栈（`ios_from_right` 转场）：采用纯净苹果系统画布 + 顶部悬浮液态玻璃返回与标题岛 + 单层无描边 Inset Grouped `BentoCard` 地址输入框，支持「保存」「测试连接」（显示连接耗时或清晰中文失败提示）与「恢复默认地址」，全量基于 `<AppText>` / `<AppTextInput>` 与硬件线性马达触感反馈。
+3. **登录页右上角菜单入口（[(auth)/login.tsx](../../frontend/app/src/app/(auth)/login.tsx)）**：
+   - 通过 `GlassStage` 的 `overlay` 在右上角挂载悬浮液态玻璃菜单按钮（`•••`），点击弹出液态玻璃菜单（展示「服务器地址」菜单项及当前地址副标题，基于 `useSyncExternalStore` 实时同步），点击进入独立页面 `/(auth)/server`。
+4. **验证结果**：
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**（0 errors）
+   - `pnpm --dir frontend/app exec eslint src`：**PASS**（0 errors, 0 warnings）
+   - 视觉与触感红线扫描（零 `borderWidth`、零 `android_ripple`、零裸 `<Text>` / `<TextInput>`）：**CLEAN**。
+
+#### 距离架构设计提案与完整交付的差距
+1. **真机重载验证**：已重启本地 Metro（`CI=1` 模式）以便手机刷新后直接体验登录页右上角菜单与独立服务器地址配置页；若本地 `.env.local` 仍配置了 `EXPO_PUBLIC_API_URL=http://127.0.0.1:8080`，开发期默认回退为本地调试地址，移除该变量或打正式包时即默认指向 `https://yuki-api.pagefault.app`。
+2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11/12 记录，留待后续批次补齐。
