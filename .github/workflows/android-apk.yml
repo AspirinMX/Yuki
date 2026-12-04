@@ -48,6 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       abis: ${{ steps.abis.outputs.abis }}
+      app_version: ${{ steps.version.outputs.app_version }}
+      version_code: ${{ steps.version.outputs.version_code }}
     defaults:
       run:
         working-directory: frontend/app
@@ -83,6 +85,18 @@ jobs:
           node-version: "22"
           cache: "pnpm"
           cache-dependency-path: frontend/app/pnpm-lock.yaml
+
+      - name: Read app version
+        id: version
+        run: |
+          APP_VERSION="$(node -p "require('./app.json').expo.version")"
+          VERSION_CODE="$(node -p "require('./app.json').expo.android?.versionCode ?? ''")"
+          if [ -z "$APP_VERSION" ]; then
+            echo "app.json expo.version is required" >&2
+            exit 1
+          fi
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Install frontend/app dependencies
         run: pnpm install --frozen-lockfile
@@ -200,6 +214,8 @@ jobs:
           CI: "1"
           BUILD_TYPE: ${{ inputs.build_type || 'release' }}
           ANDROID_ABI: ${{ matrix.abi }}
+          APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g"
         run: |
@@ -225,8 +241,13 @@ jobs:
             exit 1
           fi
 
+          VERSION_SUFFIX="v${APP_VERSION}"
+          if [ -n "${VERSION_CODE}" ]; then
+            VERSION_SUFFIX="${VERSION_SUFFIX}+${VERSION_CODE}"
+          fi
+
           SAFE_REF="${GITHUB_REF_NAME//\//-}"
-          APK_NAME="yuki-android-${BUILD_TYPE}-${ANDROID_ABI}-${SAFE_REF}.apk"
+          APK_NAME="yuki-android-${VERSION_SUFFIX}-${BUILD_TYPE}-${ANDROID_ABI}-${SAFE_REF}.apk"
           APK_DEST="${RUNNER_TEMP}/${APK_NAME}"
           cp "$APK_SOURCE" "$APK_DEST"
 
