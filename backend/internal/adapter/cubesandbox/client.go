@@ -165,31 +165,50 @@ func (c *Client) doGuestJSON(ctx context.Context, target sandbox.GuestTarget, su
 	if err != nil {
 		return err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.guestEndpoint(target.ExternalSandboxID, subPath), bytes.NewReader(b))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if target.AuthToken != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+target.AuthToken)
-	}
-	if c.apiKey != "" {
-		httpReq.Header.Set("X-Cube-API-Key", c.apiKey)
-	}
+	url := c.guestEndpoint(target.ExternalSandboxID, subPath)
+	// CubeAPI reports a sandbox as created as soon as envd passes the template
+	// probe, while yuki-sandboxd only starts after the entrypoint receives the
+	// per-sandbox token and sets up TUN/Xray. CubeProxy returns 502 during that
+	// window, so retry briefly instead of surfacing a readiness race.
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+		if err != nil {
+			return err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if target.AuthToken != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+target.AuthToken)
+		}
+		if c.apiKey != "" {
+			httpReq.Header.Set("X-Cube-API-Key", c.apiKey)
+		}
 
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("yuki-sandboxd %s: %w", subPath, err)
+		resp, err := c.httpClient.Do(httpReq)
+		if err != nil {
+			return fmt.Errorf("yuki-sandboxd %s: %w", subPath, err)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+			if time.Now().Before(deadline) {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(500 * time.Millisecond):
+					continue
+				}
+			}
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("yuki-sandboxd %s status %d: %s", subPath, resp.StatusCode, strings.TrimSpace(string(raw)))
+		}
+		if respOut != nil && len(bytes.TrimSpace(raw)) > 0 {
+			return json.Unmarshal(raw, respOut)
+		}
+		return nil
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("yuki-sandboxd %s status %d: %s", subPath, resp.StatusCode, strings.TrimSpace(string(raw)))
-	}
-	if respOut != nil && len(bytes.TrimSpace(raw)) > 0 {
-		return json.Unmarshal(raw, respOut)
-	}
-	return nil
 }
 
 func (c *Client) OpenShell(ctx context.Context, target sandbox.GuestTarget, cwd string, env map[string]string) (sandbox.ShellOpenResult, error) {
