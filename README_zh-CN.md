@@ -109,6 +109,7 @@ for service in migrate api worker indexer audit-sink; do
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
 docker build -t ghcr.io/aspirinmx/yuki-admin:latest ./frontend/admin
+docker build -f infra/elasticsearch/Dockerfile -t ghcr.io/aspirinmx/yuki-elasticsearch:latest ./infra/elasticsearch
 docker compose --profile app up -d
 ```
 

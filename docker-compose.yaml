@@ -93,11 +93,7 @@ services:
       - "${TEMPORAL_UI_PORT:-8233}:8080"
 
   elasticsearch:
-    image: yuki-elasticsearch:latest
-    build:
-      context: ./infra/elasticsearch
-      dockerfile: Dockerfile
-      network: host
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-elasticsearch:${YUKI_IMAGE_TAG:-latest}
     container_name: yuki-elasticsearch
     restart: unless-stopped
     environment:
