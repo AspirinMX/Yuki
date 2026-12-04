@@ -567,3 +567,28 @@
 5. **未补充 iOS 构建说明**：README 目前仍以 Android APK 为主，iOS IPA / 签名流程未文档化。
 6. **模板构建未纳入 CI**：沙箱模板仍需本地 `docker build`，按约定 Xray egress 不进入公开 GHCR。
 7. **截图未更新**：沿用既有四张实机截图。
+
+---
+
+### Round 14（云主机 PVM + CubeSandbox 部署落地与避坑记录）— 2026-12-05
+
+#### 本轮计划（Plan）
+
+1. 在 Ubuntu 26.04 云主机上部署完整栈：Docker Compose 基础设施、后端、管理后台，以及 PVM 模式 CubeSandbox。
+2. 记录部署过程中实际踩到的内核、网络、端口、Redis、沙箱出网等问题，形成独立文档。
+3. 在两个 README 的自部署章节用 INFO 提示引用该文档。
+
+#### 本轮改动
+
+1. **云主机部署**：安装 PVM 宿主内核并设为默认启动项，加载 `kvm_pvm`；修复 netplan 默认路由与 systemd-resolved；部署 Compose 全栈与 CubeSandbox v0.8.0。
+2. **端口与配置**：Yuki Redis 挪到 16379、RustFS console 挪到 19001、Debezium 挪到 18084；CubeSandbox API/Proxy/LCM 等端口错开；修正 CubeMaster/TemplateCenter 的 Redis 地址。
+3. **沙箱模板**：构建并推送 Yuki 沙箱镜像，创建模板 `tpl-2132ecab30ec429fab5a5f84`（节点公网 IP 作为出网网关、`--allow-out-cidr` 放行、`--env` 覆盖 `SANDBOX_HOST_XRAY_IP`）。
+4. **文档**：新增 `docs/deployment-pitfalls.md`，按「现象 → 原因 → 处理」记录 PVM 网络、端口冲突、CubeMaster 指标、沙箱出网、ClickHouse 健康检查、xray-egress 构建等问题；两个 README 增加 `[!NOTE]` 引用，文档列表补充链接。
+5. **验证结果**：沙箱创建成功，envd `/health` 204、sandboxd `/healthz` 200，沙箱内 `curl https://example.com` 返回 200；`yuki-api` `/healthz` 200；无残留测试沙箱。
+
+#### 距离架构设计提案的差距
+
+1. **沙箱出网未走标准网关**：当前使用节点公网 IP + ufw 放行，`169.254.68.5` 的宿主可达性尚未解决。
+2. **xray-egress 镜像构建仍未修复**：目前用手工容器 + 挂载配置运行，不归 Compose 管理。
+3. **CubeSandbox WebUI 被禁用**：其 `/health` 探针会挂起，暂未排查。
+4. **OpenResty 未配置**：三个域名的监听规则仍由部署方维护。

@@ -59,6 +59,9 @@
 
 ## 自部署指南
 
+> [!NOTE]
+> 部署注意事项与已知问题见[部署避坑记录](docs/deployment-pitfalls.md)。
+
 Yuki 有两种部署方式：核心版不需要任何沙箱基础设施，云端工作区按需开启。
 
 | 模式 | 能力 | 额外要求 |
@@ -211,6 +214,7 @@ docker compose --profile app --profile sandbox up -d
 - [管理后台设计规范](docs/admin/frontend-guidelines.md)
 - [REST 接口规范](docs/api/openapi.yaml) · [WebSocket 事件协议](docs/api/ws-events.yaml)
 - [技术架构设计](docs/backend-architecture.md) · [Phase 2 扩展设计（混合记忆与 CubeSandbox）](docs/phase2/design.md)
+- [部署避坑记录](docs/deployment-pitfalls.md)
 
 ---
 

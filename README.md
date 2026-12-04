@@ -59,6 +59,9 @@
 
 ## Self-Hosting Guide
 
+> [!NOTE]
+> Deployment notes and known issues: [Deployment Pitfalls](docs/deployment-pitfalls.md).
+
 Yuki has two deployment modes. The core deployment needs no sandbox infrastructure; cloud workspaces are optional.
 
 | Mode | What you get | Extra requirements |
@@ -211,6 +214,7 @@ The `sandbox` profile adds `xray-egress` on top of the core stack. Restart `api`
 - [Admin Console Guidelines](docs/admin/frontend-guidelines.md)
 - [REST API Spec](docs/api/openapi.yaml) · [WebSocket Event Protocol](docs/api/ws-events.yaml)
 - [Technical Architecture](docs/backend-architecture.md) · [Phase 2 Design (Hybrid Memory & CubeSandbox)](docs/phase2/design.md)
+- [Deployment Pitfalls](docs/deployment-pitfalls.md)
 
 ---
 
