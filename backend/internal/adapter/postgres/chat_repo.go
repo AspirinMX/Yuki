@@ -363,22 +363,22 @@ func (r *ChatRepository) CountUnread(ctx context.Context, userID, assistantID uu
 
 func (r *ChatRepository) CreateSchedule(ctx context.Context, s chat.AssistantSchedule) (chat.AssistantSchedule, error) {
 	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
-		INSERT INTO assistant_schedules (id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, cron_expr, run_at, timezone, prompt_payload, enabled, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12, $13)
-		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
-	`, s.ID, s.UserID, s.AssistantID, s.TemporalScheduleID, s.Name, s.ScheduleType, s.CronExpr, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.CreatedAt, s.UpdatedAt))
+		INSERT INTO assistant_schedules (id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, cron_expr, interval_minutes, run_at, timezone, prompt_payload, enabled, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12, $13, $14)
+		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), interval_minutes, run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+	`, s.ID, s.UserID, s.AssistantID, s.TemporalScheduleID, s.Name, s.ScheduleType, s.CronExpr, s.IntervalMinutes, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.CreatedAt, s.UpdatedAt))
 }
 
 func (r *ChatRepository) GetSchedule(ctx context.Context, userID, scheduleID uuid.UUID) (chat.AssistantSchedule, error) {
 	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
-		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), interval_minutes, run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
 		FROM assistant_schedules WHERE id = $1 AND user_id = $2
 	`, scheduleID, userID))
 }
 
 func (r *ChatRepository) ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]chat.AssistantSchedule, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), interval_minutes, run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
 		FROM assistant_schedules WHERE user_id = $1 AND assistant_id = $2
 		ORDER BY created_at DESC
 	`, userID, assistantID)
@@ -399,7 +399,7 @@ func (r *ChatRepository) ListSchedules(ctx context.Context, userID, assistantID 
 
 func (r *ChatRepository) ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]chat.AssistantSchedule, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+		SELECT id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), interval_minutes, run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
 		FROM assistant_schedules WHERE user_id = $1
 		ORDER BY enabled DESC, created_at DESC
 	`, userID)
@@ -421,10 +421,10 @@ func (r *ChatRepository) ListUserSchedules(ctx context.Context, userID uuid.UUID
 func (r *ChatRepository) UpdateSchedule(ctx context.Context, s chat.AssistantSchedule) (chat.AssistantSchedule, error) {
 	return r.scanSchedule(r.db.Pool.QueryRow(ctx, `
 		UPDATE assistant_schedules
-		SET name = $3, cron_expr = NULLIF($4, ''), run_at = $5, timezone = $6, prompt_payload = $7, enabled = $8, updated_at = $9
+		SET name = $3, cron_expr = NULLIF($4, ''), interval_minutes = $5, run_at = $6, timezone = $7, prompt_payload = $8, enabled = $9, updated_at = $10
 		WHERE id = $1 AND user_id = $2
-		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
-	`, s.ID, s.UserID, s.Name, s.CronExpr, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.UpdatedAt))
+		RETURNING id, user_id, assistant_id, temporal_schedule_id, name, schedule_type, COALESCE(cron_expr, ''), interval_minutes, run_at, timezone, prompt_payload, enabled, last_triggered_at, created_at, updated_at
+	`, s.ID, s.UserID, s.Name, s.CronExpr, s.IntervalMinutes, s.RunAt, s.Timezone, s.PromptPayload, s.Enabled, s.UpdatedAt))
 }
 
 func (r *ChatRepository) DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error {
@@ -506,7 +506,7 @@ func (r *ChatRepository) scanSchedule(row rowScanner) (chat.AssistantSchedule, e
 	var s chat.AssistantSchedule
 	err := row.Scan(
 		&s.ID, &s.UserID, &s.AssistantID, &s.TemporalScheduleID, &s.Name, &s.ScheduleType,
-		&s.CronExpr, &s.RunAt, &s.Timezone, &s.PromptPayload, &s.Enabled, &s.LastTriggeredAt,
+		&s.CronExpr, &s.IntervalMinutes, &s.RunAt, &s.Timezone, &s.PromptPayload, &s.Enabled, &s.LastTriggeredAt,
 		&s.CreatedAt, &s.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

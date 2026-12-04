@@ -467,3 +467,44 @@
 2. **空闲沙箱定时暂停未挂载**：CubeSandbox 会在 provider 超时（约 15~20 分钟）销毁沙箱，而 `cmd/worker` 尚未调度 `PauseIdleSandboxes`，`assistant_sandboxes` 会残留 `running` 记录并导致 CubeProxy 404；本轮已手工清理一条失效记录，后续需接入定时调度或在 404 时自动重建。
 3. **SELinux 与 CubeSandbox AVC 采集仍未实机验证**：guest 内核本次未启用 SELinux Enforcing。
 4. **镜像构建参数为本地环境值**：`10.0.2.2:7897`、模板 `allow-out` CIDR 与 VM 侧 TemplateCenter `NO_PROXY` drop-in 均属于本地部署配置，未写入通用默认值。
+
+---
+
+### Round 11（定时任务固定间隔调度）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+在现有 `cron` / `once` 定时任务之外新增 `schedule_type=interval`，让用户可以把任务设置为“每 N 分钟连续执行”（最小 10 分钟），而不是只能按天/周/月或单次执行：
+
+1. **数据库迁移** `backend/migrations/00005_schedule_interval.sql`：扩展 `assistant_schedules.schedule_type` CHECK 以允许 `interval`，新增 `interval_minutes INTEGER`（`>= 10`）。
+2. **核心层** `backend/internal/core/chat/{types,service,service_test}.go`：新增 `ScheduleTypeInterval`、`AssistantSchedule.IntervalMinutes`、创建/更新校验（interval 必填且 ≥10 分钟，cron/once 不接受该字段），interval 忽略 `cron_expr`/`run_at`。
+3. **持久层** `backend/internal/adapter/postgres/chat_repo.go`：INSERT/SELECT/UPDATE/scan 增加 `interval_minutes`。
+4. **Temporal** `backend/internal/adapter/temporal/dispatcher.go`：interval 使用 `client.ScheduleIntervalSpec{Every: N * time.Minute}`，复用现有 `ScheduleTriggerWorkflow` 动作。
+5. **Agent 工具** `backend/internal/core/agent/tools/schedule.go`：`schedule_create` 枚举增加 `interval`，新增 `interval_minutes` 参数说明（最小 10 分钟）。
+6. **接口契约** `docs/api/openapi.yaml`：更新定时任务创建/更新说明与字段；App `frontend/app` 增加「间隔」频率、分钟数输入、回填与人类可读摘要，日历/列表兼容 interval。
+7. **文档**：同步 `README.md` / `README_zh-CN.md` 的定时任务能力描述。
+8. **验证**：`go -C backend build ./...`、`go -C backend test ./internal/core/chat ./internal/adapter/temporal ./internal/core/agent/tools`、迁移实库执行、`npx tsc --noEmit` 与 `npx expo lint`。
+
+#### 本轮改动
+
+1. **数据库**：新增 `backend/migrations/00005_schedule_interval.sql`，将 `assistant_schedules.schedule_type` CHECK 扩展为 `cron | once | interval`，新增 `interval_minutes INTEGER` 与 `>= 10` 约束；已在本地 PostgreSQL 实库执行（goose version 5）。
+2. **核心层**：`backend/internal/core/chat/{types,service}.go` 新增 `ScheduleTypeInterval`、`AssistantSchedule.IntervalMinutes`、`CreateScheduleInput/UpdateScheduleInput.IntervalMinutes`；创建时 interval 必须 10~43200 分钟，忽略 `cron_expr`/`run_at`；更新时仅 interval 可改间隔，cron/once 传 `interval_minutes` 会被拒绝。
+3. **持久层**：`backend/internal/adapter/postgres/chat_repo.go` 的 INSERT/SELECT/UPDATE/RETURNING 与 `scanSchedule` 全部同步 `interval_minutes`。
+4. **Temporal**：`backend/internal/adapter/temporal/dispatcher.go` 对 interval 使用 `client.ScheduleIntervalSpec{Every: N*time.Minute}`，复用 `ScheduleTriggerWorkflow`，无限次执行。
+5. **Agent 工具**：`backend/internal/core/agent/tools/schedule.go` 的 `schedule_create` 枚举增加 `interval` 与 `interval_minutes`（10~43200），模型可直接创建“每 N 分钟”任务。
+6. **接口契约**：`docs/api/openapi.yaml` 定时任务创建说明同步为 cron / fixed-interval / one-shot。
+7. **App**：`frontend/app/src/lib/types/api.ts`、`lib/api/yuki.ts`、`lib/formatters/chat.ts`、`app/schedule/editor.tsx` 增加「间隔」频率、执行间隔分钟输入、回填与摘要（`每 N 分钟/小时`）；日历视图将 interval 任务视为每天可触发。
+8. **文档**：`README.md` / `README_zh-CN.md` 与 `docs/backend-architecture.md` 同步固定间隔能力。
+9. **验证结果**：
+   - `go -C backend build ./...`：**PASS**
+   - `go -C backend test ./internal/core/chat`：**PASS**（新增 interval 创建/更新校验用例）
+   - 实库端到端：登录 → 创建 interval=10 → Temporal schedule `Spec [{"every":"10m 0s"}]` → DELETE 204 → DB 记录归零
+   - `pnpm --dir frontend/app exec tsc --noEmit`：**PASS**
+   - `CI=1 pnpm --dir frontend/app exec expo lint`：**PASS**
+
+#### 距离架构设计提案的差距
+
+1. **App 需重新构建 APK 才能看到「间隔」入口**：后端 API、Agent 工具与 Temporal 已生效，移动端界面改动尚未打包发布。
+2. **调度类型创建后不可切换**：`UpdateSchedule` 沿用原设计不允许修改 `schedule_type`，interval 与 cron/once 之间需删除重建。
+3. **间隔上限为 30 天**：`interval_minutes <= 43200`，按用户“最小 10 分钟”的要求实现上限保护，后续如需更长周期可调整或改用 cron。
+4. **interval 为绝对间隔**：不绑定用户时区，按 Temporal interval 从上一次调度时间起算；日历页当前把 interval 任务显示在每个日期上，后续可按需改为单独分组。

@@ -167,8 +167,9 @@ export const yukiApi = {
     assistantId: string,
     payload: {
       name: string;
-      schedule_type: 'cron' | 'once';
+      schedule_type: 'cron' | 'once' | 'interval';
       cron_expr?: string;
+      interval_minutes?: number;
       run_at?: string;
       timezone?: string;
       prompt_payload: string;
@@ -185,6 +186,7 @@ export const yukiApi = {
     payload: {
       name?: string;
       cron_expr?: string;
+      interval_minutes?: number;
       run_at?: string;
       timezone?: string;
       prompt_payload?: string;

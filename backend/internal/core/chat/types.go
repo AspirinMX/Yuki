@@ -18,8 +18,9 @@ const (
 	SenderSendMessage = "send_message_tool"
 	SenderSystem      = "system"
 
-	ScheduleTypeCron = "cron"
-	ScheduleTypeOnce = "once"
+	ScheduleTypeCron     = "cron"
+	ScheduleTypeOnce     = "once"
+	ScheduleTypeInterval = "interval"
 )
 
 // ModelConfig configures per-assistant LLM parameters adhering to platform invariants.
@@ -158,15 +159,16 @@ type Message struct {
 	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
-// AssistantSchedule defines a cron or one-shot proactive trigger for an assistant.
+// AssistantSchedule defines a cron, fixed-interval, or one-shot proactive trigger for an assistant.
 type AssistantSchedule struct {
 	ID                 uuid.UUID  `json:"id"`
 	UserID             uuid.UUID  `json:"user_id"`
 	AssistantID        uuid.UUID  `json:"assistant_id"`
 	TemporalScheduleID string     `json:"temporal_schedule_id"`
 	Name               string     `json:"name"`
-	ScheduleType       string     `json:"schedule_type"` // cron | once
+	ScheduleType       string     `json:"schedule_type"` // cron | once | interval
 	CronExpr           string     `json:"cron_expr,omitempty"`
+	IntervalMinutes    *int       `json:"interval_minutes,omitempty"`
 	RunAt              *time.Time `json:"run_at,omitempty"`
 	Timezone           string     `json:"timezone"`
 	PromptPayload      string     `json:"prompt_payload"`

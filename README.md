@@ -60,7 +60,7 @@
 
 ### 4. Casual Reminders & Apple-Style Visual Calendar
 - Simply say *"remind me to go to the hospital at 7:30 AM tomorrow"* in chat and your assistant schedules a reminder complete with context and checklist—then messages you right inside the same thread when it's time.
-- Manage one-time, daily, weekly, and monthly schedules visually with zero raw cron syntax.
+- Manage one-time, daily, weekly, monthly, and fixed-interval (every N minutes) schedules visually with zero raw cron syntax.
 
 ### 5. Real Work Beyond Chat
 - **Isolated Cloud Workspaces (CubeSandbox)**: Drop images, PDFs, spreadsheets, or code into chat. When a task requires running scripts, crunching data, or producing files, each assistant works inside its own isolated VM sandbox and sends finished files right back.

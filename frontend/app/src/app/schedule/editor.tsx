@@ -17,7 +17,7 @@ import {
 } from '@/components/schedules/calendar-picker';
 import { WheelTimePicker } from '@/components/schedules/wheel-time-picker';
 import { AppIcon } from '@/components/ui/app-icon';
-import { AppText as Text } from '@/components/ui/app-text';
+import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
@@ -26,6 +26,7 @@ import { yukiApi } from '@/lib/api/yuki';
 import {
   buildCronExpression,
   formatChineseDate,
+  formatIntervalLabel,
   parseCronToPicker,
   parseDateKey,
   SCHEDULE_PRESETS,
@@ -44,8 +45,11 @@ const FREQ_OPTIONS: readonly { value: ScheduleFrequency; label: string }[] = [
   { value: 'daily', label: '每天' },
   { value: 'weekly', label: '每周' },
   { value: 'monthly', label: '每月' },
+  { value: 'interval', label: '间隔' },
   { value: 'once', label: '单次' },
 ];
+
+const MIN_INTERVAL_MINUTES = 10;
 
 const WEEKDAYS = [
   { day: 1, label: '一' },
@@ -121,6 +125,7 @@ export default function ScheduleEditorScreen() {
     parsedDateParam ? parsedDateParam.getDate() : new Date().getDate(),
   );
   const [onceDate, setOnceDate] = useState<Date>(() => defaultFutureDate(parsedDateParam));
+  const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -154,6 +159,9 @@ export default function ScheduleEditorScreen() {
             setHour(d.getHours());
             setMinute(d.getMinutes());
           }
+        } else if (found.schedule_type === 'interval') {
+          setFrequency('interval');
+          setIntervalMinutes(found.interval_minutes ?? 30);
         } else {
           const parsed = parseCronToPicker(found.cron_expr);
           setFrequency(parsed.frequency);
@@ -207,6 +215,9 @@ export default function ScheduleEditorScreen() {
     if (frequency === 'once') {
       return `${formatChineseDate(onceDate)} ${hhmm}`;
     }
+    if (frequency === 'interval') {
+      return `每 ${formatIntervalLabel(intervalMinutes)}`;
+    }
     if (frequency === 'daily') {
       return `每天 ${hhmm}`;
     }
@@ -219,7 +230,7 @@ export default function ScheduleEditorScreen() {
       return `工作日 ${hhmm}`;
     }
     return `每${sorted.map((d) => labels[d]).join('、')} ${hhmm}`;
-  }, [dayOfMonth, frequency, hour, minute, onceDate, weekdays]);
+  }, [dayOfMonth, frequency, hour, intervalMinutes, minute, onceDate, weekdays]);
 
   const handleSave = async () => {
     if (saving) return;
@@ -252,6 +263,15 @@ export default function ScheduleEditorScreen() {
         return;
       }
       runAtIso = target.toISOString();
+    } else if (frequency === 'interval') {
+      if (!Number.isInteger(intervalMinutes) || intervalMinutes < MIN_INTERVAL_MINUTES) {
+        setFormError('间隔至少 10 分钟');
+        return;
+      }
+      if (intervalMinutes > 43200) {
+        setFormError('间隔最多 30 天');
+        return;
+      }
     } else {
       cronExpr = buildCronExpression(frequency, hour, minute, weekdays, dayOfMonth);
     }
@@ -263,14 +283,18 @@ export default function ScheduleEditorScreen() {
           name: title.trim(),
           prompt_payload: prompt.trim(),
           cron_expr: editing.schedule_type === 'cron' ? cronExpr : undefined,
+          interval_minutes:
+            editing.schedule_type === 'interval' ? intervalMinutes : undefined,
           run_at: editing.schedule_type === 'once' ? runAtIso : undefined,
           timezone,
         });
       } else {
         await yukiApi.createSchedule(effectiveAssistantId, {
           name: title.trim(),
-          schedule_type: frequency === 'once' ? 'once' : 'cron',
+          schedule_type:
+            frequency === 'once' ? 'once' : frequency === 'interval' ? 'interval' : 'cron',
           cron_expr: cronExpr,
+          interval_minutes: frequency === 'interval' ? intervalMinutes : undefined,
           run_at: runAtIso,
           timezone,
           prompt_payload: prompt.trim(),
@@ -396,14 +420,37 @@ export default function ScheduleEditorScreen() {
                 </Text>
               </View>
 
-              <WheelTimePicker
-                hour={hour}
-                minute={minute}
-                onChange={(nextH, nextM) => {
-                  setHour(nextH);
-                  setMinute(nextM);
-                }}
-              />
+              {frequency === 'interval' ? (
+                <View style={styles.intervalRow}>
+                  <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
+                    执行间隔
+                  </Text>
+                  <View style={styles.intervalValueRow}>
+                    <AppTextInput
+                      value={String(intervalMinutes)}
+                      onChangeText={(text) => {
+                        const digits = text.replace(/[^0-9]/g, '');
+                        setIntervalMinutes(digits ? Number(digits) : 0);
+                      }}
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      style={[styles.intervalInput, { color: palette.text }]}
+                    />
+                    <Text style={[styles.intervalUnit, { color: palette.textSecondary }]}>
+                      分钟
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <WheelTimePicker
+                  hour={hour}
+                  minute={minute}
+                  onChange={(nextH, nextM) => {
+                    setHour(nextH);
+                    setMinute(nextM);
+                  }}
+                />
+              )}
 
               {allowFrequencySwitch ? (
                 <SegmentedPills
@@ -609,6 +656,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     ...Typography.tabular,
+  },
+  intervalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 44,
+  },
+  intervalValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  intervalInput: {
+    minWidth: 64,
+    paddingVertical: 0,
+    textAlign: 'right',
+    fontSize: 22,
+    fontWeight: '700',
+    ...Typography.tabular,
+  },
+  intervalUnit: {
+    fontSize: 13,
+    fontWeight: '600',
   },
   weekRow: {
     flexDirection: 'row',

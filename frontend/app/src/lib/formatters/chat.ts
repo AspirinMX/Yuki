@@ -109,7 +109,7 @@ export function thinkingStyleToEffort(style: ThinkingStyle): ReasoningEffort {
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly' | 'once';
+export type ScheduleFrequency = 'daily' | 'weekly' | 'monthly' | 'interval' | 'once';
 
 export interface SchedulePreset {
   id: string;
@@ -176,8 +176,19 @@ export function formatChineseDate(date: Date): string {
   return sameYear ? `${base} ${weekday}` : `${date.getFullYear()}年${base} ${weekday}`;
 }
 
+export function formatIntervalLabel(minutes: number): string {
+  const total = Math.max(1, Math.floor(minutes));
+  if (total % 60 === 0) {
+    return `${total / 60} 小时`;
+  }
+  if (total > 60) {
+    return `${Math.floor(total / 60)} 小时 ${total % 60} 分钟`;
+  }
+  return `${total} 分钟`;
+}
+
 export function buildCronExpression(
-  frequency: Exclude<ScheduleFrequency, 'once'>,
+  frequency: Exclude<ScheduleFrequency, 'once' | 'interval'>,
   hour: number,
   minute: number,
   weekdays: number[],
@@ -198,6 +209,9 @@ export function buildCronExpression(
 }
 
 export function doesScheduleFireOnDate(sched: AssistantSchedule, date: Date): boolean {
+  if (sched.schedule_type === 'interval') {
+    return true;
+  }
   if (sched.schedule_type === 'once') {
     if (!sched.run_at) return false;
     const target = new Date(sched.run_at);
@@ -216,6 +230,9 @@ export function doesScheduleFireOnDate(sched: AssistantSchedule, date: Date): bo
 }
 
 export function formatScheduleHuman(sched: AssistantSchedule): string {
+  if (sched.schedule_type === 'interval') {
+    return `每 ${formatIntervalLabel(sched.interval_minutes ?? 10)}`;
+  }
   if (sched.schedule_type === 'once') {
     if (!sched.run_at) return '单次提醒';
     const d = new Date(sched.run_at);

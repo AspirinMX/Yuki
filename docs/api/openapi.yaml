@@ -220,7 +220,7 @@ paths:
       responses: { "200": { description: Schedule list } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Create a cron or one-shot proactive schedule (synced with Temporal Schedules)
+      summary: Create a cron, fixed-interval, or one-shot proactive schedule (synced with Temporal Schedules)
       responses: { "201": { description: Created schedule } }
   /api/v1/schedules/{schedule_id}:
     patch:

@@ -224,7 +224,7 @@ flowchart TD
 | **`send_message`** | `safe` | **唯一面向用户发消息的通道（非流式原子发送）**，支持 `content`、`reply_to_seq?`、`attachment_ids?` |
 | `working_memory_*` | `safe` | 分段与条目的增删改查，触发 `working_memory.changed` 实时更新前端面板 |
 | `web_search` / `web_extract` (Tavily) | `safe` | 实时联网搜索与正文提取，Redis 10m 结果缓存，结果裁剪并附来源引用 `web_sources` |
-| `schedule_create` / `list` / `delete` | `safe` | 助手自主管理 Cron / 一次性提醒（映射 Temporal Schedules） |
+| `schedule_create` / `list` / `delete` | `safe` | 助手自主管理 Cron / 固定间隔 / 一次性提醒（映射 Temporal Schedules） |
 | `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话 |
 | **MCP 外部工具** | 写操作默认 `review_required` | 多用户隔离挂载外部 MCP Server，高风险写操作过 **Review Agent** |
 
@@ -498,7 +498,8 @@ CREATE TABLE assistant_schedules (
     assistant_id         UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     temporal_schedule_id TEXT NOT NULL UNIQUE,
     name                 TEXT NOT NULL,
-    schedule_type        TEXT NOT NULL,              -- cron | once
+    schedule_type        TEXT NOT NULL,              -- cron | once | interval
+    interval_minutes     INTEGER,                    -- every N minutes when schedule_type = interval
     cron_expr            TEXT,
     run_at               TIMESTAMPTZ,
     timezone             TEXT NOT NULL DEFAULT 'Asia/Shanghai',

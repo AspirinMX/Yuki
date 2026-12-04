@@ -135,8 +135,9 @@ export interface AssistantSchedule {
   user_id: string;
   assistant_id: string;
   name: string;
-  schedule_type: 'cron' | 'once';
+  schedule_type: 'cron' | 'once' | 'interval';
   cron_expr?: string;
+  interval_minutes?: number | null;
   run_at?: string | null;
   timezone: string;
   prompt_payload: string;

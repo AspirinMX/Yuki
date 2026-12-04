@@ -513,14 +513,20 @@ func (s *Service) DeleteTemplate(ctx context.Context, tplID uuid.UUID) error {
 // ===== Schedules =====
 
 type CreateScheduleInput struct {
-	Name          string     `json:"name"`
-	ScheduleType  string     `json:"schedule_type"` // cron | once
-	CronExpr      string     `json:"cron_expr"`
-	RunAt         *time.Time `json:"run_at"`
-	Timezone      string     `json:"timezone"`
-	PromptPayload string     `json:"prompt_payload"`
-	Enabled       *bool      `json:"enabled"`
+	Name            string     `json:"name"`
+	ScheduleType    string     `json:"schedule_type"` // cron | once | interval
+	CronExpr        string     `json:"cron_expr"`
+	IntervalMinutes *int       `json:"interval_minutes"`
+	RunAt           *time.Time `json:"run_at"`
+	Timezone        string     `json:"timezone"`
+	PromptPayload   string     `json:"prompt_payload"`
+	Enabled         *bool      `json:"enabled"`
 }
+
+const (
+	minIntervalMinutes = 10
+	maxIntervalMinutes = 30 * 24 * 60
+)
 
 func (s *Service) CreateSchedule(ctx context.Context, userID, assistantID uuid.UUID, in CreateScheduleInput) (AssistantSchedule, error) {
 	if _, err := s.repo.GetAssistant(ctx, userID, assistantID); err != nil {
@@ -534,12 +540,23 @@ func (s *Service) CreateSchedule(ctx context.Context, userID, assistantID uuid.U
 		if strings.TrimSpace(in.CronExpr) == "" {
 			return AssistantSchedule{}, domain.ValidationError("cron_expr is required for cron schedules")
 		}
+		in.IntervalMinutes = nil
 	case ScheduleTypeOnce:
 		if in.RunAt == nil || in.RunAt.Before(time.Now().UTC().Add(-1*time.Minute)) {
 			return AssistantSchedule{}, domain.ValidationError("future run_at is required for once schedules")
 		}
+		in.IntervalMinutes = nil
+	case ScheduleTypeInterval:
+		if in.IntervalMinutes == nil || *in.IntervalMinutes < minIntervalMinutes {
+			return AssistantSchedule{}, domain.ValidationError("interval_minutes must be at least 10")
+		}
+		if *in.IntervalMinutes > maxIntervalMinutes {
+			return AssistantSchedule{}, domain.ValidationError("interval_minutes must be at most 43200")
+		}
+		in.CronExpr = ""
+		in.RunAt = nil
 	default:
-		return AssistantSchedule{}, domain.ValidationError("schedule_type must be cron or once")
+		return AssistantSchedule{}, domain.ValidationError("schedule_type must be cron, once, or interval")
 	}
 	tz := strings.TrimSpace(in.Timezone)
 	if tz == "" {
@@ -562,6 +579,7 @@ func (s *Service) CreateSchedule(ctx context.Context, userID, assistantID uuid.U
 		Name:               strings.TrimSpace(in.Name),
 		ScheduleType:       in.ScheduleType,
 		CronExpr:           strings.TrimSpace(in.CronExpr),
+		IntervalMinutes:    in.IntervalMinutes,
 		RunAt:              in.RunAt,
 		Timezone:           tz,
 		PromptPayload:      strings.TrimSpace(in.PromptPayload),
@@ -591,18 +609,35 @@ func (s *Service) ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]As
 }
 
 type UpdateScheduleInput struct {
-	Name          *string    `json:"name"`
-	CronExpr      *string    `json:"cron_expr"`
-	RunAt         *time.Time `json:"run_at"`
-	Timezone      *string    `json:"timezone"`
-	PromptPayload *string    `json:"prompt_payload"`
-	Enabled       *bool      `json:"enabled"`
+	Name            *string    `json:"name"`
+	CronExpr        *string    `json:"cron_expr"`
+	IntervalMinutes *int       `json:"interval_minutes"`
+	RunAt           *time.Time `json:"run_at"`
+	Timezone        *string    `json:"timezone"`
+	PromptPayload   *string    `json:"prompt_payload"`
+	Enabled         *bool      `json:"enabled"`
 }
 
 func (s *Service) UpdateSchedule(ctx context.Context, userID, scheduleID uuid.UUID, in UpdateScheduleInput) (AssistantSchedule, error) {
 	existing, err := s.repo.GetSchedule(ctx, userID, scheduleID)
 	if err != nil {
 		return AssistantSchedule{}, err
+	}
+	if existing.ScheduleType == ScheduleTypeInterval {
+		if in.CronExpr != nil || in.RunAt != nil {
+			return AssistantSchedule{}, domain.ValidationError("cron_expr and run_at are not used for interval schedules")
+		}
+		if in.IntervalMinutes != nil {
+			if *in.IntervalMinutes < minIntervalMinutes {
+				return AssistantSchedule{}, domain.ValidationError("interval_minutes must be at least 10")
+			}
+			if *in.IntervalMinutes > maxIntervalMinutes {
+				return AssistantSchedule{}, domain.ValidationError("interval_minutes must be at most 43200")
+			}
+			existing.IntervalMinutes = in.IntervalMinutes
+		}
+	} else if in.IntervalMinutes != nil {
+		return AssistantSchedule{}, domain.ValidationError("interval_minutes is only valid for interval schedules")
 	}
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
 		existing.Name = strings.TrimSpace(*in.Name)

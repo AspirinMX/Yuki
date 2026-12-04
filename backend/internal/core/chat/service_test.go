@@ -406,3 +406,80 @@ func TestListUserSchedulesAcrossAssistantsAndIsolation(t *testing.T) {
 	require.Len(t, allB, 1)
 	require.Equal(t, b1.ID, allB[0].AssistantID)
 }
+
+func TestCreateAndUpdateIntervalSchedule(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemChatRepo()
+	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+
+	userID := id.New()
+	a, err := svc.CreateAssistant(ctx, userID, chat.CreateAssistantInput{Name: "Timer"})
+	require.NoError(t, err)
+
+	tooShort := 5
+	_, err = svc.CreateSchedule(ctx, userID, a.ID, chat.CreateScheduleInput{
+		Name:            "太短",
+		ScheduleType:    chat.ScheduleTypeInterval,
+		IntervalMinutes: &tooShort,
+		PromptPayload:   "check",
+	})
+	require.Error(t, err)
+
+	ten := 10
+	created, err := svc.CreateSchedule(ctx, userID, a.ID, chat.CreateScheduleInput{
+		Name:            "每十分钟",
+		ScheduleType:    chat.ScheduleTypeInterval,
+		IntervalMinutes: &ten,
+		CronExpr:        "0 0 9 * * *",
+		PromptPayload:   "check",
+	})
+	require.NoError(t, err)
+	require.Equal(t, chat.ScheduleTypeInterval, created.ScheduleType)
+	require.NotNil(t, created.IntervalMinutes)
+	require.Equal(t, 10, *created.IntervalMinutes)
+	require.Empty(t, created.CronExpr)
+	require.Nil(t, created.RunAt)
+
+	twenty := 20
+	updated, err := svc.UpdateSchedule(ctx, userID, created.ID, chat.UpdateScheduleInput{
+		IntervalMinutes: &twenty,
+	})
+	require.NoError(t, err)
+	require.Equal(t, 20, *updated.IntervalMinutes)
+
+	nine := 9
+	_, err = svc.UpdateSchedule(ctx, userID, created.ID, chat.UpdateScheduleInput{
+		IntervalMinutes: &nine,
+	})
+	require.Error(t, err)
+
+	cron := "0 0 9 * * *"
+	_, err = svc.UpdateSchedule(ctx, userID, created.ID, chat.UpdateScheduleInput{
+		CronExpr: &cron,
+	})
+	require.Error(t, err)
+}
+
+func TestIntervalMinutesRejectedForCronSchedule(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemChatRepo()
+	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+
+	userID := id.New()
+	a, err := svc.CreateAssistant(ctx, userID, chat.CreateAssistantInput{Name: "Timer"})
+	require.NoError(t, err)
+
+	created, err := svc.CreateSchedule(ctx, userID, a.ID, chat.CreateScheduleInput{
+		Name:          "每天",
+		ScheduleType:  chat.ScheduleTypeCron,
+		CronExpr:      "0 0 9 * * *",
+		PromptPayload: "check",
+	})
+	require.NoError(t, err)
+
+	ten := 10
+	_, err = svc.UpdateSchedule(ctx, userID, created.ID, chat.UpdateScheduleInput{
+		IntervalMinutes: &ten,
+	})
+	require.Error(t, err)
+}

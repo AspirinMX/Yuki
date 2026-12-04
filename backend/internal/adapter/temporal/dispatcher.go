@@ -108,21 +108,32 @@ func (d *Dispatcher) UpsertTemporalSchedule(ctx context.Context, sched chat.Assi
 	spec := client.ScheduleSpec{
 		TimeZoneName: sched.Timezone,
 	}
-	if sched.ScheduleType == chat.ScheduleTypeCron {
+	switch sched.ScheduleType {
+	case chat.ScheduleTypeCron:
 		spec.CronExpressions = []string{sched.CronExpr}
-	} else if sched.RunAt != nil {
-		runAt := sched.RunAt.UTC()
-		spec.Calendars = []client.ScheduleCalendarSpec{
-			{
-				Second:     []client.ScheduleRange{{Start: runAt.Second(), End: runAt.Second()}},
-				Minute:     []client.ScheduleRange{{Start: runAt.Minute(), End: runAt.Minute()}},
-				Hour:       []client.ScheduleRange{{Start: runAt.Hour(), End: runAt.Hour()}},
-				DayOfMonth: []client.ScheduleRange{{Start: runAt.Day(), End: runAt.Day()}},
-				Month:      []client.ScheduleRange{{Start: int(runAt.Month()), End: int(runAt.Month())}},
-				Year:       []client.ScheduleRange{{Start: runAt.Year(), End: runAt.Year()}},
-			},
+	case chat.ScheduleTypeInterval:
+		if sched.IntervalMinutes == nil || *sched.IntervalMinutes <= 0 {
+			return fmt.Errorf("interval schedule %s is missing interval_minutes", sched.ID)
 		}
-		spec.TimeZoneName = "UTC"
+		spec.TimeZoneName = ""
+		spec.Intervals = []client.ScheduleIntervalSpec{{
+			Every: time.Duration(*sched.IntervalMinutes) * time.Minute,
+		}}
+	default:
+		if sched.RunAt != nil {
+			runAt := sched.RunAt.UTC()
+			spec.Calendars = []client.ScheduleCalendarSpec{
+				{
+					Second:     []client.ScheduleRange{{Start: runAt.Second(), End: runAt.Second()}},
+					Minute:     []client.ScheduleRange{{Start: runAt.Minute(), End: runAt.Minute()}},
+					Hour:       []client.ScheduleRange{{Start: runAt.Hour(), End: runAt.Hour()}},
+					DayOfMonth: []client.ScheduleRange{{Start: runAt.Day(), End: runAt.Day()}},
+					Month:      []client.ScheduleRange{{Start: int(runAt.Month()), End: int(runAt.Month())}},
+					Year:       []client.ScheduleRange{{Start: runAt.Year(), End: runAt.Year()}},
+				},
+			}
+			spec.TimeZoneName = "UTC"
+		}
 	}
 
 	action := &client.ScheduleWorkflowAction{
