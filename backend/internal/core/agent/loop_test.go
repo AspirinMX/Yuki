@@ -14,6 +14,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -307,7 +308,7 @@ func TestCodexSixStepLoopEncryptedReasoningAcrossModelSwitchAndPersistence(t *te
 		Store: store,
 		LLM:   llm,
 		Chat:  chatStub,
-		Tools: []agent.Tool{tools.NewSendMessageTool(chatStub, nil, nil, nil)},
+		Tools: []agent.Tool{tools.NewSendMessageTool(chatStub, nil, nil, nil, nil)},
 	})
 
 	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-1", "user_message", agent.StepInbox{
@@ -446,7 +447,7 @@ func TestStepSoftWarningAndHardStopGrace(t *testing.T) {
 		Store: store,
 		LLM:   llm,
 		Chat:  chatStub,
-		Tools: []agent.Tool{tools.NewSendMessageTool(chatStub, nil, nil, nil)},
+		Tools: []agent.Tool{tools.NewSendMessageTool(chatStub, nil, nil, nil, nil)},
 	})
 
 	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-loop", "user_message", agent.StepInbox{
@@ -466,4 +467,46 @@ func TestStepSoftWarningAndHardStopGrace(t *testing.T) {
 	require.Equal(t, 3, warnedCount) // steps 3, 4, 5 received soft warning before step 6 hard-stopped!
 	lastMsg := chatStub.messages[len(chatStub.messages)-1]
 	require.Equal(t, chat.RoleSystemEvent, lastMsg.Role)
+}
+
+type messageAssetReader map[uuid.UUID]media.Asset
+
+func (r messageAssetReader) GetAsset(_ context.Context, userID, assetID uuid.UUID) (media.Asset, error) {
+	asset, ok := r[assetID]
+	if !ok || asset.UserID != userID {
+		return media.Asset{}, domain.ErrNotFound
+	}
+	return asset, nil
+}
+
+func TestSendMessageAttachesOwnedUploadedImagesInline(t *testing.T) {
+	userID, assistantID := id.New(), id.New()
+	img, pdf, pending, foreign := id.New(), id.New(), id.New(), id.New()
+	assets := messageAssetReader{
+		img:     {UserID: userID, MimeType: "image/png", Filename: "screenshot.png", UploadStatus: media.UploadStatusUploaded},
+		pdf:     {UserID: userID, MimeType: "application/pdf", Filename: "report.pdf", UploadStatus: media.UploadStatusUploaded},
+		pending: {UserID: userID, MimeType: "image/png", UploadStatus: media.UploadStatusPending},
+		foreign: {UserID: id.New(), MimeType: "image/png", UploadStatus: media.UploadStatusUploaded},
+	}
+	chatStub := &memChatStub{}
+	tool := tools.NewSendMessageTool(chatStub, nil, nil, nil, assets)
+	execCtx := agent.ToolExecContext{UserID: userID, AssistantID: assistantID}
+	send := func(ids ...uuid.UUID) agent.ToolResult {
+		raw, err := json.Marshal(map[string]any{"content": "", "attachment_ids": ids})
+		require.NoError(t, err)
+		out, err := tool.Execute(context.Background(), execCtx, raw)
+		require.NoError(t, err)
+		return out
+	}
+
+	require.True(t, send(img, pending).IsError)
+	require.True(t, send(foreign).IsError)
+	require.False(t, send(img, pdf).IsError)
+	messages, err := chatStub.ListMessagesRange(context.Background(), userID, assistantID, 1, 10, 10)
+	require.NoError(t, err)
+	require.Len(t, messages, 1)
+	require.Len(t, messages[0].Parts, 2)
+	require.Equal(t, "image", messages[0].Parts[0].Type)
+	require.Equal(t, "screenshot.png", messages[0].Parts[0].Filename)
+	require.Equal(t, "file", messages[0].Parts[1].Type)
 }

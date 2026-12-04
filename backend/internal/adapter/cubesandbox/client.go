@@ -324,3 +324,9 @@ func (c *Client) ExportFile(ctx context.Context, target sandbox.GuestTarget, sou
 	}, &out)
 	return out.SizeBytes, out.SHA256, out.ContentType, err
 }
+
+func (c *Client) RunPlaywright(ctx context.Context, target sandbox.GuestTarget, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error) {
+	var out sandbox.PlaywrightResult
+	err := c.doGuestJSON(ctx, target, "/v1/browser", in, &out)
+	return out, err
+}

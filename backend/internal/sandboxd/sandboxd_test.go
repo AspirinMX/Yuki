@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -226,4 +227,40 @@ func TestSandboxdHTTPAuthEnforcement(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp2.StatusCode)
 	var listResp sandboxd.ListFilesResponse
 	require.NoError(t, json.NewDecoder(resp2.Body).Decode(&listResp))
+}
+
+func TestFileExportRejectsNonRegularFiles(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, syscall.Mkfifo(filepath.Join(root, "named-pipe"), 0o600))
+	manager := sandboxd.NewFileManager(root)
+	_, err := manager.ExportFile(context.Background(), sandboxd.ExportFileRequest{
+		SourcePath: "named-pipe", UploadURL: "http://example.invalid",
+	})
+	require.ErrorContains(t, err, "regular files")
+}
+
+func TestBrowserRequiresGuestTokenAndNetworkPolicy(t *testing.T) {
+	root := t.TempDir()
+	shells, err := sandboxd.NewShellManager(sandboxd.ShellConfig{
+		WorkspaceRoot: root,
+		TempDir:       filepath.Join(root, "tmp"),
+		ShellUID:      os.Geteuid() + 1,
+		ShellGID:      1000,
+	})
+	require.NoError(t, err)
+	manager := sandboxd.NewBrowserManager(shells, "/not-used/worker.mjs", filepath.Join(root, "network-ready"))
+	handler := sandboxd.NewServer("browser-token", shells, sandboxd.NewFileManager(root)).WithBrowser(manager)
+
+	call := func(token, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/browser", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	require.Equal(t, http.StatusUnauthorized, call("wrong-token", `{"script":"console.log(1)"}`).Code)
+	require.Equal(t, http.StatusBadRequest, call("browser-token", `{"script":"console.log(1)"}{}`).Code)
+	blocked := call("browser-token", `{"script":"await page.goto('https://example.org')"}`)
+	require.Equal(t, http.StatusBadRequest, blocked.Code)
+	require.Contains(t, blocked.Body.String(), "network policy is not ready")
 }

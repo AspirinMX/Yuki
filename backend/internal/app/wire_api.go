@@ -202,13 +202,14 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	userMeta := userMetaBridge{accounts: accountSvc}
 
 	agentTools := []agent.Tool{
-		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient),
+		tools.NewSendMessageTool(chatSvc, userMeta, rdb, pushClient, mediaSvc),
 		tools.NewTimelineReadTool(chatSvc),
 		tools.NewHotNewsTool(newsClient),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
+	agentTools = append(agentTools, tools.NewPlaywrightTool(sandboxSvc))
 	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 

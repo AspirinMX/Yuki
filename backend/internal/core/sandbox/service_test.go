@@ -204,3 +204,49 @@ func TestSandboxLifecyclePauseResumeTokenEncryptionAndPresignedTransfers(t *test
 	require.True(t, mp.verified)
 	require.Contains(t, guest.lastURL, "presigned-put")
 }
+
+type fakeBrowserGuest struct {
+	fakeGuest
+	path string
+}
+
+func (g *fakeBrowserGuest) RunPlaywright(_ context.Context, target sandbox.GuestTarget, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error) {
+	g.lastTarget = target
+	result := sandbox.PlaywrightResult{Output: in.Script}
+	if g.path != "" {
+		result.ScreenshotPaths = []string{g.path}
+	}
+	return result, nil
+}
+
+func TestPlaywrightScreenshotExportsUserMedia(t *testing.T) {
+	ctx := context.Background()
+	uid, aid := id.New(), id.New()
+	provider := &fakeProvider{}
+	guest := &fakeBrowserGuest{}
+	assets := &fakeMediaPort{}
+	svc := sandbox.NewService(newMemSandboxRepo(), provider, guest, assets, sandbox.Config{})
+
+	in := sandbox.PlaywrightRequest{Script: "console.log(await page.title());"}
+	out, err := svc.RunPlaywright(ctx, uid, aid, in)
+	require.NoError(t, err)
+	require.Equal(t, in.Script, out.Output)
+	require.NotEmpty(t, guest.lastTarget.AuthToken)
+
+	guest.path = "browser-0123456789abcdef0123456789abcdef-1.png"
+	out, err = svc.RunPlaywright(ctx, uid, aid, sandbox.PlaywrightRequest{Script: "await screenshot(page);"})
+	require.NoError(t, err)
+	require.Len(t, out.Screenshots, 1)
+	require.True(t, assets.verified)
+	require.Equal(t, assets.exportedAssetID, out.Screenshots[0].AssetID)
+	require.Equal(t, "image/png", out.Screenshots[0].ContentType)
+	require.Empty(t, out.ScreenshotPaths)
+	require.Equal(t, 1, provider.created)
+	require.Contains(t, guest.lastURL, "presigned-put")
+
+	guest.path = "../not-a-browser-screenshot.png"
+	assets.verified = false
+	_, err = svc.RunPlaywright(ctx, uid, aid, in)
+	require.ErrorContains(t, err, "invalid Playwright screenshot path")
+	require.False(t, assets.verified)
+}

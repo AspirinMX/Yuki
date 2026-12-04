@@ -41,7 +41,8 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	require.NoError(t, err)
 	defer shells.CloseAll()
 
-	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root))
+	browser := sandboxd.NewBrowserManager(shells, "/unused/worker.mjs", "")
+	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser)
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := "/sandbox/vm_abc123/49990"
 		require.True(t, strings.HasPrefix(r.URL.Path, prefix), "unexpected proxy path %s", r.URL.Path)
@@ -74,6 +75,12 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "completed", ex.Status)
 	require.Contains(t, ex.Output, "world from cubesandbox")
+
+	_, err = client.RunPlaywright(ctx, target, sandbox.PlaywrightRequest{Script: "console.log(1)"})
+	require.ErrorContains(t, err, "requires a separate non-root workspace identity")
+
+	_, err = client.RunPlaywright(ctx, sandbox.GuestTarget{ExternalSandboxID: vmID}, sandbox.PlaywrightRequest{Script: "console.log(1)"})
+	require.ErrorContains(t, err, "status 401")
 
 	snapID, err := client.PauseSandbox(ctx, vmID)
 	require.NoError(t, err)

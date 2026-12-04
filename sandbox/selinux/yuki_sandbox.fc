@@ -4,3 +4,4 @@
 /usr/local/bin/xray                 -- gen_context(system_u:object_r:yuki_tun_exec_t,s0)
 /etc/yuki-sandbox(/.*)?                 gen_context(system_u:object_r:yuki_tun_conf_t,s0)
 /run/yuki-tun(/.*)?                     gen_context(system_u:object_r:yuki_tun_conf_t,s0)
+/run/yuki-tun/ready                 -- gen_context(system_u:object_r:yuki_tun_ready_t,s0)

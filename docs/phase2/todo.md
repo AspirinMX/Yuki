@@ -410,3 +410,26 @@
 #### 距离架构设计提案的差距
 1. **混合检索权重与向量噪声底动态配置**：当前 `DefaultBM25Weight = 0.5`、`DefaultVectorWeight = 0.5`、`DefaultVectorMinSpan = 0.15` 为代码默认常量；若后续需按助手/业务线动态微调关键词与语义权重，可接入 `system_settings` 热更新。
 2. **实机联调 `newsnow` 容器、管理后台主动策略动态化、多节点 Provider 失效广播、CubeSandbox SELinux AVC 采集与 ClickHouse 生产高可用**：同 Round 2~7，留待后续生产化阶段补齐。
+
+---
+
+### Round 9（CubeSandbox 浏览器工具与截图消息）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+1. 按用户修订，`sandbox/browser/` 只保留单次执行 JavaScript 的 Playwright runner 和冒烟用例，使用 pnpm 和锁文件。镜像预装 Chromium 和字体。
+2. `backend/internal/sandboxd/` 和 `backend/cmd/sandboxd/main.go` 通过认证路由在微虚拟机内以工作区 UID 执行脚本，限制输出、截图和运行时间。修复镜像转换丢失 ACL 后的工作区读写权限，保留 TUN 门禁和工作区文件导出边界。
+3. `backend/internal/core/sandbox/`、`backend/internal/adapter/cubesandbox/`、`backend/internal/core/agent/{ports.go,tools/}`、`backend/internal/app/wire_{api,worker}.go` 仅注册一个 `playwright` 工具，复用现有浏览器执行审核、截图资产导出与图片消息。
+4. 更新 `docs/phase2/design.md` 和相关测试，运行 Go 构建、竞态测试、Playwright 脚本与容器冒烟。
+
+#### 本轮改动
+
+- `sandbox/browser/{package.json,pnpm-lock.yaml,worker.mjs,worker.test.mjs}` 使用锁定的 pnpm 和 Playwright。单次脚本以新的 Chromium 上下文执行，可使用原生 API，输出文本并导出最多三张 PNG。`sandbox/images/base/Dockerfile` 安装浏览器与字体，使用共享 GID 1000 支持工作区访问，更新 Xray 以加载现有 TUN 配置。
+- `backend/internal/sandboxd/{browser,server,shell,files}.go`、`backend/cmd/sandboxd/main.go` 接入认证端点、执行期限、输出限制和截图导出。进程以 UID 1000 运行，身份切换失败时直接报错。导出仅接受工作区内的普通文件。`sandbox/network/tun-setup.sh`、`sandbox/selinux/yuki_sandbox.{te,fc}` 加入网络策略就绪标记、工作区环回控制端口保护和 IPv6 直连限制。
+- `backend/internal/core/sandbox/{browser,service}.go`、`backend/internal/adapter/cubesandbox/client.go`、`backend/internal/core/agent/{ports.go,tools/browser.go,tools/send_message.go}` 与 `backend/internal/app/wire_{api,worker}.go` 只注册一个经 Review Agent 审核的 `playwright` 工具。脚本截图复用 RustFS 导出，`send_message` 校验资产所有权和上传状态，使用现有 `image` 消息部件发送图片。
+- `docs/phase2/design.md` 记录脚本契约和模板发布。新增 Go 回归覆盖 CubeProxy 转发、认证、网络门禁、截图资产导出及图片消息。Go build、vet、34 个测试包的 race 测试与本机真实 Chromium 脚本测试均通过。
+
+#### 距离架构设计提案的差距
+
+- 按用户要求，验证止于代码层面。pnpm 版镜像容器实测、真实 CubeSandbox PVM 模板发布、Guest SELinux 与 App 真机链路留待部署。
+- 每次调用使用新的浏览器上下文。需要跨调用复用的浏览器状态应由脚本显式写入工作区。

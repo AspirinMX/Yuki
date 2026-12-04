@@ -10,6 +10,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -17,15 +18,17 @@ import (
 // It executes atomically and non-streaming upon output_item.done so failed calls never leave half-typed bubbles.
 type SendMessageTool struct {
 	chat     agent.ChatService
+	media    agent.MediaAssetReader
 	userMeta agent.UserMetaReader
 	realtime agent.RealtimeBus
 	push     agent.PushNotifier
 }
 
 // NewSendMessageTool constructs the atomic send_message tool.
-func NewSendMessageTool(chatSvc agent.ChatService, userMeta agent.UserMetaReader, rt agent.RealtimeBus, push agent.PushNotifier) *SendMessageTool {
+func NewSendMessageTool(chatSvc agent.ChatService, userMeta agent.UserMetaReader, rt agent.RealtimeBus, push agent.PushNotifier, mediaReader agent.MediaAssetReader) *SendMessageTool {
 	return &SendMessageTool{
 		chat:     chatSvc,
+		media:    mediaReader,
 		userMeta: userMeta,
 		realtime: rt,
 		push:     push,
@@ -102,10 +105,23 @@ func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 		if err != nil {
 			return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid attachment_id %q"}`, rawID)}, nil
 		}
-		aidCopy := aid
+		if t.media == nil {
+			return agent.ToolResult{IsError: true, Output: `{"error":"media service is not configured"}`}, nil
+		}
+		asset, err := t.media.GetAsset(ctx, execCtx.UserID, aid)
+		if err != nil || asset.UploadStatus != media.UploadStatusUploaded {
+			return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"attachment %s is unavailable"}`, aid)}, nil
+		}
+		kind := "file"
+		switch strings.ToLower(strings.TrimSpace(asset.MimeType)) {
+		case "image/png", "image/jpeg", "image/webp", "image/gif":
+			kind = "image"
+		}
 		parts = append(parts, chat.MessagePart{
-			Type:    "file",
-			AssetID: &aidCopy,
+			Type:     kind,
+			AssetID:  &aid,
+			MimeType: asset.MimeType,
+			Filename: asset.Filename,
 		})
 	}
 	if len(args.WebSources) > 0 {

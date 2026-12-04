@@ -486,6 +486,14 @@ func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID
 	if strings.TrimSpace(sourcePath) == "" {
 		return FileExportResult{}, domain.ValidationError("source_path is required")
 	}
+	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	if err != nil {
+		return FileExportResult{}, err
+	}
+	return s.exportFile(ctx, userID, assistantID, inst, target, sourcePath, filename, maxTransferBytes)
+}
+
+func (s *Service) exportFile(ctx context.Context, userID, assistantID uuid.UUID, inst Instance, target GuestTarget, sourcePath, filename string, maxBytes int64) (FileExportResult, error) {
 	outName := strings.TrimSpace(filename)
 	if outName == "" {
 		outName = filepath.Base(sourcePath)
@@ -500,12 +508,7 @@ func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID
 		return FileExportResult{}, err
 	}
 
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
-	if err != nil {
-		return FileExportResult{}, err
-	}
-
-	sz, sha, detectedCT, err := s.guest.ExportFile(ctx, target, sourcePath, putURL, mimeType, maxTransferBytes)
+	sz, sha, detectedCT, err := s.guest.ExportFile(ctx, target, sourcePath, putURL, mimeType, maxBytes)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.export", err, map[string]any{
 		"source_path": sourcePath,
 		"filename":    outName,

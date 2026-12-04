@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -316,36 +317,38 @@ func (f *FileManager) ExportFile(ctx context.Context, req ExportFileRequest) (Ex
 		maxBytes = defaultTransferMax
 	}
 
-	info, err := os.Stat(resolved)
+	root, err := os.OpenRoot(f.workspaceRoot)
 	if err != nil {
 		return ExportFileResponse{}, err
 	}
-	if info.IsDir() {
-		return ExportFileResponse{}, fmt.Errorf("cannot export directory %q; archive it first", req.SourcePath)
+	defer root.Close()
+	sourcePath := relPathOrOriginal(f.workspaceRoot, resolved)
+	// Keep the open confined to /workspace even if a concurrent process changes the path.
+	file, err := root.OpenFile(sourcePath, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ExportFileResponse{}, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return ExportFileResponse{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return ExportFileResponse{}, fmt.Errorf("can only export regular files")
 	}
 	if info.Size() > maxBytes {
 		return ExportFileResponse{}, fmt.Errorf("file exceeds max export size (%d bytes)", maxBytes)
 	}
 
-	// Compute SHA-256 and sniff Content-Type in one pass before streaming PUT.
-	file, err := os.Open(resolved)
-	if err != nil {
-		return ExportFileResponse{}, err
-	}
-	defer file.Close()
-
+	content := io.NewSectionReader(file, 0, info.Size())
 	headBuf := make([]byte, 512)
-	headN, _ := file.Read(headBuf)
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return ExportFileResponse{}, err
-	}
-
+	headN, _ := content.ReadAt(headBuf, 0)
 	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
+	if _, err := io.Copy(hasher, content); err != nil {
 		return ExportFileResponse{}, err
 	}
 	digest := hex.EncodeToString(hasher.Sum(nil))
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	if _, err := content.Seek(0, io.SeekStart); err != nil {
 		return ExportFileResponse{}, err
 	}
 
@@ -354,7 +357,7 @@ func (f *FileManager) ExportFile(ctx context.Context, req ExportFileRequest) (Ex
 		ct = http.DetectContentType(headBuf[:headN])
 	}
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, req.UploadURL, file)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPut, req.UploadURL, content)
 	if err != nil {
 		return ExportFileResponse{}, fmt.Errorf("build export put request: %w", err)
 	}
@@ -372,7 +375,7 @@ func (f *FileManager) ExportFile(ctx context.Context, req ExportFileRequest) (Ex
 	}
 
 	return ExportFileResponse{
-		Path:        relPathOrOriginal(f.workspaceRoot, resolved),
+		Path:        sourcePath,
 		SizeBytes:   info.Size(),
 		SHA256:      digest,
 		ContentType: ct,

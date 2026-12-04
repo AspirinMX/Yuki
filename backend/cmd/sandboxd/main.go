@@ -19,6 +19,8 @@ func main() {
 	tempDir := flag.String("temp-dir", "/tmp/yuki-sandboxd", "temp directory for command scripts")
 	shellUID := flag.Int("shell-uid", 1000, "unprivileged UID for spawned shell sessions (-1 keeps current UID)")
 	shellGID := flag.Int("shell-gid", 1000, "unprivileged GID for spawned shell sessions (-1 keeps current GID)")
+	browserWorker := flag.String("browser-worker", "", "absolute path to the optional Playwright worker")
+	browserNetworkReady := flag.String("browser-network-ready", "/run/yuki-tun/ready", "root-owned marker written after sandbox egress setup")
 	flag.Parse()
 
 	// Read per-sandbox random bearer token from env and immediately unset it from process env
@@ -40,6 +42,10 @@ func main() {
 
 	files := sandboxd.NewFileManager(*workspace)
 	handler := sandboxd.NewServer(authToken, shells, files)
+	if *browserWorker != "" {
+		browser := sandboxd.NewBrowserManager(shells, *browserWorker, *browserNetworkReady)
+		handler.WithBrowser(browser)
+	}
 
 	srv := &http.Server{
 		Addr:              *addr,

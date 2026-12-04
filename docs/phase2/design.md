@@ -80,6 +80,24 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
   - 所有 Shell 会话与用户代码均降权至非 root 账号 `workspace`（`UID 1000`），并在 `exec` 前清洗环境变量，阻断凭据泄漏；
   - 配套 SELinux Type Enforcement 策略（`sandbox/selinux/yuki_sandbox.te` + `yuki_sandbox.fc`）：严格分离 `yuki_sandboxd_t`、`yuki_workspace_t` 与 `yuki_tun_t` 三个安全域，禁止 `yuki_workspace_t` 访问 `yuki_sandboxd_t` 的 `/proc`、修改 `/etc`/`/usr`/TUN 路由与网络配置、执行 `ptrace` 或加载内核模块，将写权限严格收敛至 `/workspace` 与 `/tmp`。
 
+### 2.1.1 微虚拟机内的 Playwright 脚本
+
+主 Agent 使用单个 `playwright` 工具提交自定义异步 JavaScript 函数体。每次执行提供新的 Chromium `browser`、`context` 和 `page`。在一次脚本内可以打开多个标签页和维持登录状态。脚本以工作区 UID 1000 在助手的微虚拟机内执行，使用原生 Playwright API。审核 Agent 审核整段脚本。出站继续经 TUN 策略，浏览器进程沿用 `:49990` 的鉴权入口。依赖使用 pnpm 锁文件。
+
+```js
+await page.goto('https://example.org');
+console.log(await page.title());
+await screenshot(page);
+```
+
+工具返回 `console.log` 输出和截图资产。单次最多导出三张 PNG，每张上限 8 MiB。Agent 可以用 `media_inspect` 查看 `screenshots[].asset_id`，或将它传给 `send_message.attachment_ids`。消息复用现有的 `image` 类型。脚本间可以通过工作区文件显式保存需要复用的状态。
+
+**模板发布**
+
+1. 从仓库根目录构建 `podman build -f sandbox/images/base/Dockerfile -t <registry>/yuki-sandbox:<tag> .`，发布到 CubeMaster 可访问的 OCI registry。
+2. 创建模板时声明 `--expose-port 49990`，并以独立低权限身份启动 envd，清除其环境里的 `SANDBOX_AUTH_TOKEN`。可信启动阶段运行 `yuki-tun-setup`，随后启动 Xray（UID 998）及 `yuki-sandboxd --browser-worker /opt/yuki-browser/worker.mjs`（UID 999、GID 1000）。验收二进制文件能力 `cap_setuid,cap_setgid,cap_kill=ep`、工作区共享组、Chromium 用户命名空间和 Guest SELinux 策略。出站规则生效后应存在只读的 `/run/yuki-tun/ready`。 [CubeSandbox 模板文档](https://docs.cubesandbox.com/guide/tutorials/template-from-image.html)
+3. 配置 API 和 Worker 的 `CUBESANDBOX_TEMPLATE_ID`。验证 `CUBESANDBOX_PROXY_URL` 能到达 `/sandbox/<id>/49990/v1/browser`，再用新助手执行测试脚本、导出截图并在 App 内预览。已有沙箱继续使用其原模板，切换模板前按需导出工作区文件。
+
 ### 2.2 网络出站治理（沙箱内 TUN + 宿主机 Xray 黑名单）
 
 - **策略目标**：放行正常公网（`pip`/`npm`/`git` 等），**彻底拦截一切内网、云元数据、有害域名、有害 IP 以及 BT/P2P/垃圾邮件等高危协议**，同时定向放行 RustFS 预签名服务端点供 `yuki-sandboxd` 导入/导出文件。

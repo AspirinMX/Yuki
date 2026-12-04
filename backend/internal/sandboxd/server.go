@@ -12,6 +12,7 @@ type Server struct {
 	authToken string
 	shells    *ShellManager
 	files     *FileManager
+	browser   *BrowserManager
 	mux       *http.ServeMux
 }
 
@@ -40,6 +41,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /v1/shells/{session_id}/exec", s.authed(s.handleExecShell))
 	s.mux.HandleFunc("POST /v1/shells/{session_id}/poll", s.authed(s.handlePollShell))
 	s.mux.HandleFunc("POST /v1/shells/{session_id}/interact", s.authed(s.handleInteractShell))
+
+	s.mux.HandleFunc("POST /v1/browser", s.authed(s.handleBrowser))
 
 	s.mux.HandleFunc("POST /v1/files/read", s.authed(s.handleReadFile))
 	s.mux.HandleFunc("POST /v1/files/list", s.authed(s.handleListFiles))

@@ -2,16 +2,19 @@
 # Configures in-sandbox TUN transparent forwarding + egress kill-switch before dropping
 # to non-root workspace privileges. Run once during microVM boot by init/entrypoint.
 set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 HOST_XRAY_IP="${SANDBOX_HOST_XRAY_IP:-169.254.1.1}"
 HOST_XRAY_PORT="${SANDBOX_HOST_XRAY_PORT:-10808}"
 TUN_UID="${SANDBOX_TUN_UID:-998}"
+WORKSPACE_UID=1000
 TUN_IFACE="tun0"
 TUN_CIDR="198.18.0.1/30"
 CONF_TMPL="/etc/yuki-sandbox/guest-xray-tun.json"
 CONF_RUN="/run/yuki-tun/guest-xray-tun.json"
 
-mkdir -p /run/yuki-tun
+install -d -m 0755 /run/yuki-tun
+rm -f /run/yuki-tun/ready
 sed "s/__HOST_XRAY_IP__/${HOST_XRAY_IP}/g" "${CONF_TMPL}" > "${CONF_RUN}"
 chown "${TUN_UID}:${TUN_UID}" "${CONF_RUN}"
 chmod 0400 "${CONF_RUN}"
@@ -39,6 +42,8 @@ iptables -t mangle -A OUTPUT -p tcp --sport 49983 -j MARK --set-mark 0x100
 iptables -t mangle -A OUTPUT -p tcp --sport 49990 -j MARK --set-mark 0x100
 
 iptables -F OUTPUT
+# Workspace processes may use their own loopback services, with the control ports reserved.
+iptables -A OUTPUT -o lo -m owner --uid-owner "$WORKSPACE_UID" -p tcp -m multiport --dports 49983,49990 -j REJECT --reject-with tcp-reset
 iptables -A OUTPUT -o lo -j ACCEPT
 iptables -A OUTPUT -o "${TUN_IFACE}" -j ACCEPT
 iptables -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -p tcp --sport 49983 -j ACCEPT
@@ -48,4 +53,14 @@ iptables -A OUTPUT -m owner --uid-owner "${TUN_UID}" -d "${HOST_XRAY_IP}" -p udp
 # Default deny all other direct egress (prevents raw socket bypass to private IPs / metadata).
 iptables -A OUTPUT -j REJECT --reject-with icmp-net-prohibited
 
+# The egress tunnel routes IPv4. Prevent workspace processes from reaching external IPv6 directly.
+if [[ -e /proc/net/if_inet6 ]]; then
+  ip6tables -I OUTPUT -o lo -m owner --uid-owner "$WORKSPACE_UID" -p tcp -m multiport --dports 49983,49990 -j REJECT --reject-with tcp-reset
+  ip6tables -I OUTPUT ! -o lo -m owner --uid-owner "$WORKSPACE_UID" -j REJECT
+fi
+
+install -m 0444 /dev/null /run/yuki-tun/ready
+if command -v restorecon >/dev/null && [[ -e /sys/fs/selinux/enforce ]]; then
+  restorecon -F /run/yuki-tun /run/yuki-tun/ready
+fi
 echo "[yuki-sandbox] TUN egress kill-switch active -> ${HOST_XRAY_IP}:${HOST_XRAY_PORT}"

@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	maxSessionsPerSandbox  = 16
-	defaultSyncTimeoutMS   = 30_000
-	maxSyncTimeoutMS       = 120_000
-	defaultPollWaitMS      = 5_000
-	maxPollWaitMS          = 30_000
-	defaultOutputMaxBytes  = 64 * 1024
-	sessionBufferCapBytes  = 2 * 1024 * 1024 // 2 MB rolling in-memory buffer per shell session
-	initialReadyTimeout    = 5 * time.Second
+	maxSessionsPerSandbox = 16
+	defaultSyncTimeoutMS  = 30_000
+	maxSyncTimeoutMS      = 120_000
+	defaultPollWaitMS     = 5_000
+	maxPollWaitMS         = 30_000
+	defaultOutputMaxBytes = 64 * 1024
+	sessionBufferCapBytes = 2 * 1024 * 1024 // 2 MB rolling in-memory buffer per shell session
+	initialReadyTimeout   = 5 * time.Second
 )
 
 // ShellConfig configures the persistent PTY shell session manager.
@@ -87,19 +87,20 @@ func (m *ShellManager) CloseAll() {
 }
 
 type shellSession struct {
-	id         string
-	cmd        *exec.Cmd
-	ptmx       *os.File
-	pgid       int
-	tempDir    string
-	shellUID   int
-	shellGID   int
+	id       string
+	cmd      *exec.Cmd
+	ptmx     *os.File
+	pgid     int
+	tempDir  string
+	shellUID int
+	shellGID int
 
 	mu             sync.Mutex
 	notifyCh       chan struct{}
 	state          string // "idle" | "running" | "closed"
 	cwd            string
 	currentExecID  string
+	commandScript  string
 	activeSentinel string
 	lastExitCode   *int
 
@@ -176,13 +177,7 @@ func (m *ShellManager) Open(ctx context.Context, req OpenShellRequest) (OpenShel
 		Setsid:  true,
 		Setctty: true,
 	}
-	// Drop privileges to unprivileged workspace UID/GID when configured and running as a different UID.
-	if m.cfg.ShellUID >= 0 && m.cfg.ShellGID >= 0 && os.Geteuid() == 0 {
-		sysAttr.Credential = &syscall.Credential{
-			Uid: uint32(m.cfg.ShellUID),
-			Gid: uint32(m.cfg.ShellGID),
-		}
-	}
+	sysAttr.Credential = workspaceCredential(m.cfg)
 
 	ptmx, err := pty.StartWithAttrs(cmd, &pty.Winsize{Rows: 40, Cols: 160}, sysAttr)
 	if err != nil {
@@ -297,6 +292,7 @@ func (m *ShellManager) Exec(ctx context.Context, sessionID string, req ExecShell
 	startOffset := sess.totalBytes
 	sess.state = "running"
 	sess.currentExecID = execID
+	sess.commandScript = scriptPath
 	sess.activeSentinel = sentinel
 	sess.lastExitCode = nil
 	sess.signalChangeLocked()
@@ -304,11 +300,11 @@ func (m *ShellManager) Exec(ctx context.Context, sessionID string, req ExecShell
 
 	// Execute via `source` so cd/export/venv/aliases persist in the live bash process with zero quoting/heredoc issues.
 	// Split sentinel across two printf args so command echo can never spoof completion.
-	wrapper := fmt.Sprintf("source %q; __yuki_ec=$?; rm -f %q; printf '\\n%%s%%s:%%d:%%s\\n' %q %q \"$__yuki_ec\" \"$PWD\"\n",
-		scriptPath, scriptPath, sentinelPrefix, sentinelSuffix)
+	wrapper := fmt.Sprintf("source %q; __yuki_ec=$?; printf '\\n%%s%%s:%%d:%%s\\n' %q %q \"$__yuki_ec\" \"$PWD\"\n",
+		scriptPath, sentinelPrefix, sentinelSuffix)
 	if _, err := sess.ptmx.Write([]byte(wrapper)); err != nil {
-		_ = os.Remove(scriptPath)
 		sess.mu.Lock()
+		sess.removeCommandScriptLocked()
 		sess.state = "idle"
 		sess.activeSentinel = ""
 		sess.signalChangeLocked()
@@ -584,6 +580,7 @@ func (s *shellSession) consumePTYChunk(raw []byte) {
 			}
 		}
 		s.activeSentinel = ""
+		s.removeCommandScriptLocked()
 		s.state = "idle"
 		if after != "" {
 			s.appendOutputLocked([]byte(after))
@@ -611,8 +608,16 @@ func (s *shellSession) waitLoop() {
 	s.mu.Lock()
 	s.state = "closed"
 	s.activeSentinel = ""
+	s.removeCommandScriptLocked()
 	s.signalChangeLocked()
 	s.mu.Unlock()
+}
+
+func (s *shellSession) removeCommandScriptLocked() {
+	if s.commandScript != "" {
+		_ = os.Remove(s.commandScript)
+		s.commandScript = ""
+	}
 }
 
 func (s *shellSession) close() {
@@ -639,6 +644,15 @@ func parseSentinelLine(sentinel, line string) (exitCode int, cwd string, ok bool
 		return 0, "", false
 	}
 	return ec, strings.TrimSpace(rest[colon+1:]), true
+}
+
+// Request the workspace identity even if the daemon lacks the capabilities to switch.
+// If credentials cannot be applied, exec fails before the child can run as the daemon user.
+func workspaceCredential(cfg ShellConfig) *syscall.Credential {
+	if cfg.ShellUID < 0 || cfg.ShellGID < 0 || (os.Geteuid() == cfg.ShellUID && os.Getegid() == cfg.ShellGID) {
+		return nil
+	}
+	return &syscall.Credential{Uid: uint32(cfg.ShellUID), Gid: uint32(cfg.ShellGID)}
 }
 
 // buildCleanShellEnv strips SANDBOX_AUTH_TOKEN and internal secrets before spawning user shells.

@@ -92,6 +92,11 @@ type ArchiveMemoryService interface {
 	Search(ctx context.Context, in archive.SearchInput) ([]archive.SearchHit, error)
 }
 
+// PlaywrightService executes browser scripts inside the assistant's microVM.
+type PlaywrightService interface {
+	RunPlaywright(ctx context.Context, userID, assistantID uuid.UUID, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error)
+}
+
 // SandboxService is the narrow cloud sandbox interface exposed to built-in sandbox_* agent tools.
 type SandboxService interface {
 	OpenShell(ctx context.Context, userID, assistantID uuid.UUID, cwd string, env map[string]string) (sandbox.ShellOpenResult, error)
