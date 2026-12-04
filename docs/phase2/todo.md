@@ -433,3 +433,37 @@
 
 - 按用户要求，验证止于代码层面。pnpm 版镜像容器实测、真实 CubeSandbox PVM 模板发布、Guest SELinux 与 App 真机链路留待部署。
 - 每次调用使用新的浏览器上下文。需要跨调用复用的浏览器状态应由脚本显式写入工作区。
+
+---
+
+### Round 10（CubeSandbox 沙箱镜像启动链与出网联调）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+在 QEMU 虚拟机（`~/.local/share/yuki-vm`）中真实构建并发布 CubeSandbox 沙箱模板，同时补齐镜像内缺失的启动链路：
+
+1. 镜像内置 CubeSandbox `envd`，新增 root 启动入口：启动 envd → 从 envd `POST /init` 下发的创建时环境变量中取回 `SANDBOX_AUTH_TOKEN` → 执行 `yuki-tun-setup` → 以 UID 998 启动 guest Xray → 降权至 UID 999/GID 1000 运行 `yuki-sandboxd`。
+2. 修复 microVM 内核缺失 `xt_owner`/`xt_multiport`/`REJECT` 导致的 TUN 规则失败，并为宿主机代理增加带源地址的精确路由。
+3. 为 guest Xray 增加 `fakedns` + `dns-out`，解决 SOCKS 链路下 UDP DNS 不可用的问题。
+4. 构建本地镜像并推送至 VM 可访问的 OCI registry，创建模板并用真实沙箱冒烟验证 envd、鉴权、TUN、DNS 与 HTTPS 出网。
+
+#### 本轮改动
+
+1. **镜像启动链**：
+   - `sandbox/images/base/Dockerfile`：新增固定 digest 的 `cubesandbox-base` 阶段并 `COPY --from` 内置 `envd`；新增 `SANDBOX_HOST_XRAY_IP`/`SANDBOX_HOST_XRAY_PORT` 构建参数（默认仍为 `169.254.1.1:10808`，本地构建可覆盖）；安装 `tini`、创建 `envd`（UID 997）账号、预建 `/var/log/{envd,xray}.log`，入口改为 root 启动的 `tini -- yuki-entrypoint`。
+   - 新增 `sandbox/images/base/entrypoint.sh`：root 启动阶段拉起 envd（UID 997）、轮询 `GET :49983/envs` 取回 `SANDBOX_AUTH_TOKEN`（创建时 `envVars` 不会进入容器进程环境）、执行 `yuki-tun-setup`、以 UID 998 启动 Xray、最后 `setpriv` 将 `yuki-sandboxd` 降权至 UID 999/GID 1000，并为子 shell 保留 `setuid/setgid/kill` 环境能力。
+2. **网络与 DNS**：
+   - `sandbox/network/tun-setup.sh`：microVM 内核无 `xt_multiport`/`xt_owner`/`REJECT`，改为普通 `--dport` + `DROP`；放开 `/dev/net/tun` 给 UID 998；为宿主机代理增加 `ip route ... src <eth0>` 的 table 100 精确路由，避免策略路由先选 tun0 源地址 `198.18.0.1`；移除无 `xt_owner` 时的 host-gateway mark 规则。
+   - `sandbox/network/guest-xray-tun.json`：上游端口改为 `__HOST_XRAY_PORT__` 模板变量；新增 `fakedns`（`198.19.0.0/16`）、`dns` 与 `dns-out` 出站，端口 53 流量交给 Xray 本地应答，TCP/SNI 以域名形式交给 SOCKS 上游远端解析。
+3. **实机验证**：
+   - `podman build --build-arg SANDBOX_HOST_XRAY_IP=10.0.2.2 --build-arg SANDBOX_HOST_XRAY_PORT=7897 ...` 构建 1.7 GB 镜像并推送至本地 registry。
+   - `cubemastercli tpl create-from-image --allow-out-cidr 10.0.2.2/32 ...` 创建模板 `yuki-sandbox-base-v1`（`tpl-0a15e261cb1f4f44aa9779ee`），状态 `READY`。
+   - 沙箱冒烟：envd `/health` 204、sandboxd `/healthz` 200、无 token 401、带 token 开 shell 201、工作区进程 UID 1000、`tun0` UP、`/run/yuki-tun/ready` 存在。
+   - 出网：沙箱到 `10.0.2.2:7897` TCP 放通，DNS 返回 fakedns 地址，`https://www.baidu.com` 校验通过并返回 200；`https://example.com` 被上游 Fortinet 代理 MITM 并返回 403。
+
+#### 距离架构设计提案的差距
+
+1. **宿主机 Xray 尚未部署**：当前本地模板直接指向宿主 7897 SOCKS 代理（构建参数），`infra/xray/sandbox-egress.json` 的黑名单链路仍未实机接入；模板通过 `--allow-out-cidr 10.0.2.2/32` 放行该出口。
+2. **空闲沙箱定时暂停未挂载**：CubeSandbox 会在 provider 超时（约 15~20 分钟）销毁沙箱，而 `cmd/worker` 尚未调度 `PauseIdleSandboxes`，`assistant_sandboxes` 会残留 `running` 记录并导致 CubeProxy 404；本轮已手工清理一条失效记录，后续需接入定时调度或在 404 时自动重建。
+3. **SELinux 与 CubeSandbox AVC 采集仍未实机验证**：guest 内核本次未启用 SELinux Enforcing。
+4. **镜像构建参数为本地环境值**：`10.0.2.2:7897`、模板 `allow-out` CIDR 与 VM 侧 TemplateCenter `NO_PROXY` drop-in 均属于本地部署配置，未写入通用默认值。

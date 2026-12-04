@@ -9,10 +9,23 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /out/yuki-sandboxd ./cmd/sandboxd
 
-# ===== Stage 2: Hardened non-root OCI Sandbox Base Image =====
+# ===== Stage 2: CubeSandbox envd data plane (pinned base) =====
+# CubeSandbox v0.8.0 ships envd (readiness probe + POST /init data plane) in
+# this base image. Pin the exact base the template was validated against.
+FROM ghcr.io/tencentcloud/cubesandbox-base@sha256:127ca10b571c9790f8f08794fa91196edca86baba69acc86ff9995589bda68aa AS envd-src
+
+# ===== Stage 3: Hardened non-root OCI Sandbox Base Image =====
 FROM debian:bookworm-slim
 
+# Host Xray / SOCKS gateway the guest tunnel forwards to. Override at build time
+# for local deployments, e.g. --build-arg SANDBOX_HOST_XRAY_IP=10.0.2.2
+# --build-arg SANDBOX_HOST_XRAY_PORT=7897.
+ARG SANDBOX_HOST_XRAY_IP=169.254.1.1
+ARG SANDBOX_HOST_XRAY_PORT=10808
+
 ENV DEBIAN_FRONTEND=noninteractive \
+    SANDBOX_HOST_XRAY_IP=${SANDBOX_HOST_XRAY_IP} \
+    SANDBOX_HOST_XRAY_PORT=${SANDBOX_HOST_XRAY_PORT} \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     NODE_MAJOR=22 \
@@ -102,19 +115,34 @@ RUN chown 999:root /usr/local/bin/yuki-sandboxd \
     && chmod 0755 /usr/local/bin/yuki-tun-setup \
     && chmod 0440 /etc/yuki-sandbox/guest-xray-tun.json \
     && chgrp 998 /etc/yuki-sandbox/guest-xray-tun.json \
-    && sed 's/__HOST_XRAY_IP__/169.254.1.1/g' /etc/yuki-sandbox/guest-xray-tun.json > /tmp/yuki-xray-test.json \
+    && sed -e 's/__HOST_XRAY_IP__/169.254.1.1/g' -e 's/__HOST_XRAY_PORT__/10808/g' /etc/yuki-sandbox/guest-xray-tun.json > /tmp/yuki-xray-test.json \
     && xray run -test -config /tmp/yuki-xray-test.json \
     && rm /tmp/yuki-xray-test.json
 
 COPY sandbox/browser/worker.mjs /opt/yuki-browser/worker.mjs
 
+# 5. Bake CubeSandbox envd and the root boot entrypoint. The entrypoint starts
+#    envd as UID 997, reads the per-sandbox token from envd /init, installs the
+#    egress kill-switch, starts guest Xray as UID 998, then drops to sandboxd
+#    (UID 999/GID 1000). tini reaps orphaned envd/Xray children as PID 1.
+COPY --from=envd-src /usr/bin/envd /usr/bin/envd
+COPY sandbox/images/base/entrypoint.sh /usr/local/bin/yuki-entrypoint
+RUN export PATH="/usr/sbin:/sbin:$PATH" \
+    && chmod 0755 /usr/local/bin/yuki-entrypoint \
+    && groupadd -g 997 envd \
+    && useradd -u 997 -g 997 -M -d /tmp -s /usr/sbin/nologin envd \
+    && install -o 997 -g 997 -m 0640 /dev/null /var/log/envd.log \
+    && install -o 998 -g 998 -m 0640 /dev/null /var/log/xray.log \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+
 # CubeSandbox envd listens on :49983; yuki-sandboxd listens on :49990.
 EXPOSE 49983 49990
 
-# Default runtime user drops to sandboxd (UID 999); microVM boot hook runs yuki-tun-setup
-# once before launching xray (UID 998) and yuki-sandboxd (UID 999), which drops every shell
-# child process to workspace (UID 1000).
-USER 999:1000
+# Boot as root only to install the trusted-boot network policy and drop
+# privileges; every long-lived process runs as its own non-root account.
+USER 0:0
 WORKDIR /workspace
-ENTRYPOINT ["/usr/local/bin/yuki-sandboxd"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/yuki-entrypoint"]
 CMD ["--addr", ":49990", "--workspace", "/workspace", "--shell-uid", "1000", "--shell-gid", "1000", "--browser-worker", "/opt/yuki-browser/worker.mjs"]

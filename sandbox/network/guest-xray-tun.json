@@ -2,6 +2,17 @@
   "log": {
     "loglevel": "warning"
   },
+  "fakedns": {
+    "ipPool": "198.19.0.0/16",
+    "poolSize": 65535
+  },
+  "dns": {
+    "servers": [
+      {
+        "address": "fakedns"
+      }
+    ]
+  },
   "inbounds": [
     {
       "tag": "guest-tun-in",
@@ -13,7 +24,7 @@
       },
       "sniffing": {
         "enabled": true,
-        "destOverride": ["http", "tls", "quic"]
+        "destOverride": ["http", "tls", "quic", "fakedns"]
       }
     }
   ],
@@ -25,10 +36,15 @@
         "servers": [
           {
             "address": "__HOST_XRAY_IP__",
-            "port": 10808
+            "port": __HOST_XRAY_PORT__
           }
         ]
       }
+    },
+    {
+      "tag": "dns-out",
+      "protocol": "dns",
+      "settings": {}
     },
     {
       "tag": "block",
@@ -43,6 +59,12 @@
         "type": "field",
         "protocol": ["bittorrent"],
         "outboundTag": "block"
+      },
+      {
+        "type": "field",
+        "inboundTag": ["guest-tun-in"],
+        "port": 53,
+        "outboundTag": "dns-out"
       },
       {
         "type": "field",
