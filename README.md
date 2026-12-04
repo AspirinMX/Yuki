@@ -36,21 +36,42 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-10-25-123_app.pagefault.yuki.jpg" alt="Multi-bubble chat with contextual memory" width="210" />
-      <br /><sub><b>Continuous conversation</b><br />Replies stay in the same thread with prior context</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-29-09-698_app.pagefault.yuki.jpg" alt="Interest selection during onboarding" width="200" />
+      <br /><sub><b>Interest setup</b><br />Pick topics at signup</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-32-25-423_app.pagefault.yuki.jpg" alt="Live web search and self-updating memory" width="210" />
-      <br /><sub><b>Web search with sources</b><br />Clickable source chips and updated memory</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-42-54-799_app.pagefault.yuki.jpg" alt="Image understanding and reminders" width="200" />
+      <br /><sub><b>Image understanding</b><br />Responds to an uploaded X-ray and schedules the morning reminder</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-04-44-27-138_app.pagefault.yuki.jpg" alt="Onboarding interest cards" width="210" />
-      <br /><sub><b>Interest setup</b><br />Pick topics at signup; assistants share matching stories</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-44-28-070_app.pagefault.yuki.jpg" alt="Schedules and calendar" width="200" />
+      <br /><sub><b>Schedules</b><br />One-shot reminders and 15-minute stock monitoring</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-08-28-491_app.pagefault.yuki.jpg" alt="Visual calendar schedules" width="210" />
-      <br /><sub><b>Schedules from chat</b><br />Create reminders in the conversation and see them on the calendar</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-01-02-13-256_app.pagefault.yuki.jpg" alt="Assistant memory ledger" width="200" />
+      <br /><sub><b>Assistant memory</b><br />Expense entries extracted from screenshots</sub>
+    </td>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-01-25-44-775_app.pagefault.yuki.jpg" alt="Proactive chat messages" width="200" />
+      <br /><sub><b>Proactive messages</b><br />Unprompted late-night check-ins with something interesting</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/admin-runs.png" alt="Admin run records" width="320" />
+      <br /><sub><b>Run records</b><br />Scheduled and user-triggered runs with step counts and cache hits</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/admin-tool-review.png" alt="Admin tool review" width="320" />
+      <br /><sub><b>Tool review</b><br />Playwright calls approved or rejected by policy</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/admin-risk-policy.png" alt="Admin risk policy" width="320" />
+      <br /><sub><b>Risk policy</b><br />Sandbox egress limits for domains, IPs, ports, and BT traffic</sub>
     </td>
   </tr>
 </table>

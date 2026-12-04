@@ -36,21 +36,42 @@
 
 <table>
   <tr>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-10-25-123_app.pagefault.yuki.jpg" alt="连续对话与上下文记忆" width="210" />
-      <br /><sub><b>连续对话</b><br />同一段对话延续上文，不用重新交代</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-29-09-698_app.pagefault.yuki.jpg" alt="注册时的兴趣选择" width="200" />
+      <br /><sub><b>兴趣设置</b><br />注册时选择关注的话题</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-32-25-423_app.pagefault.yuki.jpg" alt="联网检索与来源展示" width="210" />
-      <br /><sub><b>联网检索与来源</b><br />回复附带可点击的来源，并更新记忆</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-42-54-799_app.pagefault.yuki.jpg" alt="图片理解与提醒" width="200" />
+      <br /><sub><b>看图与提醒</b><br />结合上传的颈椎片子给出观察，并建好明早的提醒</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-04-44-27-138_app.pagefault.yuki.jpg" alt="注册兴趣卡片引导" width="210" />
-      <br /><sub><b>兴趣设置</b><br />注册时选择关注的话题，助手分享相关内容</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-00-44-28-070_app.pagefault.yuki.jpg" alt="定时任务与日历" width="200" />
+      <br /><sub><b>定时任务</b><br />单次提醒与每 15 分钟的补货监控</sub>
     </td>
-    <td align="center" width="25%">
-      <img src="assets/Screenshot_2026-12-04-05-08-28-491_app.pagefault.yuki.jpg" alt="日历与定时提醒" width="210" />
-      <br /><sub><b>聊天建日程</b><br />直接在对话里创建提醒并同步日历</sub>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-01-02-13-256_app.pagefault.yuki.jpg" alt="助手记忆记账本" width="200" />
+      <br /><sub><b>助手记忆</b><br />从截图里整理出的记账条目</sub>
+    </td>
+    <td align="center" width="19%">
+      <img src="assets/Screenshot_2026-12-05-01-25-44-775_app.pagefault.yuki.jpg" alt="主动聊天消息" width="200" />
+      <br /><sub><b>主动消息</b><br />半夜自己发来的两条闲聊</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/admin-runs.png" alt="管理后台运行记录" width="320" />
+      <br /><sub><b>运行记录</b><br />定时与用户触发运行的步骤数、缓存命中</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/admin-tool-review.png" alt="管理后台工具审核" width="320" />
+      <br /><sub><b>工具审核</b><br />Playwright 调用按策略审核通过或拒绝</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/admin-risk-policy.png" alt="管理后台风控策略" width="320" />
+      <br /><sub><b>风控策略</b><br />沙箱出网的域名、IP、端口与 BT 限制</sub>
     </td>
   </tr>
 </table>
