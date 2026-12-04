@@ -508,3 +508,32 @@
 2. **调度类型创建后不可切换**：`UpdateSchedule` 沿用原设计不允许修改 `schedule_type`，interval 与 cron/once 之间需删除重建。
 3. **间隔上限为 30 天**：`interval_minutes <= 43200`，按用户“最小 10 分钟”的要求实现上限保护，后续如需更长周期可调整或改用 cron。
 4. **interval 为绝对间隔**：不绑定用户时区，按 Temporal interval 从上一次调度时间起算；日历页当前把 interval 任务显示在每个日期上，后续可按需改为单独分组。
+
+---
+
+### Round 12（后端 CI 与 GHCR 镜像发布 + App 构建产物版本化）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+1. **新增后端 CI** `.github/workflows/backend.yml`：`backend/**` 变更触发 `go vet` 与 `go test`；`main` 分支与 `v*` 标签在测试通过后构建并推送镜像到 GHCR，PR 只构建不推送。
+2. **新增后端镜像** `backend/Dockerfile`：通过 `--build-arg SERVICE=api|worker|migrate|indexer|audit-sink` 每个镜像只包含一个命令二进制，运行用户为 UID/GID 65532。
+3. **App 构建产物版本化** `.github/workflows/android-apk.yml`：APK 文件名与 artifact 名称加入 `v<expo.version>[+versionCode]`。
+
+#### 本轮改动
+
+1. **后端 CI**：新增 `.github/workflows/backend.yml`，`test` 任务执行 `go vet ./...` 与 `go test -count=1 ./...`；`image` 任务按 `api / worker / migrate / indexer / audit-sink` 矩阵分别构建并推送 `ghcr.io/<owner>/yuki-<service>`，标签包含分支、短 SHA、语义化版本与默认分支 `latest`，GHA 缓存按 service 分 scope。
+2. **后端镜像**：新增 `backend/Dockerfile`，多阶段构建 `CGO_ENABLED=0` 静态二进制，运行层为 `debian:bookworm-slim` + `ca-certificates` + `tzdata`，非 root 用户 UID/GID 65532，入口仅运行该镜像对应的单一命令。
+3. **App 产物命名**：`.github/workflows/android-apk.yml` 的 `prepare` 任务读取 `app.json` 的 `expo.version` 与 `android.versionCode`，APK 与 artifact 名改为 `yuki-android-v<version>[+<versionCode>]-<build_type>-<abi>-<ref>.apk`。
+4. **验证结果**：
+   - `go build ./...`：**PASS**
+   - `go test ./...`：**PASS**（全部 package）
+   - 两个 workflow YAML：`yaml.safe_load` 解析 **PASS**
+   - `podman build --build-arg SERVICE=api`：**PASS**；镜像内以 UID 65532 启动，二进制正常加载配置并在无 PostgreSQL 时按预期报错退出
+   - `node -p require('./app.json').expo.version`：输出 `1.0.0`
+
+#### 距离架构设计提案的差距
+
+1. **仅构建 `linux/amd64`**：如需 ARM 部署需在 workflow 中增加 `platforms` 或 `TARGETARCH`。
+2. **GHCR 包默认私有**：推送后需在 GitHub 包设置中确认可见性；私有包供部署使用时需配置拉取凭据。
+3. **compose 尚未接入后端镜像**：`docker-compose.yaml` 仍只包含基础设施，本地 API/Worker 仍按宿主机进程部署；迁移仍需手工执行 `yuki-migrate up`。
+4. **无镜像签名与 SBOM**：未接入 cosign / provenance 校验，后续可按需补充。
