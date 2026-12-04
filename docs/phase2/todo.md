@@ -537,3 +537,33 @@
 2. **GHCR 包默认私有**：推送后需在 GitHub 包设置中确认可见性；私有包供部署使用时需配置拉取凭据。
 3. **compose 尚未接入后端镜像**：`docker-compose.yaml` 仍只包含基础设施，本地 API/Worker 仍按宿主机进程部署；迁移仍需手工执行 `yuki-migrate up`。
 4. **无镜像签名与 SBOM**：未接入 cosign / provenance 校验，后续可按需补充。
+
+---
+
+### Round 13（README 精简、Compose 全栈编排与部署说明重写）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+1. 删除 `README.md` / `README_zh-CN.md` 的「项目亮点 / Highlights」与「仓库结构 / Repository Layout」，仅保留实机截图展示。
+2. 把完整应用纳入 `docker-compose.yaml`：后端 5 个服务（migrate / api / worker / indexer / audit-sink）与管理后台全部归入 `app` profile，沙箱出网单独 `sandbox` profile；重写部署指南为可直接执行的命令。
+3. 在沙箱部署章节引用腾讯云 CubeSandbox PVM 官方配置文档 URL，并为 `xray-egress` 增加云服务商 ToS 合规警告。
+
+#### 本轮改动
+
+1. **README 精简**：两个 README 删除项目亮点与仓库结构章节，保留截图、简介、部署、文档与许可证；简介重写为强调助手的主动性，并明确与以会话为单位的聊天产品的差异；截图说明去掉夸张文案与截图之外的虚构细节。
+2. **Compose 全栈编排**：`docker-compose.yaml` 新增 `yuki-migrate` / `yuki-api` / `yuki-worker` / `yuki-indexer` / `yuki-audit-sink` / `yuki-admin`，全部归入 `app` profile；后端镜像通过 `YUKI_IMAGE_PREFIX` / `YUKI_IMAGE_TAG` 指向 GHCR，统一 host 网络与 `env_file: .env`；`yuki-migrate` 为一次性任务，其余服务通过 `service_completed_successfully` 等迁移完成后启动。
+3. **管理后台容器与 CI**：`frontend/admin/next.config.ts` 开启 `output: "standalone"`；新增 `frontend/admin/Dockerfile`（Node 22 + pnpm 12.25.1 三阶段构建）与 `.dockerignore`；新增 `.github/workflows/admin-image.yml`，PR 执行 `tsc --noEmit` 与 `eslint src`，main / `v*` 标签构建并推送 `ghcr.io/<owner>/yuki-admin`；Compose 的 `yuki-admin` 直接拉取该镜像并监听 `:3000`。
+4. **沙箱隔离**：`xray-egress` 增加 `sandbox` profile，默认 `docker compose up -d` 只启动基础设施；云端工作区使用 `--profile app --profile sandbox` 显式开启。
+5. **`.env.example`**：新增 `YUKI_IMAGE_PREFIX` / `YUKI_IMAGE_TAG` 与 `BACKEND_API_URL`。
+6. **部署说明**：核心版主路径改为 `docker compose --profile app up -d`（基础设施 + 后端 + 管理后台 + 迁移）；同时给出本地构建后端镜像与 `go run` 两套替代方案；沙箱章节引用 PVM 文档（<https://cubesandbox.com/zh/guide/pvm-deploy.html> 与英文版）、模板构建/注册命令，并在 `xray-egress` 启动前加入 ToS 合规 WARNING。
+7. **验证结果**：`docker compose config --quiet` 通过；`--profile app` 展开 `yuki-migrate/api/worker/indexer/audit-sink/admin`；`pnpm --dir frontend/admin build` 通过并生成 `.next/standalone/server.js`；`pnpm exec tsc --noEmit` 与 `pnpm exec eslint src` 通过；`admin-image.yml` / `backend.yml` YAML 解析通过；两个 README 无「项目亮点 / 仓库结构 / Highlights / Repository Layout」与 `podman` 残留，代码围栏成对闭合；PVM 链接经 Tavily 抓取确认可访问。
+
+#### 距离架构设计提案的差距
+
+1. **应用容器使用 host 网络**：依赖 Linux 宿主机与 `.env` 中的 `localhost` 服务地址；Docker Desktop（macOS / Windows）不支持该模式，跨机部署需改 `.env` 中的连接地址。
+2. **GHCR 后端镜像需先由 main 分支 workflow 发布**：本地构建时必须按 `YUKI_IMAGE_PREFIX/yuki-<service>:<tag>` 打标签，否则 Compose 会尝试拉取远端镜像。
+3. **GHCR 管理后台镜像同样依赖 main workflow**：fork 需等待自己的 `admin-image.yml` 发布，或修改 `YUKI_IMAGE_PREFIX` 指向自己的仓库。
+4. **本机无 Docker daemon**：未实机执行镜像构建，仅通过 `pnpm build` / `tsc` / `eslint` 验证管理后台产物。
+5. **未补充 iOS 构建说明**：README 目前仍以 Android APK 为主，iOS IPA / 签名流程未文档化。
+6. **模板构建未纳入 CI**：沙箱模板仍需本地 `docker build`，按约定 Xray egress 不进入公开 GHCR。
+7. **截图未更新**：沿用既有四张实机截图。
