@@ -585,3 +585,24 @@
 #### 距离架构设计提案与完整交付的差距
 
 - 按用户要求停止本地 APK 编译，本轮未更新手机上的安装包。
+
+---
+
+### Round 16（Android CI 按 ABI 分包与编译缓存）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+1. 更新 `.github/workflows/android-apk.yml`。默认对四种 ABI 并行构建，每个任务只打包一种 ABI，保持每包签名和发布上传。
+2. 启用 Gradle 任务输出缓存。通过按 ABI 和构建类型隔离的 ccache 缓存复用 C/C++ 编译结果，并输出命中统计。
+3. 本地验证工作流语法、ABI 矩阵和 APK 架构检查逻辑。
+
+#### 本轮改动
+
+- `.github/workflows/android-apk.yml` 默认并行构建 `armeabi-v7a`、`arm64-v8a`、`x86` 和 `x86_64`。手动触发可选 ABI 子集。类型检查与 ESLint 每次工作流运行一次。
+- 每个矩阵任务只传入一个 ABI，检查 APK 中的原生库架构，并将 ABI 编入文件名。签名、Actions 制品上传和 Release 附件上传按 APK 分开执行。
+- 使用 Gradle `--build-cache` 复用任务输出，使用 ccache 按 ABI、构建类型和锁文件隔离本地编译缓存。默认分支推送保存 ccache，每次构建输出命中统计。
+- `actionlint` 通过。本地执行工作流中的矩阵脚本和打包脚本，验证默认四种 ABI、手动子集、非法输入、两种构建类型的分包命名及混合 ABI 拒绝逻辑。
+
+#### 距离架构设计提案与完整交付的差距
+
+- 四个真实 APK 和跨次构建缓存命中率以 GitHub Actions 实际运行结果为准。

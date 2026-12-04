@@ -43,8 +43,62 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Validate Android build inputs
+    runs-on: ubuntu-latest
+    outputs:
+      abis: ${{ steps.abis.outputs.abis }}
+    defaults:
+      run:
+        working-directory: frontend/app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Android ABIs
+        id: abis
+        env:
+          ANDROID_ABIS: ${{ inputs.architectures || 'armeabi-v7a,arm64-v8a,x86,x86_64' }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+
+          supported = {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"}
+          abis = list(dict.fromkeys(abi.strip() for abi in os.environ["ANDROID_ABIS"].split(",")))
+          if any(abi not in supported for abi in abis):
+              raise SystemExit("Expected a comma-separated list of supported Android ABIs.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"abis={json.dumps(abis)}\n")
+          PYTHON
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/app/pnpm-lock.yaml
+
+      - name: Install frontend/app dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript & ESLint checks
+        run: |
+          pnpm exec tsc --noEmit
+          pnpm exec eslint src
+
   build-apk:
-    name: Build Yuki Android APK
+    name: Build Yuki Android APK (${{ matrix.abi }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.prepare.outputs.abis) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -81,15 +135,29 @@ jobs:
       - name: Setup Gradle caching
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
+
+      - name: Setup ccache
+        run: |
+          if ! command -v ccache >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ccache
+          fi
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=350M" >> "$GITHUB_ENV"
+
+      - name: Restore native compilation cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-
 
       - name: Install frontend/app dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: TypeScript & ESLint checks
-        run: |
-          pnpm exec tsc --noEmit
-          pnpm exec eslint src
 
       - name: Configure optional Expo Push / FCM credentials
         env:
@@ -130,25 +198,20 @@ jobs:
         id: gradle
         env:
           CI: "1"
+          BUILD_TYPE: ${{ inputs.build_type || 'release' }}
+          ANDROID_ABI: ${{ matrix.abi }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
           GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g"
         run: |
-          BUILD_TYPE="${{ inputs.build_type || 'release' }}"
-          ABIS="${{ inputs.architectures || 'armeabi-v7a,arm64-v8a,x86,x86_64' }}"
-
           GRADLE_TASK="assembleRelease"
           if [ "$BUILD_TYPE" = "debug" ]; then
             GRADLE_TASK="assembleDebug"
           fi
 
-          ABI_ARGS=()
-          if [ -n "$ABIS" ]; then
-            ABI_ARGS+=("-PreactNativeArchitectures=${ABIS}")
-          fi
-
+          ccache --zero-stats
           cd android
           chmod +x gradlew
-          ./gradlew "$GRADLE_TASK" "${ABI_ARGS[@]}" --no-daemon
+          ./gradlew "$GRADLE_TASK" "-PreactNativeArchitectures=$ANDROID_ABI" --build-cache --no-daemon
 
           APK_SOURCE="app/build/outputs/apk/${BUILD_TYPE}/app-${BUILD_TYPE}.apk"
           if [ ! -f "$APK_SOURCE" ]; then
@@ -156,14 +219,31 @@ jobs:
             exit 1
           fi
 
+          PACKAGED_ABIS="$(unzip -Z1 "$APK_SOURCE" | awk -F/ '$1 == "lib" && NF == 3 && $3 ~ /[.]so$/ {print $2}' | sort -u)"
+          if [ "$PACKAGED_ABIS" != "$ANDROID_ABI" ]; then
+            printf 'Expected only %s native libraries in %s, found: %s\n' "$ANDROID_ABI" "$APK_SOURCE" "$PACKAGED_ABIS" >&2
+            exit 1
+          fi
+
           SAFE_REF="${GITHUB_REF_NAME//\//-}"
-          APK_NAME="yuki-android-${BUILD_TYPE}-${SAFE_REF}.apk"
+          APK_NAME="yuki-android-${BUILD_TYPE}-${ANDROID_ABI}-${SAFE_REF}.apk"
           APK_DEST="${RUNNER_TEMP}/${APK_NAME}"
           cp "$APK_SOURCE" "$APK_DEST"
 
           echo "build_type=${BUILD_TYPE}" >> "$GITHUB_OUTPUT"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Show native compilation cache statistics
+        if: always() && steps.ccache.outcome == 'success'
+        run: ccache --show-stats
+
+      - name: Save native compilation cache
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Sign Release APK with custom keystore (optional)
         if: steps.gradle.outputs.build_type == 'release'
