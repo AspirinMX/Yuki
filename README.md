@@ -239,6 +239,12 @@ The `sandbox` profile adds `xray-egress` on top of the core stack. Restart `api`
 
 ---
 
+## Friend Links
+
+- [Linux.do](https://linux.do/)
+
+---
+
 ## License
 
 MIT License © 2026 **AspirinMX**. See [LICENSE](LICENSE) for details.
