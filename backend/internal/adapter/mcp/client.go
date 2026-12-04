@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
-	"os/exec"
+	"net/url"
 	"strings"
 	"time"
 
@@ -16,7 +16,7 @@ import (
 )
 
 // Client implements agent.MCPTransport using the official github.com/modelcontextprotocol/go-sdk/mcp SDK.
-// Supports both Streamable HTTP (2025-03-26 spec) and stdio command MCP servers.
+// Supports Streamable HTTP (2025-03-26 spec) MCP servers only; local stdio execution is disabled.
 type Client struct {
 	timeout time.Duration
 }
@@ -54,6 +54,15 @@ func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[s
 
 	switch strings.ToLower(strings.TrimSpace(srv.Transport)) {
 	case "http", "":
+		endpoint := strings.TrimSpace(srv.EndpointOrCmd)
+		u, err := url.Parse(endpoint)
+		if err != nil || u == nil {
+			return nil, fmt.Errorf("invalid http endpoint for mcp server %q", srv.Name)
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if (scheme != "http" && scheme != "https") || u.Hostname() == "" {
+			return nil, fmt.Errorf("invalid http endpoint for mcp server %q", srv.Name)
+		}
 		jar, _ := cookiejar.New(nil)
 		hc := &http.Client{
 			Timeout: c.timeout,
@@ -64,24 +73,15 @@ func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[s
 			},
 		}
 		transport := &mcpsdk.StreamableClientTransport{
-			Endpoint:             srv.EndpointOrCmd,
+			Endpoint:             endpoint,
 			HTTPClient:           hc,
 			DisableStandaloneSSE: true,
 			MaxRetries:           1,
 		}
 		return sdkClient.Connect(ctx, transport, nil)
 
-	case "stdio":
-		fields := strings.Fields(strings.TrimSpace(srv.EndpointOrCmd))
-		if len(fields) == 0 {
-			return nil, fmt.Errorf("empty stdio command for mcp server %q", srv.Name)
-		}
-		cmd := exec.CommandContext(ctx, fields[0], fields[1:]...)
-		transport := &mcpsdk.CommandTransport{Command: cmd}
-		return sdkClient.Connect(ctx, transport, nil)
-
 	default:
-		return nil, fmt.Errorf("unsupported mcp transport %q", srv.Transport)
+		return nil, fmt.Errorf("unsupported mcp transport %q: only http transport is allowed", srv.Transport)
 	}
 }
 

@@ -263,7 +263,7 @@ paths:
       responses: { "200": { description: MCP server list } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Register an MCP server with AES-GCM encrypted auth headers
+      summary: Register an HTTP MCP server with AES-GCM encrypted auth headers (stdio disabled)
       responses: { "201": { description: Created MCP server } }
   /api/v1/mcp-servers/{id}:
     patch:

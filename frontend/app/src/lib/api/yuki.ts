@@ -217,7 +217,7 @@ export const yukiApi = {
 
   createMCPServer: (payload: {
     name: string;
-    transport?: 'http' | 'stdio';
+    transport?: 'http';
     endpoint_or_cmd: string;
     headers?: Record<string, string>;
     enabled?: boolean;

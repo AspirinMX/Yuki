@@ -150,7 +150,7 @@ export interface MCPServer {
   id: string;
   user_id: string;
   name: string;
-  transport: 'http' | 'stdio';
+  transport: 'http';
   endpoint_or_cmd: string;
   args?: string[];
   has_auth: boolean;

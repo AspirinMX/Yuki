@@ -79,3 +79,41 @@
 
 #### 距离架构设计提案的差距
 - 无新增架构偏离；Tavily 现已同时支持 REST 与 Streamable HTTP MCP 两种官方接入方式，Phase 2 记忆检索仍按原规划保留在 `docs/phase2/todo.md`。
+
+---
+
+### 安全加固（禁用 `stdio` MCP，仅开放 HTTP MCP）— 2026-12-04
+
+#### 本轮计划（Plan）
+消除多用户场景下任意已认证用户通过注册 `stdio` MCP Server 在后端宿主机触发 RCE 的 P0 漏洞，全链路禁用 `stdio` 仅开放远程 HTTP MCP：
+1. **`backend/internal/core/agent/mcp.go`**：
+   - `CreateServer` 仅允许 `transport == "http"`（留空默认 `"http"`），明确拒绝 `"stdio"` 等其他传输协议；校验 `endpoint_or_cmd` 必须为合法的 `http://` 或 `https://` URL，并忽略/清空命令行 `args`。
+   - `UpdateServer` 拒绝修改或启用历史 `transport != "http"` 的服务器记录，并在更新 `endpoint_or_cmd` 时强制校验 `http://` / `https://` URL。
+   - `ListUserTools` 增加纵深防御，自动跳过历史数据库中残留的非 `http` 记录，绝不向 `MCPTransport` 派发。
+2. **`backend/internal/adapter/mcp/client.go`**：
+   - 彻底移除 `os/exec` 引入与 `case "stdio":` 本地子进程执行逻辑（`exec.CommandContext` + `mcpsdk.CommandTransport`）。
+   - `connect` 仅接受 `"http"`（或空串回落 `"http"`）并校验 URL scheme 与 host，任何 `"stdio"` 或未知 transport 一律返回错误。
+3. **前端类型与契约同步**：
+   - 收窄 `frontend/app/src/lib/types/api.ts` 与 `frontend/app/src/lib/api/yuki.ts` 中 `MCPServer.transport` 为 `'http'`；同步更新 `docs/api/openapi.yaml` 摘要说明仅支持 HTTP MCP。
+4. **单元测试与验证**：
+   - 在 `backend/internal/core/agent/m4_test.go` 与 `backend/internal/adapter/mcp/client_test.go` 新增测试，覆盖 `stdio` 注册/更新/列表跳过/客户端连接拒绝及非法 URL 校验。
+   - 运行 `go vet ./...`、`go test -race ./...` 及 `frontend/app` 类型与 lint 检查，按 `CONTRIBUTING.md` 原子提交。
+
+#### 本轮改动
+1. **后端核心业务层收口（`backend/internal/core/agent/mcp.go`）**：
+   - 新增 `validateHTTPMCPEndpoint` 校验 MCP 端点必须为合法 `http://` 或 `https://` URL（非空 hostname）。
+   - `CreateServer` 仅允许 `transport == "http"`（留空默认 `"http"`），明确拒绝 `"stdio"` 等其他传输方式并清空命令行 `Args`。
+   - `UpdateServer` 拒绝修改或重新启用历史非 `http` 记录，更新 `endpoint_or_cmd` 时强制校验 HTTP(S) URL。
+   - `ListUserTools` 跳过历史数据库中残留的非 `http` 记录，提供纵深防御。
+2. **后端 MCP 适配器移除本地命令执行（`backend/internal/adapter/mcp/client.go`）**：
+   - 移除 `os/exec` 依赖及 `case "stdio":` 分支（`exec.CommandContext` + `mcpsdk.CommandTransport`），仅允许 Streamable HTTP 传输并在 `connect()` 内复检 HTTP(S) URL。
+3. **前端类型与契约同步**：
+   - `frontend/app/src/lib/types/api.ts`、`frontend/app/src/lib/api/yuki.ts` 将 MCP `transport` 类型收窄为 `'http'`；同步更新 `docs/api/openapi.yaml` 注册摘要说明 `stdio` 已禁用。
+4. **单元测试与验证结果**：
+   - 新增 `TestMCPClientRejectsStdioTransportAndInvalidEndpoint`（`backend/internal/adapter/mcp/client_test.go`）与 `TestMCPServiceDisablesStdioAndValidatesHTTPEndpoint`（`backend/internal/core/agent/m4_test.go`）。
+   - `cd backend && go vet ./... && go test -race -count=1 ./...`：**PASS**（全部包通过，零数据竞争）。
+   - `cd frontend/app && pnpm exec tsc --noEmit && pnpm exec eslint src`：**PASS**（0 errors, 0 warnings）。
+
+#### 距离架构设计提案的差距
+- 历史迁移脚本 `migrations/00001_init_v1_schema.sql` 中 `mcp_servers.transport` 的 CHECK 约束仍保留 `('http', 'stdio')` 与 `args` 列以兼容已有库表，实际运行态已由 `core/agent` 与 `adapter/mcp` 双层强制仅开放 HTTP MCP。
+- 远程 HTTP MCP 的 SSRF 防护（解析 IP 后拦截回环/私网/Link-Local 地址与重定向校验）留待下一批 P0 安全修复提交。

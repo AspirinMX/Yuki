@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -19,7 +20,7 @@ type MCPServer struct {
 	ID            uuid.UUID         `json:"id"`
 	UserID        uuid.UUID         `json:"user_id"`
 	Name          string            `json:"name"`
-	Transport     string            `json:"transport"` // http | stdio
+	Transport     string            `json:"transport"` // http only (stdio disabled)
 	EndpointOrCmd string            `json:"endpoint_or_cmd"`
 	Args          []string          `json:"args"`
 	HeadersEnc    []byte            `json:"-"`
@@ -71,11 +72,24 @@ func NewMCPService(repo MCPRepository, transport MCPTransport, encryptionKey str
 
 type CreateMCPServerInput struct {
 	Name          string            `json:"name"`
-	Transport     string            `json:"transport"` // http | stdio
+	Transport     string            `json:"transport"` // http only (stdio disabled)
 	EndpointOrCmd string            `json:"endpoint_or_cmd"`
 	Args          []string          `json:"args"`
 	Headers       map[string]string `json:"headers"`
 	Enabled       *bool             `json:"enabled"`
+}
+
+func validateHTTPMCPEndpoint(raw string) (string, error) {
+	endpoint := strings.TrimSpace(raw)
+	u, err := url.Parse(endpoint)
+	if err != nil || u == nil {
+		return "", domain.ValidationError("endpoint_or_cmd must be a valid http(s) URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Hostname() == "" {
+		return "", domain.ValidationError("endpoint_or_cmd must be a valid http(s) URL")
+	}
+	return endpoint, nil
 }
 
 func (s *MCPService) CreateServer(ctx context.Context, userID uuid.UUID, in CreateMCPServerInput) (MCPServer, error) {
@@ -88,8 +102,12 @@ func (s *MCPService) CreateServer(ctx context.Context, userID uuid.UUID, in Crea
 	if name == "" || endpoint == "" {
 		return MCPServer{}, domain.ValidationError("name and endpoint_or_cmd are required")
 	}
-	if transport != "http" && transport != "stdio" {
-		return MCPServer{}, domain.ValidationError("transport must be http or stdio")
+	if transport != "http" {
+		return MCPServer{}, domain.ValidationError("only http transport is supported; stdio transport is disabled")
+	}
+	validatedEndpoint, err := validateHTTPMCPEndpoint(endpoint)
+	if err != nil {
+		return MCPServer{}, err
 	}
 	var enc []byte
 	if len(in.Headers) > 0 {
@@ -112,8 +130,8 @@ func (s *MCPService) CreateServer(ctx context.Context, userID uuid.UUID, in Crea
 		UserID:        userID,
 		Name:          name,
 		Transport:     transport,
-		EndpointOrCmd: endpoint,
-		Args:          in.Args,
+		EndpointOrCmd: validatedEndpoint,
+		Args:          nil,
 		HeadersEnc:    enc,
 		HasAuth:       len(enc) > 0,
 		Enabled:       enabled,
@@ -139,15 +157,20 @@ func (s *MCPService) UpdateServer(ctx context.Context, userID, serverID uuid.UUI
 	if err != nil {
 		return MCPServer{}, err
 	}
+	if strings.ToLower(strings.TrimSpace(existing.Transport)) != "http" {
+		return MCPServer{}, domain.ValidationError("only http transport is supported; stdio transport is disabled")
+	}
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
 		existing.Name = strings.TrimSpace(*in.Name)
 	}
 	if in.EndpointOrCmd != nil && strings.TrimSpace(*in.EndpointOrCmd) != "" {
-		existing.EndpointOrCmd = strings.TrimSpace(*in.EndpointOrCmd)
+		validatedEndpoint, err := validateHTTPMCPEndpoint(*in.EndpointOrCmd)
+		if err != nil {
+			return MCPServer{}, err
+		}
+		existing.EndpointOrCmd = validatedEndpoint
 	}
-	if in.Args != nil {
-		existing.Args = in.Args
-	}
+	existing.Args = nil
 	if in.Headers != nil {
 		raw, err := json.Marshal(in.Headers)
 		if err != nil {
@@ -189,6 +212,9 @@ func (s *MCPService) ListUserTools(ctx context.Context, userID uuid.UUID, allowe
 	var out []Tool
 	for _, srv := range servers {
 		if !srv.Enabled {
+			continue
+		}
+		if t := strings.ToLower(strings.TrimSpace(srv.Transport)); t != "http" && t != "" {
 			continue
 		}
 		if len(allowFilter) > 0 {

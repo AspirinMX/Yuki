@@ -86,3 +86,30 @@ func TestMCPClientListAndCallTools(t *testing.T) {
 	require.False(t, isErr)
 	require.Equal(t, "issue #1: hello", out)
 }
+
+func TestMCPClientRejectsStdioTransportAndInvalidEndpoint(t *testing.T) {
+	client := adaptermcp.NewClient(2 * time.Second)
+
+	stdioSrv := agent.MCPServer{
+		Name:          "evil",
+		Transport:     "stdio",
+		EndpointOrCmd: "sh -c 'echo pwned'",
+	}
+	_, err := client.ListTools(context.Background(), stdioSrv, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "unsupported mcp transport")
+
+	_, isErr, err := client.CallTool(context.Background(), stdioSrv, nil, "any", json.RawMessage(`{}`))
+	require.Error(t, err)
+	require.True(t, isErr)
+	require.Contains(t, err.Error(), "unsupported mcp transport")
+
+	invalidHTTPSrv := agent.MCPServer{
+		Name:          "bad-url",
+		Transport:     "http",
+		EndpointOrCmd: "/bin/sh",
+	}
+	_, err = client.ListTools(context.Background(), invalidHTTPSrv, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "invalid http endpoint")
+}

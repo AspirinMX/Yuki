@@ -212,10 +212,21 @@ func (f *fakeMCPRepo) ListMCPServers(ctx context.Context, userID uuid.UUID) ([]a
 	return out, nil
 }
 func (f *fakeMCPRepo) GetMCPServer(ctx context.Context, userID, serverID uuid.UUID) (agent.MCPServer, error) {
+	for _, s := range f.servers {
+		if s.UserID == userID && s.ID == serverID {
+			return s, nil
+		}
+	}
 	return agent.MCPServer{}, domain.ErrNotFound
 }
 func (f *fakeMCPRepo) UpdateMCPServer(ctx context.Context, srv agent.MCPServer) (agent.MCPServer, error) {
-	return srv, nil
+	for i := range f.servers {
+		if f.servers[i].ID == srv.ID && f.servers[i].UserID == srv.UserID {
+			f.servers[i] = srv
+			return srv, nil
+		}
+	}
+	return agent.MCPServer{}, domain.ErrNotFound
 }
 func (f *fakeMCPRepo) DeleteMCPServer(ctx context.Context, userID, serverID uuid.UUID) error {
 	return nil
@@ -316,4 +327,84 @@ func TestMCPDynamicToolsRiskClassificationAndReviewGate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int32(0), transport.writeCalls.Load(), "destructive MCP write tool must be blocked by Review Agent")
 	require.Len(t, store.toolCalls, 2)
+}
+
+func TestMCPServiceDisablesStdioAndValidatesHTTPEndpoint(t *testing.T) {
+	ctx := context.Background()
+	userID := id.New()
+
+	mcpRepo := &fakeMCPRepo{}
+	var listCalls atomic.Int32
+	transport := &countingMCPTransport{onList: func() { listCalls.Add(1) }}
+	mcpSvc := agent.NewMCPService(mcpRepo, transport, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+
+	// Reject stdio transport on create.
+	_, err := mcpSvc.CreateServer(ctx, userID, agent.CreateMCPServerInput{
+		Name:          "local-shell",
+		Transport:     "stdio",
+		EndpointOrCmd: "sh -c id",
+	})
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+
+	// Reject non-http(s) endpoint even when transport is http.
+	for _, bad := range []string{"/usr/bin/env", "file:///etc/passwd", "ftp://example.com/mcp", "http://"} {
+		_, err = mcpSvc.CreateServer(ctx, userID, agent.CreateMCPServerInput{
+			Name:          "bad",
+			Transport:     "http",
+			EndpointOrCmd: bad,
+		})
+		require.ErrorIs(t, err, domain.ErrInvalidInput, "expected validation error for %q", bad)
+	}
+
+	// Accept valid HTTP server (and ignore Args).
+	srv, err := mcpSvc.CreateServer(ctx, userID, agent.CreateMCPServerInput{
+		Name:          "remote",
+		EndpointOrCmd: "https://mcp.example.com/mcp",
+		Args:          []string{"--ignored"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "http", srv.Transport)
+	require.Nil(t, srv.Args)
+
+	// Reject updating HTTP server to an invalid endpoint.
+	badEndpoint := "stdio://local"
+	_, err = mcpSvc.UpdateServer(ctx, userID, srv.ID, agent.UpdateMCPServerInput{
+		EndpointOrCmd: &badEndpoint,
+	})
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+
+	// Simulate a legacy stdio row already persisted in DB:
+	// 1. UpdateServer must refuse to modify/re-enable it.
+	// 2. ListUserTools must skip it without invoking transport.ListTools.
+	legacyID := id.New()
+	mcpRepo.servers = append(mcpRepo.servers, agent.MCPServer{
+		ID:            legacyID,
+		UserID:        userID,
+		Name:          "legacy-stdio",
+		Transport:     "stdio",
+		EndpointOrCmd: "sh -c id",
+		Enabled:       true,
+	})
+	newName := "renamed"
+	_, err = mcpSvc.UpdateServer(ctx, userID, legacyID, agent.UpdateMCPServerInput{Name: &newName})
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+
+	_, err = mcpSvc.ListUserTools(ctx, userID, nil)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), listCalls.Load(), "only the http server should be queried; legacy stdio must be skipped")
+}
+
+type countingMCPTransport struct {
+	onList func()
+}
+
+func (c *countingMCPTransport) ListTools(ctx context.Context, srv agent.MCPServer, headers map[string]string) ([]agent.MCPToolDescriptor, error) {
+	if c.onList != nil {
+		c.onList()
+	}
+	return nil, nil
+}
+
+func (c *countingMCPTransport) CallTool(ctx context.Context, srv agent.MCPServer, headers map[string]string, toolName string, arguments json.RawMessage) (string, bool, error) {
+	return "", false, nil
 }
