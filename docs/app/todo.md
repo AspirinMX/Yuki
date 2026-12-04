@@ -565,3 +565,23 @@
 #### 距离架构设计提案与完整交付的差距
 1. **真机重载验证**：已重启本地 Metro（`CI=1` 模式）以便手机刷新后直接体验登录页右上角菜单与独立服务器地址配置页；若本地 `.env.local` 仍配置了 `EXPO_PUBLIC_API_URL=http://127.0.0.1:8080`，开发期默认回退为本地调试地址，移除该变量或打正式包时即默认指向 `https://yuki-api.pagefault.app`。
 2. **大文件（>20 MB）3 步预签名直传与 iOS 真机验收**：沿用 Round 11/12 记录，留待后续批次补齐。
+
+---
+
+### Round 15（Android HTTP 自托管连接与使用前确认）— 2026-12-04
+
+#### 本轮计划（Plan）
+
+1. `frontend/app/plugins/with-android-cleartext.js` 和 `frontend/app/app.json` 通过 Expo 预构建配置生成允许 HTTP 的 Android 网络策略。
+2. `frontend/app/src/app/(auth)/server.tsx` 复用既有 `GlassConfirmModal`。使用输入的 HTTP 地址测试或保存前解释明文连接风险，用户可以取消或继续。HTTPS 保持现有流程。
+3. 执行 TypeScript、ESLint、预构建和 APK 检查。若签名匹配，在已连接的手机上原地更新并验证。
+
+#### 本轮改动
+
+- `frontend/app/plugins/with-android-cleartext.js` 与 `frontend/app/app.json` 通过 Expo 预构建生成允许任意 HTTP 地址的 Android 网络策略。
+- `frontend/app/src/app/(auth)/server.tsx` 使用现有玻璃确认弹窗。输入 HTTP 地址后，测试连接或保存前需确认；取消不执行。当前页面内再次使用同一已确认地址时无需重复确认。
+- TypeScript 和 ESLint 通过。Expo 预构建生成的 Android manifest 和 XML 网络策略均已核对。
+
+#### 距离架构设计提案与完整交付的差距
+
+- 按用户要求停止本地 APK 编译，本轮未更新手机上的安装包。

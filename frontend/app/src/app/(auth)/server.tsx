@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
+import { GlassConfirmModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -28,6 +29,8 @@ type TestStatus =
   | { kind: 'ok'; message: string }
   | { kind: 'error'; message: string };
 
+type ServerAction = 'test' | 'save';
+
 export default function ServerConfigScreen() {
   const { palette } = useAppTheme();
   const router = useRouter();
@@ -37,12 +40,14 @@ export default function ServerConfigScreen() {
   const [urlInput, setUrlInput] = useState(() => getApiBaseUrl());
   const [status, setStatus] = useState<TestStatus>({ kind: 'idle' });
   const [saving, setSaving] = useState(false);
+  const [confirmedHttpUrl, setConfirmedHttpUrl] = useState<string | null>(null);
+  const [pendingHttp, setPendingHttp] = useState<{ action: ServerAction; url: string } | null>(null);
 
   const isCustomOrModified = urlInput.trim().replace(/\/+$/, '') !== defaultUrl;
 
-  const handleTest = async () => {
+  const testConnection = async (url: string) => {
     setStatus({ kind: 'testing' });
-    const result = await testApiConnection(urlInput);
+    const result = await testApiConnection(url);
     if (result.ok) {
       hapticSuccess();
       setUrlInput(result.url);
@@ -53,16 +58,10 @@ export default function ServerConfigScreen() {
     }
   };
 
-  const handleSave = async () => {
-    const normalized = normalizeApiBaseUrl(urlInput);
-    if (!normalized.ok) {
-      hapticReject();
-      setStatus({ kind: 'error', message: normalized.error });
-      return;
-    }
+  const saveAddress = async (url: string) => {
     setSaving(true);
     try {
-      await saveCustomApiBaseUrl(normalized.url);
+      await saveCustomApiBaseUrl(url);
       hapticSuccess();
       router.back();
     } catch (err) {
@@ -76,11 +75,42 @@ export default function ServerConfigScreen() {
     }
   };
 
+  const runAction = (action: ServerAction, url: string) => {
+    return action === 'save' ? saveAddress(url) : testConnection(url);
+  };
+
+  const requestAction = (action: ServerAction) => {
+    if (saving || status.kind === 'testing' || pendingHttp) {
+      return;
+    }
+    const normalized = normalizeApiBaseUrl(urlInput);
+    if (!normalized.ok) {
+      hapticReject();
+      setStatus({ kind: 'error', message: normalized.error });
+      return;
+    }
+    if (normalized.url.startsWith('http://') && normalized.url !== confirmedHttpUrl) {
+      Keyboard.dismiss();
+      setPendingHttp({ action, url: normalized.url });
+      return;
+    }
+    void runAction(action, normalized.url);
+  };
+
+  const confirmHttp = () => {
+    if (pendingHttp) {
+      setConfirmedHttpUrl(pendingHttp.url);
+      setPendingHttp(null);
+      void runAction(pendingHttp.action, pendingHttp.url);
+    }
+  };
+
   const handleResetDefault = async () => {
     setSaving(true);
     try {
       const next = await saveCustomApiBaseUrl(null);
       setUrlInput(next);
+      setConfirmedHttpUrl(null);
       hapticSuccess();
       setStatus({ kind: 'ok', message: '已恢复默认服务器地址' });
     } finally {
@@ -139,11 +169,12 @@ export default function ServerConfigScreen() {
                 value={urlInput}
                 onChangeText={(text) => {
                   setUrlInput(text);
+                  setConfirmedHttpUrl(null);
                   if (status.kind !== 'idle') {
                     setStatus({ kind: 'idle' });
                   }
                 }}
-                onSubmitEditing={() => void handleSave()}
+                onSubmitEditing={() => requestAction('save')}
                 isLast
               />
             </BentoCard>
@@ -169,7 +200,7 @@ export default function ServerConfigScreen() {
 
             <View style={styles.actions}>
               <JellyPressable
-                onPress={() => void handleSave()}
+                onPress={() => requestAction('save')}
                 disabled={saving || status.kind === 'testing'}
                 haptic="medium"
               >
@@ -179,7 +210,7 @@ export default function ServerConfigScreen() {
               </JellyPressable>
 
               <JellyPressable
-                onPress={() => void handleTest()}
+                onPress={() => requestAction('test')}
                 disabled={saving || status.kind === 'testing'}
                 haptic="light"
               >
@@ -210,6 +241,16 @@ export default function ServerConfigScreen() {
           </View>
         </ScrollView>
       </ImeAwareView>
+      <GlassConfirmModal
+        visible={pendingHttp !== null}
+        title="使用未加密的连接？"
+        message="此地址使用 HTTP，网络中的其他人可能看到你发送的数据。"
+        confirmText="继续使用"
+        cancelText="返回修改"
+        danger={false}
+        onConfirm={confirmHttp}
+        onCancel={() => setPendingHttp(null)}
+      />
     </GlassStage>
   );
 }

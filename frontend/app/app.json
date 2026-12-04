@@ -31,6 +31,7 @@
       "expo-secure-store",
       "./plugins/with-android-text-metrics",
       "./plugins/with-android-permissions",
+      "./plugins/with-android-cleartext",
       [
         "expo-splash-screen",
         {
