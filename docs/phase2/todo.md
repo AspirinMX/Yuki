@@ -550,7 +550,7 @@
 
 #### 本轮改动
 
-1. **README 精简**：两个 README 删除项目亮点与仓库结构章节，保留截图、简介、部署、文档与许可证；简介重写为强调助手的主动性，并明确与以会话为单位的聊天产品的差异；截图说明去掉夸张文案与截图之外的虚构细节。
+1. **README 精简**：两个 README 删除项目亮点与仓库结构章节，保留截图、简介、部署、文档与许可证；简介重写为强调助手的主动性，并明确与以会话为单位的聊天产品的差异；截图说明去掉夸张文案与截图之外的虚构细节；顶部补充 Go / PostgreSQL / Temporal / Redis / Kafka / Elasticsearch / React / CubeSandbox / Playwright / SELinux 的 for-the-badge 技术栈徽章，以及 Backend CI / Admin Console CI / Android APK 的 workflow 状态徽章。
 2. **Compose 全栈编排**：`docker-compose.yaml` 新增 `yuki-migrate` / `yuki-api` / `yuki-worker` / `yuki-indexer` / `yuki-audit-sink` / `yuki-admin`，全部归入 `app` profile；后端镜像通过 `YUKI_IMAGE_PREFIX` / `YUKI_IMAGE_TAG` 指向 GHCR，统一 host 网络与 `env_file: .env`；`yuki-migrate` 为一次性任务，其余服务通过 `service_completed_successfully` 等迁移完成后启动。
 3. **管理后台容器与 CI**：`frontend/admin/next.config.ts` 开启 `output: "standalone"`；新增 `frontend/admin/Dockerfile`（Node 22 + pnpm 12.25.1 三阶段构建）与 `.dockerignore`；新增 `.github/workflows/admin-image.yml`，PR 执行 `tsc --noEmit` 与 `eslint src`，main / `v*` 标签构建并推送 `ghcr.io/<owner>/yuki-admin`；Compose 的 `yuki-admin` 直接拉取该镜像并监听 `:3000`。
 4. **沙箱隔离**：`xray-egress` 增加 `sandbox` profile，默认 `docker compose up -d` 只启动基础设施；云端工作区使用 `--profile app --profile sandbox` 显式开启。
