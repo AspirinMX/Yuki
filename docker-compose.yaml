@@ -168,6 +168,7 @@ services:
 
   xray-egress:
     image: yuki-xray-egress:latest
+    profiles: ["sandbox"]
     build:
       context: ./infra/xray
       dockerfile: Dockerfile
@@ -219,6 +220,103 @@ services:
       ENABLE_CACHE: "true"
     volumes:
       - newsnow-data:/usr/app/.data
+
+  # ===== Yuki application (backend images + admin console) =====
+  # Host networking keeps the localhost URLs in .env working and lets the
+  # services reach CubeSandbox / Xray running on the host. The whole
+  # application is opt-in via the "app" profile.
+  yuki-migrate:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-migrate:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-migrate
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  yuki-api:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-api:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-api
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      yuki-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      rustfs:
+        condition: service_started
+
+  yuki-worker:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-worker:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-worker
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      yuki-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+
+  yuki-indexer:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-indexer:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-indexer
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      yuki-migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  yuki-audit-sink:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-audit-sink:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-audit-sink
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      yuki-migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+
+  yuki-admin:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-admin:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-admin
+    profiles: ["app"]
+    environment:
+      BACKEND_API_URL: ${BACKEND_API_URL:-http://localhost:8080}
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+    network_mode: host
+    depends_on:
+      yuki-api:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   postgres-data:
