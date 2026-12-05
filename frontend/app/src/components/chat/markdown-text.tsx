@@ -786,7 +786,8 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   quoteText: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
     fontSize: 14.5,
     lineHeight: 21,
   },
@@ -811,7 +812,8 @@ const styles = StyleSheet.create({
     ...Typography.tabular,
   },
   listBody: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
   },
   ruleWrap: {
     alignItems: 'center',
