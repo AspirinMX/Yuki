@@ -9,6 +9,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 const (
@@ -21,12 +22,23 @@ func Register(w worker.Worker, acts *Activities) {
 	w.RegisterWorkflowWithOptions(AssistantLoopWorkflow, workflow.RegisterOptions{Name: AssistantLoopWorkflowName})
 	w.RegisterWorkflowWithOptions(ScheduleTriggerWorkflow, workflow.RegisterOptions{Name: ScheduleTriggerWorkflowName})
 	w.RegisterWorkflowWithOptions(ProactiveTickWorkflow, workflow.RegisterOptions{Name: ProactiveTickWorkflowName})
+	w.RegisterWorkflowWithOptions(SandboxSweepWorkflow, workflow.RegisterOptions{Name: sandbox.SweepWorkflowName})
 	w.RegisterActivity(acts.StartRunActivity)
 	w.RegisterActivity(acts.ExecuteStepActivity)
 	w.RegisterActivity(acts.FinishRunActivity)
 	w.RegisterActivity(acts.CurateWorkingMemoryActivity)
 	w.RegisterActivity(acts.SignalScheduleDueActivity)
 	w.RegisterActivity(acts.RunProactiveTickActivity)
+	w.RegisterActivity(acts.SweepSandboxesActivity)
+}
+
+func SandboxSweepWorkflow(ctx workflow.Context) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 5 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 1},
+	})
+	var acts *Activities
+	return workflow.ExecuteActivity(ctx, acts.SweepSandboxesActivity).Get(ctx, nil)
 }
 
 // ProactiveTickWorkflow is invoked by a cluster-unique Temporal Schedule to evaluate

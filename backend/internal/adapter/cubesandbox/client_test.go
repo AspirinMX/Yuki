@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
@@ -22,7 +25,20 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/sandboxes":
+			var body struct {
+				Lifecycle struct {
+					OnTimeout  string `json:"onTimeout"`
+					AutoResume bool   `json:"autoResume"`
+				} `json:"lifecycle"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			require.Equal(t, "pause", body.Lifecycle.OnTimeout)
+			require.False(t, body.Lifecycle.AutoResume)
 			_ = json.NewEncoder(w).Encode(map[string]string{"sandboxID": "vm_abc123"})
+		case r.Method == http.MethodGet && r.URL.Path == "/sandboxes/vm_abc123":
+			_ = json.NewEncoder(w).Encode(map[string]string{"state": sandbox.StatusRunning})
+		case r.Method == http.MethodGet && r.URL.Path == "/sandboxes/vm_unavailable":
+			w.WriteHeader(http.StatusServiceUnavailable)
 		case r.Method == http.MethodPost && r.URL.Path == "/sandboxes/vm_abc123/pause":
 			_ = json.NewEncoder(w).Encode(map[string]string{"snapshotID": "snap_99"})
 		case r.Method == http.MethodPost && r.URL.Path == "/sandboxes/vm_abc123/resume":
@@ -42,7 +58,10 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	defer shells.CloseAll()
 
 	browser := sandboxd.NewBrowserManager(shells, "/unused/worker.mjs", "")
-	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser)
+	const avcLine = `type=AVC msg=audit(1733100001.222:99): avc: denied { read } scontext=system_u:system_r:yuki_workspace_t:s0 tclass=file permissive=0`
+	auditPath := filepath.Join(t.TempDir(), "audit.log")
+	require.NoError(t, os.WriteFile(auditPath, []byte(avcLine+"\n"), 0o600))
+	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser).WithAuditLog(auditPath)
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := "/sandbox/vm_abc123/49990"
 		require.True(t, strings.HasPrefix(r.URL.Path, prefix), "unexpected proxy path %s", r.URL.Path)
@@ -63,8 +82,21 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	vmID, err := client.CreateSandbox(ctx, sandbox.CreateVMRequest{TemplateID: "yuki-sandbox-base-v1", IdleTimeoutSec: 900})
 	require.NoError(t, err)
 	require.Equal(t, "vm_abc123", vmID)
+	state, err := client.SandboxState(ctx, vmID)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.StatusRunning, state)
+	_, err = client.SandboxState(ctx, "vm_missing")
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	_, err = client.SandboxState(ctx, "vm_unavailable")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, domain.ErrNotFound)
 
 	target := sandbox.GuestTarget{ExternalSandboxID: vmID, AuthToken: "vm-token-xyz"}
+	denials, err := client.ListAVCDenials(ctx, target)
+	require.NoError(t, err)
+	require.Equal(t, []string{avcLine}, denials)
+	_, err = client.ListAVCDenials(ctx, sandbox.GuestTarget{ExternalSandboxID: vmID})
+	require.ErrorContains(t, err, "status 401")
 	wr, err := client.WriteFile(ctx, target, "hello.txt", "world from cubesandbox")
 	require.NoError(t, err)
 	require.Equal(t, "hello.txt", wr.Path)

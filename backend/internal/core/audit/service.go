@@ -83,7 +83,7 @@ func (s *Service) RecordHighVolume(ctx context.Context, ev Event) error {
 	if routingKey == "" {
 		routingKey = ev.ID.String()
 	}
-	return s.repo.InsertOutboxEvent(ctx, s.auditTopic, routingKey, ev.Category, payload)
+	return s.repo.InsertOutboxEvent(ctx, ev.ID, s.auditTopic, routingKey, ev.Category, payload)
 }
 
 // RecordLLMRawExchange archives an upstream OpenAI Responses API raw request + response JSON
@@ -182,7 +182,9 @@ func (s *Service) RecordSELinuxAVC(ctx context.Context, userID, assistantID, san
 		return SELinuxAVC{}, false, nil
 	}
 	metaBytes, _ := json.Marshal(parsed)
+	eventKey := strings.Join([]string{"yuki:selinux-avc", userID, assistantID, sandboxID, strings.TrimSpace(rawLine)}, "\x00")
 	ev := Event{
+		ID:           uuid.NewSHA1(uuid.NameSpaceOID, []byte(eventKey)),
 		Category:     CategorySELinuxAVC,
 		Action:       "sandbox.selinux.avc_denied",
 		Severity:     SeverityCritical,

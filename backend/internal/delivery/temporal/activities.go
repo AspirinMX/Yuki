@@ -2,6 +2,7 @@ package temporal
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,12 +27,24 @@ type ProactiveRunner interface {
 	RunTick(ctx context.Context) (proactive.DispatchStats, error)
 }
 
+type SandboxMaintenance interface {
+	CollectAVCDenials(ctx context.Context, limit int) error
+	PauseIdleSandboxes(ctx context.Context, limit int) (int, error)
+}
+
 // Activities hosts thin Temporal Activity wrappers around core/agent and core/proactive services.
 type Activities struct {
 	Engine    *agent.Engine
 	Curator   MemoryCurator
 	Signaler  LoopSignaler
 	Proactive ProactiveRunner
+	Sandbox   SandboxMaintenance
+}
+
+func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
+	avcErr := a.Sandbox.CollectAVCDenials(ctx, 25)
+	_, pauseErr := a.Sandbox.PauseIdleSandboxes(ctx, 25)
+	return errors.Join(avcErr, pauseErr)
 }
 
 type StartRunActivityInput struct {

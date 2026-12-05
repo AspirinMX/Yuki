@@ -30,3 +30,5 @@ Verify enforcement inside the booted microVM:
 getenforce                  # Expect: Enforcing
 ps -eZ | grep yuki_sandboxd  # Expect: system_u:system_r:yuki_sandboxd_t:s0
 ```
+
+The Worker collects denials through the authenticated Guest API. Provision an audit log readable by the sandboxd service account and its SELinux domain. Keep the log writable only by the trusted audit producer, outside the workspace. The default source is `/var/log/audit/audit.log`. Pass `-audit-log /path/to/guest-audit.log` to `yuki-sandboxd` to use a deployment-managed log.

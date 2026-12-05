@@ -237,7 +237,12 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Curator:   curator,
 		Signaler:  dispatcher,
 		Proactive: proactiveSvc,
+		Sandbox:   sandboxSvc,
 	})
+
+	if err := dispatcher.EnsureSandboxSweepSchedule(ctx); err != nil {
+		logger.Warn("ensure sandbox sweep temporal schedule failed; will retry on next restart", "error", err)
+	}
 
 	if cfg.ProactiveEnabled {
 		if err := dispatcher.EnsureProactiveTickSchedule(ctx, cfg.ProactiveScanInterval); err != nil {

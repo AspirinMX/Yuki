@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/adapter/openai"
@@ -30,7 +31,7 @@ type spyAuditRepo struct {
 func (r *spyAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.Event, _ string) (audit.Event, error) {
 	return ev, nil
 }
-func (r *spyAuditRepo) InsertOutboxEvent(_ context.Context, topic, _, eventType string, _ []byte) error {
+func (r *spyAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, topic, _, eventType string, _ []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.outbox = append(r.outbox, topic+":"+eventType)

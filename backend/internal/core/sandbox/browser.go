@@ -42,10 +42,11 @@ func (s *Service) RunPlaywright(ctx context.Context, userID, assistantID uuid.UU
 	if !ok {
 		return PlaywrightResult{}, domain.ValidationError("sandbox Playwright is not configured")
 	}
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return PlaywrightResult{}, err
 	}
+	defer release()
 
 	out, err := guest.RunPlaywright(ctx, target, in)
 	auditErr := err

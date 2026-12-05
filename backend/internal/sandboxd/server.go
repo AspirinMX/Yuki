@@ -13,6 +13,7 @@ type Server struct {
 	shells    *ShellManager
 	files     *FileManager
 	browser   *BrowserManager
+	auditLog  string
 	mux       *http.ServeMux
 }
 
@@ -30,6 +31,12 @@ func NewServer(authToken string, shells *ShellManager, files *FileManager) *Serv
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
+}
+
+// WithAuditLog reads AVCs from a deployment-provisioned log when configured.
+func (s *Server) WithAuditLog(path string) *Server {
+	s.auditLog = path
+	return s
 }
 
 func (s *Server) registerRoutes() {
@@ -200,7 +207,7 @@ func (s *Server) handleExportFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListAVCDenials(w http.ResponseWriter, _ *http.Request) {
-	denials := ReadRecentAVCDenials("", 50)
+	denials := ReadRecentAVCDenials(s.auditLog, 50)
 	writeJSON(w, http.StatusOK, map[string]any{"denials": denials})
 }
 

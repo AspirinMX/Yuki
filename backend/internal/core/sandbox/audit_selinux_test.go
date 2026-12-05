@@ -13,6 +13,17 @@ import (
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
+type avcGuest struct {
+	fakeGuest
+	denials []string
+	target  sandbox.GuestTarget
+}
+
+func (g *avcGuest) ListAVCDenials(_ context.Context, target sandbox.GuestTarget) ([]string, error) {
+	g.target = target
+	return g.denials, nil
+}
+
 type spySandboxAudit struct {
 	mu     sync.Mutex
 	events []audit.Event
@@ -86,4 +97,34 @@ func TestSandboxAuditAndSELinuxAVCAutoKill(t *testing.T) {
 	}
 	require.Equal(t, 2, cats[audit.CategorySandboxCall])
 	require.Equal(t, 1, cats[audit.CategorySELinuxAVC])
+}
+
+func TestCollectAVCDenialsHonorsEnforcementAndInstanceIdentity(t *testing.T) {
+	ctx := t.Context()
+	repo, provider := newMemSandboxRepo(), &fakeProvider{}
+	guest, auditSpy := &avcGuest{}, &spySandboxAudit{}
+	riskSvc := risk.NewService(nil, "", "")
+	svc := sandbox.NewService(repo, provider, guest, nil, sandbox.Config{}).WithAuditAndRisk(auditSpy, riskSvc)
+	uid, aid := id.New(), id.New()
+	inst, target, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+
+	const avc = `type=AVC msg=audit(1733100001.222:99): avc: denied { read } scontext=system_u:system_r:yuki_workspace_t:s0 tclass=file permissive=`
+	guest.denials = []string{avc + "1"}
+	require.NoError(t, svc.CollectAVCDenials(ctx, 25))
+	require.Equal(t, target, guest.target)
+	require.Zero(t, provider.deleted)
+	require.Len(t, auditSpy.events, 1)
+
+	guest.denials = []string{avc + "0"}
+	require.NoError(t, svc.CollectAVCDenials(ctx, 25))
+	require.Equal(t, 1, provider.deleted)
+	replacement, _, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+	require.NotEqual(t, inst.ExternalSandboxID, replacement.ExternalSandboxID)
+
+	_, matched, err := svc.HandleSELinuxAVC(ctx, uid, aid, inst.ExternalSandboxID, avc+"0")
+	require.NoError(t, err)
+	require.True(t, matched)
+	require.Equal(t, 1, provider.deleted)
 }

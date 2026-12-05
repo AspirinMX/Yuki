@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
@@ -33,7 +34,7 @@ func (r *memAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.
 	return ev, nil
 }
 
-func (r *memAuditRepo) InsertOutboxEvent(_ context.Context, topic, _, _ string, payload []byte) error {
+func (r *memAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, topic, _, _ string, payload []byte) error {
 	r.outboxTopics = append(r.outboxTopics, topic)
 	r.outboxBodies = append(r.outboxBodies, payload)
 	return nil

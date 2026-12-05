@@ -12,9 +12,20 @@ import (
 // Repository persists per-assistant sandbox metadata in PostgreSQL.
 type Repository interface {
 	GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error)
+	WithAssistantLock(ctx context.Context, assistantID uuid.UUID, fn func(LifecycleStore) error) error
+	ListMaintenanceCandidates(ctx context.Context, now time.Time, limit int) ([]Instance, error)
+	MarkMaintenanceChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error
+	ListRunningForAVC(ctx context.Context, limit int) ([]Instance, error)
+	MarkAVCChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error
+}
+
+// LifecycleStore is scoped to the locked transaction for one assistant.
+type LifecycleStore interface {
+	GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error)
 	Upsert(ctx context.Context, inst Instance) (Instance, error)
-	TouchActivity(ctx context.Context, id uuid.UUID, activeAt time.Time) error
-	ListIdleRunning(ctx context.Context, now time.Time, limit int) ([]Instance, error)
+	HasGuestUse(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) (bool, error)
+	AddGuestUse(ctx context.Context, instanceID uuid.UUID, externalID string, leaseID uuid.UUID, expiresAt time.Time) error
+	ReleaseGuestUse(ctx context.Context, leaseID uuid.UUID, externalID string, now time.Time) error
 }
 
 // CreateVMRequest instructs CubeSandbox to launch a KVM/PagetableVM microVM from an OCI template.
@@ -27,10 +38,17 @@ type CreateVMRequest struct {
 
 // Provider abstracts the CubeSandbox control plane (Create / Pause / Resume / Delete).
 type Provider interface {
+	SandboxState(ctx context.Context, externalSandboxID string) (string, error)
+	DisableSandboxTimeout(ctx context.Context, externalSandboxID string) error
 	CreateSandbox(ctx context.Context, req CreateVMRequest) (externalSandboxID string, err error)
 	PauseSandbox(ctx context.Context, externalSandboxID string) (snapshotID string, err error)
 	ResumeSandbox(ctx context.Context, externalSandboxID, snapshotID string, timeoutSec int) (resumedSandboxID string, err error)
 	DeleteSandbox(ctx context.Context, externalSandboxID string) error
+}
+
+// GuestAVCReader polls the authenticated audit endpoint on a running instance.
+type GuestAVCReader interface {
+	ListAVCDenials(ctx context.Context, target GuestTarget) ([]string, error)
 }
 
 // GuestClient communicates with yuki-sandboxd (:49990) inside a running microVM via CubeProxy.

@@ -410,7 +410,9 @@ paths:
     post:
       security: [{ bearerAuth: [] }]
       summary: Pause and snapshot a running assistant sandbox to free CPU/RAM
-      responses: { "200": { description: Paused sandbox instance } }
+      responses:
+        "200": { description: Current sandbox instance after the pause or idle-state reconciliation }
+        "409": { description: A guest request is still using this sandbox }
   /api/v1/assistants/{id}/sandbox/reset:
     post:
       security: [{ bearerAuth: [] }]

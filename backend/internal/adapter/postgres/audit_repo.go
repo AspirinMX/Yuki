@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
@@ -99,11 +100,12 @@ func insertControlPlaneInTx(ctx context.Context, tx pgx.Tx, ev audit.Event, audi
 
 // InsertOutboxEvent writes a single high-volume audit telemetry record directly to audit_outbox_events
 // so Debezium streams it into Kafka -> ClickHouse + RustFS without bloating PG audit_events.
-func (r *AuditRepository) InsertOutboxEvent(ctx context.Context, topic, routingKey, eventType string, payload []byte) error {
+func (r *AuditRepository) InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, topic, routingKey, eventType string, payload []byte) error {
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO audit_outbox_events (id, topic_name, routing_key, event_type, payload)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
-	`, id.New(), topic, routingKey, eventType, payload)
+		ON CONFLICT (id) DO NOTHING
+	`, eventID, topic, routingKey, eventType, payload)
 	if err != nil {
 		return fmt.Errorf("insert audit_outbox_events: %w", err)
 	}

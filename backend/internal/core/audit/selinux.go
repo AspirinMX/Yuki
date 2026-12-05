@@ -16,12 +16,13 @@ type SELinuxAVC struct {
 	SContext    string   `json:"scontext,omitempty"`
 	TContext    string   `json:"tcontext,omitempty"`
 	TClass      string   `json:"tclass,omitempty"`
+	Permissive  bool     `json:"permissive,omitempty"`
 	RawLine     string   `json:"raw_line"`
 }
 
 var (
-	avcPermRe     = regexp.MustCompile(`avc:\s+denied\s+\{\s*([^}]+)\s*\}`)
-	avcKVRe       = regexp.MustCompile(`(\b[a-zA-Z0-9_]+)=("([^"]*)"|([^\s]+))`)
+	avcPermRe = regexp.MustCompile(`avc:\s+denied\s+\{\s*([^}]+)\s*\}`)
+	avcKVRe   = regexp.MustCompile(`(\b[a-zA-Z0-9_]+)=("([^"]*)"|([^\s]+))`)
 )
 
 // ParseSELinuxAVC parses a standard Linux SELinux AVC denial line from /var/log/audit/audit.log or dmesg.
@@ -58,6 +59,8 @@ func ParseSELinuxAVC(line string) (SELinuxAVC, bool) {
 			out.TContext = val
 		case "tclass":
 			out.TClass = val
+		case "permissive":
+			out.Permissive = val == "1"
 		}
 	}
 	if len(out.Permissions) == 0 && out.SContext == "" && out.TContext == "" {

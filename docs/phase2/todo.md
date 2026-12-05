@@ -592,3 +592,27 @@
 2. **xray-egress 镜像构建仍未修复**：目前用手工容器 + 挂载配置运行，不归 Compose 管理。
 3. **CubeSandbox WebUI 被禁用**：其 `/health` 探针会挂起，暂未排查。
 4. **OpenResty 未配置**：三个域名的监听规则仍由部署方维护。
+
+---
+
+### Round 15（沙箱空闲暂停、失效恢复与 AVC 采集）— 2026-12-05
+
+#### 本轮计划
+
+1. 在 `backend/internal/core/sandbox/{ports,service,types,browser}.go`、`backend/internal/adapter/{cubesandbox/client,postgres/sandbox_repo}.go` 和沙箱生命周期迁移中接通按助手串行的创建、恢复、暂停与重置，确认失效实例后自动恢复可用快照或冷启动。为正在执行的调用预留时间，避免巡检暂停活跃沙箱。同步手动暂停冲突响应的 OpenAPI 契约。
+2. 在 `backend/internal/delivery/temporal`、`backend/internal/adapter/temporal/dispatcher.go` 和 `backend/internal/app/wire_worker.go` 注册集群级沙箱巡检，复用现有 Temporal Schedule 和沙箱服务。
+3. 通过 `backend/internal/adapter/cubesandbox/client.go` 调用沙箱的鉴权 AVC 接口，在 `backend/internal/core/{sandbox,audit}` 复用解析、审计和风险处置，使用稳定 ID 去重。通过 `backend/{cmd/sandboxd,internal/sandboxd}` 支持部署指定的只读审计日志。
+4. 在 `backend/internal/core/sandbox`、`backend/internal/adapter/cubesandbox` 和 `backend/internal/delivery/temporal` 增加失效实例、暂停/恢复、并发与 AVC 回归，运行后端构建、vet 与竞态测试。记录真实 CubeSandbox 和 SELinux Enforcing 的验证结果与可用环境限制，按原子改动提交。
+
+#### 本轮改动
+
+- `core/sandbox/{service,ports,types,browser}.go`、`adapter/postgres/sandbox_repo.go` 和迁移 `00006_sandbox_guest_uses.sql` 使用按助手加锁的事务更新生命周期，记录 Guest 调用租约与最近活动，在暂停前重新检查。控制面确认实例已消失时，优先尝试已有快照，再按需冷启动。手动暂停正在被调用的沙箱返回 409，已同步 `docs/api/openapi.yaml`。
+- `adapter/cubesandbox/client.go` 查询实际实例状态并区分已不存在与临时错误。创建时使用超时暂停。首次接触旧实例时关闭其超时销毁，避免手动快照被后续回收。Worker 装配、Temporal Dispatcher、Workflow 与 Activity 注册每 30 秒运行、跳过重叠的巡检。
+- `core/sandbox/avc.go` 批量轮询 Guest 鉴权接口。`core/audit/{ports,selinux,service}.go` 和 `adapter/postgres/audit_repo.go` 对重复日志使用稳定的 Outbox ID。Enforcing 拒绝可触发对原实例的重置，permissive 记录只写审计。Guest 服务及 CLI 支持指定只读审计日志，每次读取最多 1 MiB 尾部的 50 条拒绝记录。已同步 `docs/phase2/design.md` 与 `sandbox/selinux/README.md`。
+- 回归覆盖无实例重建、旧实例超时接管、并发冷启动、活跃调用与暂停冲突、Temporal 巡检、AVC 鉴权与去重。通过后端构建、vet 与全仓竞态测试、OpenAPI YAML 校验、PostgreSQL 17 迁移升级/回滚/重升。使用临时 CubeSandbox v0.8.0 PVM 环境验证了真实暂停、文件随快照恢复、实例消失后重建、旧超时配置更新和 Guest AVC 接口连接。
+
+#### 距离架构设计提案的差距
+
+- 测试用 CubeSandbox Guest 没有启用 SELinux，真实内核 AVC、审计日志权限及 Enforcing 下的重置链路仍需在相应 Guest 模板验收。Guest 接口逐批读取最近日志，尚未覆盖基于持久日志位点的无损回传和宿主机审计回传。
+- 已被 CubeSandbox 回收且没有可恢复快照的沙箱只能冷启动，原工作区与 PTY 会话无法恢复。跨 PostgreSQL 与 CubeSandbox 的远程调用仍有进程中途退出时遗留实例的可能，新实例会在 CubeSandbox 的超时暂停策略下释放运行资源。
+- Round 14 的网关、Xray 镜像、CubeSandbox WebUI 和 OpenResty 部署缺口继续见该轮记录。

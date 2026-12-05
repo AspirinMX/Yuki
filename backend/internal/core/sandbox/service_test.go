@@ -2,6 +2,8 @@ package sandbox_test
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,11 +17,25 @@ import (
 )
 
 type memSandboxRepo struct {
+	mu     sync.Mutex
 	byAsst map[uuid.UUID]sandbox.Instance
+	leases map[uuid.UUID]guestLease
 }
 
 func newMemSandboxRepo() *memSandboxRepo {
-	return &memSandboxRepo{byAsst: make(map[uuid.UUID]sandbox.Instance)}
+	return &memSandboxRepo{byAsst: make(map[uuid.UUID]sandbox.Instance), leases: make(map[uuid.UUID]guestLease)}
+}
+
+type guestLease struct {
+	instanceID uuid.UUID
+	externalID string
+	expiresAt  time.Time
+}
+
+func (r *memSandboxRepo) WithAssistantLock(_ context.Context, _ uuid.UUID, fn func(sandbox.LifecycleStore) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fn(r)
 }
 
 func (r *memSandboxRepo) GetByAssistant(_ context.Context, userID, assistantID uuid.UUID) (sandbox.Instance, error) {
@@ -35,13 +51,55 @@ func (r *memSandboxRepo) Upsert(_ context.Context, inst sandbox.Instance) (sandb
 	return inst, nil
 }
 
-func (r *memSandboxRepo) TouchActivity(_ context.Context, _ uuid.UUID, _ time.Time) error {
+func (r *memSandboxRepo) AddGuestUse(_ context.Context, instanceID uuid.UUID, externalID string, leaseID uuid.UUID, expiresAt time.Time) error {
+	r.leases[leaseID] = guestLease{instanceID: instanceID, externalID: externalID, expiresAt: expiresAt}
 	return nil
 }
 
-func (r *memSandboxRepo) ListIdleRunning(_ context.Context, now time.Time, _ int) ([]sandbox.Instance, error) {
+func (r *memSandboxRepo) HasGuestUse(_ context.Context, instanceID uuid.UUID, externalID string, now time.Time) (bool, error) {
+	for _, lease := range r.leases {
+		if lease.instanceID == instanceID && lease.externalID == externalID && lease.expiresAt.After(now) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *memSandboxRepo) ReleaseGuestUse(_ context.Context, leaseID uuid.UUID, externalID string, now time.Time) error {
+	lease := r.leases[leaseID]
+	delete(r.leases, leaseID)
+	for key, inst := range r.byAsst {
+		if inst.ID == lease.instanceID && inst.ExternalSandboxID == externalID {
+			inst.LastActiveAt = &now
+			r.byAsst[key] = inst
+		}
+	}
+	return nil
+}
+
+func (r *memSandboxRepo) ListRunningForAVC(_ context.Context, _ int) ([]sandbox.Instance, error) {
 	var out []sandbox.Instance
 	for _, inst := range r.byAsst {
+		if inst.Status == sandbox.StatusRunning {
+			out = append(out, inst)
+		}
+	}
+	return out, nil
+}
+
+func (r *memSandboxRepo) MarkAVCChecked(_ context.Context, _ uuid.UUID, _ string, _ time.Time) error {
+	return nil
+}
+
+func (r *memSandboxRepo) ListMaintenanceCandidates(_ context.Context, now time.Time, _ int) ([]sandbox.Instance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []sandbox.Instance
+	for _, inst := range r.byAsst {
+		if inst.ExternalSandboxID != "" && inst.ProviderTimeoutSec == 0 {
+			out = append(out, inst)
+			continue
+		}
 		if inst.Status == sandbox.StatusRunning && inst.LastActiveAt != nil {
 			if now.Sub(*inst.LastActiveAt) >= time.Duration(inst.IdleTimeoutSec)*time.Second {
 				out = append(out, inst)
@@ -51,27 +109,201 @@ func (r *memSandboxRepo) ListIdleRunning(_ context.Context, now time.Time, _ int
 	return out, nil
 }
 
+func (r *memSandboxRepo) MarkMaintenanceChecked(_ context.Context, _ uuid.UUID, _ string, _ time.Time) error {
+	return nil
+}
+
 type fakeProvider struct {
-	created int
-	paused  int
-	resumed int
-	deleted int
-	lastEnv map[string]string
+	created          int
+	paused           int
+	resumed          int
+	deleted          int
+	lastEnv          map[string]string
+	missing          map[string]bool
+	pauseErr         error
+	pausedID         string
+	disabledTimeouts int
 }
 
 func (p *fakeProvider) CreateSandbox(_ context.Context, req sandbox.CreateVMRequest) (string, error) {
 	p.created++
 	p.lastEnv = req.EnvVars
-	return "sbx_ext_1", nil
+	return fmt.Sprintf("sbx_ext_%d", p.created), nil
 }
 
-func (p *fakeProvider) PauseSandbox(_ context.Context, _ string) (string, error) {
+func (p *fakeProvider) PauseSandbox(_ context.Context, externalID string) (string, error) {
 	p.paused++
-	return "snap_1", nil
+	if p.pauseErr == nil {
+		p.pausedID = externalID
+	}
+	return "snap_1", p.pauseErr
+}
+
+func (p *fakeProvider) SandboxState(_ context.Context, externalID string) (string, error) {
+	if p.missing[externalID] {
+		return "", domain.ErrNotFound
+	}
+	if p.pausedID == externalID {
+		return sandbox.StatusPaused, nil
+	}
+	return sandbox.StatusRunning, nil
+}
+
+func (p *fakeProvider) DisableSandboxTimeout(_ context.Context, externalID string) error {
+	if p.missing[externalID] {
+		return domain.ErrNotFound
+	}
+	p.disabledTimeouts++
+	return nil
+}
+
+func TestEnsureRunningReplacesConfirmedMissingInstance(t *testing.T) {
+	ctx := t.Context()
+	provider := &fakeProvider{}
+	svc := sandbox.NewService(newMemSandboxRepo(), provider, &fakeGuest{}, nil, sandbox.Config{})
+	uid, aid := id.New(), id.New()
+	old, _, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+	provider.missing = map[string]bool{old.ExternalSandboxID: true}
+
+	replacement, target, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+	require.NotEqual(t, old.ExternalSandboxID, replacement.ExternalSandboxID)
+	require.Equal(t, replacement.ExternalSandboxID, target.ExternalSandboxID)
+	require.Equal(t, old.ID, replacement.ID)
+	require.Equal(t, 2, provider.created)
+}
+
+func TestPauseIdleClearsConfirmedMissingInstance(t *testing.T) {
+	ctx := t.Context()
+	repo := newMemSandboxRepo()
+	provider := &fakeProvider{}
+	svc := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
+	uid, aid := id.New(), id.New()
+	inst, _, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+	idleSince := time.Now().Add(-time.Hour)
+	inst.LastActiveAt = &idleSince
+	_, err = repo.Upsert(ctx, inst)
+	require.NoError(t, err)
+	provider.missing = map[string]bool{inst.ExternalSandboxID: true}
+	provider.pauseErr = domain.ErrNotFound
+
+	n, err := svc.PauseIdleSandboxes(ctx, 10)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	status, err := svc.GetStatus(ctx, uid, aid)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.StatusCold, status.Status)
+	require.Empty(t, status.ExternalSandboxID)
+}
+
+func TestSweepProtectsLegacySandboxBeforeItBecomesIdle(t *testing.T) {
+	ctx := t.Context()
+	repo, provider := newMemSandboxRepo(), &fakeProvider{}
+	svc := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
+	uid, aid := id.New(), id.New()
+	inst, _, err := svc.EnsureRunning(ctx, uid, aid)
+	require.NoError(t, err)
+	inst.ProviderTimeoutSec = 0
+	_, err = repo.Upsert(ctx, inst)
+	require.NoError(t, err)
+
+	n, err := svc.PauseIdleSandboxes(ctx, 10)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Equal(t, 1, provider.disabledTimeouts)
+	saved, err := svc.GetStatus(ctx, uid, aid)
+	require.NoError(t, err)
+	require.Equal(t, -1, saved.ProviderTimeoutSec)
+	require.Equal(t, sandbox.StatusRunning, saved.Status)
+}
+
+func TestParallelInitialUseCreatesOneInstance(t *testing.T) {
+	ctx := t.Context()
+	repo, provider := newMemSandboxRepo(), &fakeProvider{}
+	first := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
+	second := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
+	uid, aid := id.New(), id.New()
+
+	type result struct {
+		instance sandbox.Instance
+		err      error
+	}
+	out := make(chan result, 2)
+	for _, svc := range []*sandbox.Service{first, second} {
+		go func() {
+			instance, _, err := svc.EnsureRunning(ctx, uid, aid)
+			out <- result{instance: instance, err: err}
+		}()
+	}
+	a, b := <-out, <-out
+	require.NoError(t, a.err)
+	require.NoError(t, b.err)
+	require.Equal(t, a.instance.ExternalSandboxID, b.instance.ExternalSandboxID)
+	require.Equal(t, 1, provider.created)
+}
+
+type blockingReadGuest struct {
+	fakeGuest
+	started chan struct{}
+	finish  chan struct{}
+}
+
+func (g *blockingReadGuest) ReadFile(ctx context.Context, target sandbox.GuestTarget, path string, startLine, endLine, maxBytes int) (sandbox.FileReadResult, error) {
+	close(g.started)
+	select {
+	case <-ctx.Done():
+		return sandbox.FileReadResult{}, ctx.Err()
+	case <-g.finish:
+		return g.fakeGuest.ReadFile(ctx, target, path, startLine, endLine, maxBytes)
+	}
+}
+
+func TestPauseIdleSkipsInFlightGuestUse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	repo, provider := newMemSandboxRepo(), &fakeProvider{}
+	guest := &blockingReadGuest{started: make(chan struct{}), finish: make(chan struct{})}
+	svc := sandbox.NewService(repo, provider, guest, nil, sandbox.Config{})
+	uid, aid := id.New(), id.New()
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := svc.ReadFile(ctx, uid, aid, "notes.txt", 0, 0)
+		readDone <- err
+	}()
+	select {
+	case <-guest.started:
+	case <-ctx.Done():
+		t.Fatal("guest call did not start")
+	}
+	require.NoError(t, repo.WithAssistantLock(ctx, aid, func(store sandbox.LifecycleStore) error {
+		inst, err := store.GetByAssistant(ctx, uid, aid)
+		if err != nil {
+			return err
+		}
+		idleSince := time.Now().Add(-time.Hour)
+		inst.LastActiveAt = &idleSince
+		_, err = store.Upsert(ctx, inst)
+		return err
+	}))
+	n, err := svc.PauseIdleSandboxes(ctx, 10)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.Zero(t, provider.paused)
+	_, err = svc.Pause(ctx, uid, aid)
+	require.ErrorIs(t, err, domain.ErrConflict)
+
+	close(guest.finish)
+	require.NoError(t, <-readDone)
+	inst, err := svc.GetStatus(ctx, uid, aid)
+	require.NoError(t, err)
+	require.WithinDuration(t, time.Now(), *inst.LastActiveAt, time.Second)
 }
 
 func (p *fakeProvider) ResumeSandbox(_ context.Context, extID, _ string, _ int) (string, error) {
 	p.resumed++
+	p.pausedID = ""
 	return extID, nil
 }
 

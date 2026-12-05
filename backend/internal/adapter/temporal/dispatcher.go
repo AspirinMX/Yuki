@@ -2,15 +2,18 @@ package temporal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
+	sdktemporal "go.temporal.io/sdk/temporal"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // Dispatcher implements chat.LoopDispatcher, chat.ScheduleManager, and delivery/temporal.LoopSignaler
@@ -177,31 +180,42 @@ func (d *Dispatcher) DeleteTemporalSchedule(ctx context.Context, temporalSchedul
 // EnsureProactiveTickSchedule idempotently creates the cluster-unique Temporal Schedule
 // driving periodic WeChat-friend spontaneous chat & NewsNow interest share scans.
 func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval time.Duration) error {
-	if d == nil || d.client == nil || d.client.SDK == nil {
-		return nil
-	}
 	if interval <= 0 {
 		interval = 30 * time.Minute
 	}
+	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, 2*time.Minute)
+}
+
+func (d *Dispatcher) EnsureSandboxSweepSchedule(ctx context.Context) error {
+	return d.ensurePeriodicSchedule(ctx, "yuki-sandbox-sweep", "sandbox-sweep", sandbox.SweepWorkflowName, 30*time.Second, 0)
+}
+
+func (d *Dispatcher) ensurePeriodicSchedule(ctx context.Context, scheduleID, workflowID, workflowName string, interval, jitter time.Duration) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
 	sc := d.client.SDK.ScheduleClient()
-	handle := sc.GetHandle(ctx, agent.ProactiveTickScheduleID)
+	handle := sc.GetHandle(ctx, scheduleID)
 	if _, err := handle.Describe(ctx); err == nil {
 		return nil
 	}
 	_, err := sc.Create(ctx, client.ScheduleOptions{
-		ID: agent.ProactiveTickScheduleID,
+		ID: scheduleID,
 		Spec: client.ScheduleSpec{
 			Intervals: []client.ScheduleIntervalSpec{
 				{Every: interval},
 			},
-			Jitter: 2 * time.Minute,
+			Jitter: jitter,
 		},
 		Action: &client.ScheduleWorkflowAction{
-			ID:        "proactive-tick",
-			Workflow:  agent.ProactiveTickWorkflowName,
+			ID:        workflowID,
+			Workflow:  workflowName,
 			TaskQueue: d.client.TaskQueue,
 		},
 		Overlap: enumspb.SCHEDULE_OVERLAP_POLICY_SKIP,
 	})
+	if errors.Is(err, sdktemporal.ErrScheduleAlreadyRunning) {
+		return nil
+	}
 	return err
 }

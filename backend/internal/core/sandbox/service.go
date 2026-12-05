@@ -112,8 +112,8 @@ func (s *Service) HandleSELinuxAVC(ctx context.Context, userID, assistantID uuid
 	if !ok {
 		return audit.SELinuxAVC{}, false, err
 	}
-	if s.avcPolicy != nil && s.avcPolicy.ShouldAutoKillOnSELinuxAVC() {
-		_, resetErr := s.Reset(ctx, userID, assistantID)
+	if !parsed.Permissive && s.avcPolicy != nil && s.avcPolicy.ShouldAutoKillOnSELinuxAVC() {
+		_, resetErr := s.reset(ctx, userID, assistantID, sandboxID)
 		if resetErr != nil && err == nil {
 			err = resetErr
 		}
@@ -155,174 +155,369 @@ func (s *Service) GetStatus(ctx context.Context, userID, assistantID uuid.UUID) 
 	return inst, err
 }
 
-// EnsureRunning wakes a cold or paused assistant sandbox on demand and returns its authenticated GuestTarget.
+const guestUseTimeout = 15 * time.Minute
+
+// EnsureRunning resolves the live instance without executing a guest operation.
 func (s *Service) EnsureRunning(ctx context.Context, userID, assistantID uuid.UUID) (Instance, GuestTarget, error) {
+	return s.ensureRunning(ctx, userID, assistantID, uuid.Nil)
+}
+
+func (s *Service) beginGuestUse(ctx context.Context, userID, assistantID uuid.UUID) (Instance, GuestTarget, func(), error) {
+	leaseID := id.New()
+	inst, target, err := s.ensureRunning(ctx, userID, assistantID, leaseID)
+	if err != nil {
+		return Instance{}, GuestTarget{}, nil, err
+	}
+	return inst, target, func() {
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		// A lease left behind by a failed release is reclaimed after its deadline.
+		_ = s.repo.WithAssistantLock(finishCtx, assistantID, func(store LifecycleStore) error {
+			return store.ReleaseGuestUse(finishCtx, leaseID, inst.ExternalSandboxID, s.nowFunc().UTC())
+		})
+	}, nil
+}
+
+func (s *Service) ensureRunning(ctx context.Context, userID, assistantID, leaseID uuid.UUID) (Instance, GuestTarget, error) {
 	if s.provider == nil || s.guest == nil {
 		return Instance{}, GuestTarget{}, domain.ValidationError("cloud sandbox provider is not configured")
 	}
 
-	now := s.nowFunc().UTC()
-	inst, err := s.repo.GetByAssistant(ctx, userID, assistantID)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+	var inst Instance
+	var token string
+	err := s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
+		var err error
+		inst, token, err = s.resolveRunning(ctx, store, userID, assistantID, leaseID)
+		return err
+	})
+	if err != nil {
 		return Instance{}, GuestTarget{}, err
 	}
+	return inst, GuestTarget{ExternalSandboxID: inst.ExternalSandboxID, AuthToken: token}, nil
+}
 
-	// Fast path: already running.
-	if err == nil && inst.Status == StatusRunning && inst.ExternalSandboxID != "" {
-		tok, decErr := s.decryptToken(inst.AuthTokenEnc)
-		if decErr == nil {
-			_ = s.repo.TouchActivity(ctx, inst.ID, now)
-			inst.LastActiveAt = &now
-			return inst, GuestTarget{ExternalSandboxID: inst.ExternalSandboxID, AuthToken: tok}, nil
-		}
+func (s *Service) resolveRunning(ctx context.Context, store LifecycleStore, userID, assistantID, leaseID uuid.UUID) (Instance, string, error) {
+	inst, err := store.GetByAssistant(ctx, userID, assistantID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return Instance{}, "", err
 	}
-
-	// Resume path: paused with snapshot_id.
-	if err == nil && inst.Status == StatusPaused && inst.ExternalSandboxID != "" {
-		tok, decErr := s.decryptToken(inst.AuthTokenEnc)
-		if decErr == nil {
-			resumedID, rErr := s.provider.ResumeSandbox(ctx, inst.ExternalSandboxID, inst.SnapshotID, s.cfg.IdleTimeoutSec)
-			if rErr == nil {
+	if inst.ExternalSandboxID != "" {
+		state, stateErr := s.provider.SandboxState(ctx, inst.ExternalSandboxID)
+		if stateErr == nil && state == StatusRunning {
+			stateErr = s.adoptProviderTimeout(ctx, &inst)
+			if stateErr == nil {
+				return s.saveRunning(ctx, store, inst, leaseID)
+			}
+		}
+		switch {
+		case stateErr == nil && state == StatusPaused, errors.Is(stateErr, domain.ErrNotFound) && inst.SnapshotID != "":
+			timeoutSec := -1
+			if inst.ProviderTimeoutSec > 0 {
+				timeoutSec = s.providerTimeoutSec()
+			}
+			resumedID, resumeErr := s.provider.ResumeSandbox(ctx, inst.ExternalSandboxID, inst.SnapshotID, timeoutSec)
+			if resumeErr == nil {
 				if resumedID != "" {
 					inst.ExternalSandboxID = resumedID
 				}
-				inst.Status = StatusRunning
-				inst.LastActiveAt = &now
-				inst.UpdatedAt = now
-				saved, uErr := s.repo.Upsert(ctx, inst)
-				if uErr != nil {
-					return Instance{}, GuestTarget{}, uErr
-				}
-				return saved, GuestTarget{ExternalSandboxID: saved.ExternalSandboxID, AuthToken: tok}, nil
+				inst.ProviderTimeoutSec = timeoutSec
+				return s.saveRunning(ctx, store, inst, leaseID)
 			}
+			if !errors.Is(resumeErr, domain.ErrNotFound) {
+				return Instance{}, "", fmt.Errorf("resume cubesandbox: %w", resumeErr)
+			}
+		case stateErr != nil && !errors.Is(stateErr, domain.ErrNotFound):
+			return Instance{}, "", fmt.Errorf("inspect cubesandbox: %w", stateErr)
+		case stateErr == nil:
+			return Instance{}, "", fmt.Errorf("cubesandbox state %q is not ready", state)
 		}
 	}
+	return s.createSandbox(ctx, store, userID, assistantID, leaseID, inst)
+}
 
-	// Cold start path: generate fresh 256-bit per-sandbox token, encrypt at rest, create MicroVM.
+func (s *Service) saveRunning(ctx context.Context, store LifecycleStore, inst Instance, leaseID uuid.UUID) (Instance, string, error) {
+	token, err := s.decryptToken(inst.AuthTokenEnc)
+	if err != nil {
+		return Instance{}, "", fmt.Errorf("decrypt sandbox auth token: %w", err)
+	}
+	now := s.nowFunc().UTC()
+	inst.LastActiveAt = &now
+	inst.UpdatedAt = now
+	inst.Status = StatusRunning
+	inst.IdleTimeoutSec = s.cfg.IdleTimeoutSec
+	saved, err := s.saveGuestUse(ctx, store, inst, leaseID)
+	return saved, token, err
+}
+
+func (s *Service) providerTimeoutSec() int {
+	// Leave time for the worker to snapshot first and for an in-flight guest request to finish.
+	return s.cfg.IdleTimeoutSec + int(guestUseTimeout.Seconds())
+}
+
+func (s *Service) adoptProviderTimeout(ctx context.Context, inst *Instance) error {
+	if inst.ProviderTimeoutSec != 0 {
+		return nil
+	}
+	// Earlier instances used CubeSandbox's kill-on-timeout policy, even after a manual pause.
+	if err := s.provider.DisableSandboxTimeout(ctx, inst.ExternalSandboxID); err != nil {
+		return err
+	}
+	inst.ProviderTimeoutSec = -1
+	return nil
+}
+
+func (s *Service) createSandbox(ctx context.Context, store LifecycleStore, userID, assistantID, leaseID uuid.UUID, inst Instance) (Instance, string, error) {
 	rawToken, err := generateRandomToken(32)
 	if err != nil {
-		return Instance{}, GuestTarget{}, fmt.Errorf("generate sandbox auth token: %w", err)
+		return Instance{}, "", fmt.Errorf("generate sandbox auth token: %w", err)
 	}
 	encToken, err := s.encryptToken(rawToken)
 	if err != nil {
-		return Instance{}, GuestTarget{}, fmt.Errorf("encrypt sandbox auth token: %w", err)
+		return Instance{}, "", fmt.Errorf("encrypt sandbox auth token: %w", err)
 	}
-
 	extID, err := s.provider.CreateSandbox(ctx, CreateVMRequest{
 		TemplateID: s.cfg.TemplateID,
 		Metadata: map[string]string{
 			"user_id":      userID.String(),
 			"assistant_id": assistantID.String(),
 		},
-		EnvVars: map[string]string{
-			"SANDBOX_AUTH_TOKEN": rawToken,
-		},
-		IdleTimeoutSec: s.cfg.IdleTimeoutSec,
+		EnvVars:        map[string]string{"SANDBOX_AUTH_TOKEN": rawToken},
+		IdleTimeoutSec: s.providerTimeoutSec(),
 	})
 	if err != nil {
-		return Instance{}, GuestTarget{}, fmt.Errorf("create cubesandbox microvm: %w", err)
+		return Instance{}, "", fmt.Errorf("create cubesandbox microvm: %w", err)
 	}
 
-	recordID := id.New()
-	createdAt := now
-	if inst.ID != uuid.Nil {
-		recordID = inst.ID
-		createdAt = inst.CreatedAt
+	now := s.nowFunc().UTC()
+	if inst.ID == uuid.Nil {
+		inst.ID = id.New()
+		inst.CreatedAt = now
 	}
-	next := Instance{
-		ID:                recordID,
-		UserID:            userID,
-		AssistantID:       assistantID,
-		Provider:          ProviderCubeSandbox,
-		ExternalSandboxID: extID,
-		SnapshotID:        "",
-		TemplateID:        s.cfg.TemplateID,
-		Status:            StatusRunning,
-		AuthTokenEnc:      encToken,
-		IdleTimeoutSec:    s.cfg.IdleTimeoutSec,
-		LastActiveAt:      &now,
-		CreatedAt:         createdAt,
-		UpdatedAt:         now,
-	}
-	saved, err := s.repo.Upsert(ctx, next)
+	inst.UserID, inst.AssistantID = userID, assistantID
+	inst.Provider = ProviderCubeSandbox
+	inst.ExternalSandboxID = extID
+	inst.SnapshotID = ""
+	inst.TemplateID = s.cfg.TemplateID
+	inst.AuthTokenEnc = encToken
+	inst.Status = StatusRunning
+	inst.IdleTimeoutSec = s.cfg.IdleTimeoutSec
+	inst.ProviderTimeoutSec = s.providerTimeoutSec()
+	inst.LastActiveAt = &now
+	inst.UpdatedAt = now
+	saved, err := s.saveGuestUse(ctx, store, inst, leaseID)
 	if err != nil {
-		_ = s.provider.DeleteSandbox(ctx, extID)
-		return Instance{}, GuestTarget{}, err
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = s.provider.DeleteSandbox(cleanupCtx, extID)
+		return Instance{}, "", err
 	}
-	return saved, GuestTarget{ExternalSandboxID: saved.ExternalSandboxID, AuthToken: rawToken}, nil
+	return saved, rawToken, nil
 }
 
-// Pause snapshots and hibernates a running sandbox to release CPU & RAM while preserving /workspace.
-func (s *Service) Pause(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
-	inst, err := s.repo.GetByAssistant(ctx, userID, assistantID)
-	if err != nil {
-		return Instance{}, err
+func (s *Service) saveGuestUse(ctx context.Context, store LifecycleStore, inst Instance, leaseID uuid.UUID) (Instance, error) {
+	saved, err := store.Upsert(ctx, inst)
+	if err != nil || leaseID == uuid.Nil {
+		return saved, err
 	}
-	if inst.Status != StatusRunning || inst.ExternalSandboxID == "" {
-		return inst, nil
-	}
-	snapID, err := s.provider.PauseSandbox(ctx, inst.ExternalSandboxID)
-	if err != nil {
-		return Instance{}, fmt.Errorf("pause cubesandbox: %w", err)
-	}
-	inst.Status = StatusPaused
-	inst.SnapshotID = snapID
-	inst.UpdatedAt = s.nowFunc().UTC()
-	saved, err := s.repo.Upsert(ctx, inst)
-	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.lifecycle.pause", err, map[string]any{
-		"snapshot_id": snapID,
-	})
+	err = store.AddGuestUse(ctx, saved.ID, saved.ExternalSandboxID, leaseID, s.nowFunc().UTC().Add(guestUseTimeout))
 	return saved, err
 }
 
-// Reset destroys the current sandbox & snapshot so the next tool call boots a clean OCI template.
-func (s *Service) Reset(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
-	inst, err := s.repo.GetByAssistant(ctx, userID, assistantID)
-	if errors.Is(err, domain.ErrNotFound) {
-		return s.GetStatus(ctx, userID, assistantID)
+// Pause snapshots and hibernates a running sandbox to release CPU and RAM.
+func (s *Service) Pause(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
+	inst, _, err := s.pause(ctx, userID, assistantID, "")
+	return inst, err
+}
+
+func (s *Service) pause(ctx context.Context, userID, assistantID uuid.UUID, idleExternalID string) (Instance, bool, error) {
+	var inst Instance
+	var paused bool
+	err := s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
+		var err error
+		inst, err = store.GetByAssistant(ctx, userID, assistantID)
+		if err != nil || inst.ExternalSandboxID == "" {
+			return err
+		}
+		if s.provider == nil {
+			return domain.ValidationError("cloud sandbox provider is not configured")
+		}
+		now := s.nowFunc().UTC()
+		if idleExternalID != "" {
+			if inst.ExternalSandboxID != idleExternalID {
+				return nil
+			}
+			if inst.Status != StatusRunning || inst.LastActiveAt == nil ||
+				now.Before(inst.LastActiveAt.Add(time.Duration(inst.IdleTimeoutSec)*time.Second)) {
+				if inst.ProviderTimeoutSec != 0 {
+					return nil
+				}
+				inst, err = s.protectLegacySandbox(ctx, store, inst, now)
+				return err
+			}
+		} else if inst.Status != StatusRunning {
+			return nil
+		}
+		active, err := store.HasGuestUse(ctx, inst.ID, inst.ExternalSandboxID, now)
+		if err != nil {
+			return err
+		}
+		if active {
+			if idleExternalID == "" {
+				return fmt.Errorf("%w: sandbox is in use", domain.ErrConflict)
+			}
+			return nil
+		}
+		inst, paused, err = s.pauseInstance(ctx, store, inst)
+		return err
+	})
+	if paused {
+		s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.lifecycle.pause", err, map[string]any{
+			"snapshot_id": inst.SnapshotID,
+		})
 	}
-	if err != nil {
-		return Instance{}, err
+	return inst, paused && err == nil, err
+}
+
+func (s *Service) protectLegacySandbox(ctx context.Context, store LifecycleStore, inst Instance, now time.Time) (Instance, error) {
+	if err := s.adoptProviderTimeout(ctx, &inst); err != nil {
+		if !errors.Is(err, domain.ErrNotFound) {
+			return inst, fmt.Errorf("protect legacy sandbox timeout: %w", err)
+		}
+		inst = missingInstance(inst)
 	}
-	prevExtID := inst.ExternalSandboxID
-	if inst.ExternalSandboxID != "" && s.provider != nil {
-		_ = s.provider.DeleteSandbox(ctx, inst.ExternalSandboxID)
+	inst.UpdatedAt = now
+	return store.Upsert(ctx, inst)
+}
+
+func (s *Service) pauseInstance(ctx context.Context, store LifecycleStore, inst Instance) (Instance, bool, error) {
+	state, err := s.provider.SandboxState(ctx, inst.ExternalSandboxID)
+	if err == nil && (state == StatusRunning || state == StatusPaused) {
+		err = s.adoptProviderTimeout(ctx, &inst)
 	}
+	if err == nil {
+		switch state {
+		case StatusRunning:
+			var snapshotID string
+			snapshotID, err = s.provider.PauseSandbox(ctx, inst.ExternalSandboxID)
+			if err == nil && snapshotID != "" {
+				inst.SnapshotID = snapshotID
+			}
+		case StatusPaused:
+		default:
+			return inst, false, fmt.Errorf("cubesandbox state %q is not ready for pause", state)
+		}
+	}
+	didPause := err == nil
+	switch {
+	case err == nil:
+		inst.Status = StatusPaused
+	case errors.Is(err, domain.ErrNotFound):
+		inst = missingInstance(inst)
+	default:
+		return inst, false, fmt.Errorf("pause cubesandbox: %w", err)
+	}
+	inst.UpdatedAt = s.nowFunc().UTC()
+	saved, err := store.Upsert(ctx, inst)
+	return saved, didPause, err
+}
+
+func missingInstance(inst Instance) Instance {
+	if inst.SnapshotID == "" {
+		return coldInstance(inst)
+	}
+	// An explicit resume can still attempt to recover the saved snapshot.
+	inst.Status = StatusPaused
+	if inst.ProviderTimeoutSec == 0 {
+		inst.ProviderTimeoutSec = -1
+	}
+	return inst
+}
+
+func coldInstance(inst Instance) Instance {
 	inst.Status = StatusCold
 	inst.ExternalSandboxID = ""
 	inst.SnapshotID = ""
 	inst.AuthTokenEnc = ""
-	inst.UpdatedAt = s.nowFunc().UTC()
-	saved, err := s.repo.Upsert(ctx, inst)
-	s.recordSandboxAudit(ctx, userID, assistantID, prevExtID, "sandbox.lifecycle.reset", err, nil)
-	return saved, err
+	inst.ProviderTimeoutSec = 0
+	inst.LastActiveAt = nil
+	return inst
 }
 
-// PauseIdleSandboxes pauses running sandboxes whose idle deadline has expired (invoked by background reaper).
+// Reset destroys the current sandbox and snapshot so the next tool call boots a clean template.
+func (s *Service) Reset(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
+	return s.reset(ctx, userID, assistantID, "")
+}
+
+func (s *Service) reset(ctx context.Context, userID, assistantID uuid.UUID, expectedExternalID string) (Instance, error) {
+	var inst Instance
+	var previousExternalID string
+	err := s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
+		var err error
+		inst, err = store.GetByAssistant(ctx, userID, assistantID)
+		if err != nil {
+			return err
+		}
+		if inst.ExternalSandboxID == "" || (expectedExternalID != "" && inst.ExternalSandboxID != expectedExternalID) {
+			return nil
+		}
+		if s.provider == nil {
+			return domain.ValidationError("cloud sandbox provider is not configured")
+		}
+		previousExternalID = inst.ExternalSandboxID
+		if err := s.provider.DeleteSandbox(ctx, previousExternalID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return fmt.Errorf("delete cubesandbox: %w", err)
+		}
+		inst = coldInstance(inst)
+		inst.UpdatedAt = s.nowFunc().UTC()
+		inst, err = store.Upsert(ctx, inst)
+		return err
+	})
+	if errors.Is(err, domain.ErrNotFound) {
+		return s.GetStatus(ctx, userID, assistantID)
+	}
+	if previousExternalID != "" {
+		s.recordSandboxAudit(ctx, userID, assistantID, previousExternalID, "sandbox.lifecycle.reset", err, nil)
+	}
+	return inst, err
+}
+
+// PauseIdleSandboxes pauses confirmed idle instances and reconciles instances the provider removed.
 func (s *Service) PauseIdleSandboxes(ctx context.Context, limit int) (int, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	idleList, err := s.repo.ListIdleRunning(ctx, s.nowFunc().UTC(), limit)
+	idleList, err := s.repo.ListMaintenanceCandidates(ctx, s.nowFunc().UTC(), limit)
 	if err != nil {
 		return 0, err
 	}
-	paused := 0
+	var paused int
+	var failures []error
 	for _, inst := range idleList {
-		if _, err := s.Pause(ctx, inst.UserID, inst.AssistantID); err == nil {
+		if err := ctx.Err(); err != nil {
+			return paused, errors.Join(append(failures, err)...)
+		}
+		_, didPause, err := s.pause(ctx, inst.UserID, inst.AssistantID, inst.ExternalSandboxID)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			failures = append(failures, fmt.Errorf("pause sandbox %s: %w", inst.ID, err))
+		}
+		if didPause {
 			paused++
 		}
+		if err := s.repo.MarkMaintenanceChecked(ctx, inst.ID, inst.ExternalSandboxID, s.nowFunc().UTC()); err != nil {
+			failures = append(failures, fmt.Errorf("mark sandbox %s checked: %w", inst.ID, err))
+		}
 	}
-	return paused, nil
+	return paused, errors.Join(failures...)
 }
 
 // ===== Shell Operations =====
 
 func (s *Service) OpenShell(ctx context.Context, userID, assistantID uuid.UUID, cwd string, env map[string]string) (ShellOpenResult, error) {
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return ShellOpenResult{}, err
 	}
+	defer release()
 	res, err := s.guest.OpenShell(ctx, target, cwd, env)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.shell.open", err, map[string]any{
 		"cwd":        cwd,
@@ -335,10 +530,11 @@ func (s *Service) ExecShell(ctx context.Context, userID, assistantID uuid.UUID, 
 	if strings.TrimSpace(in.Command) == "" {
 		return ShellExecResult{}, domain.ValidationError("command is required")
 	}
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return ShellExecResult{}, err
 	}
+	defer release()
 	sessionID := strings.TrimSpace(in.SessionID)
 	if sessionID == "" {
 		opened, err := s.guest.OpenShell(ctx, target, "", nil)
@@ -366,10 +562,11 @@ func (s *Service) PollShell(ctx context.Context, userID, assistantID uuid.UUID, 
 	if strings.TrimSpace(sessionID) == "" {
 		return ShellPollResult{}, domain.ValidationError("session_id is required")
 	}
-	_, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	_, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return ShellPollResult{}, err
 	}
+	defer release()
 	return s.guest.PollShell(ctx, target, sessionID, offset, waitMS, 0)
 }
 
@@ -377,10 +574,11 @@ func (s *Service) InteractShell(ctx context.Context, userID, assistantID uuid.UU
 	if strings.TrimSpace(sessionID) == "" {
 		return domain.ValidationError("session_id is required")
 	}
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return err
 	}
+	defer release()
 	err = s.guest.InteractShell(ctx, target, sessionID, input, signal, closeSession)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.shell.interact", err, map[string]any{
 		"session_id": sessionID,
@@ -393,10 +591,11 @@ func (s *Service) InteractShell(ctx context.Context, userID, assistantID uuid.UU
 // ===== File Operations =====
 
 func (s *Service) ReadFile(ctx context.Context, userID, assistantID uuid.UUID, path string, startLine, endLine int) (FileReadResult, error) {
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileReadResult{}, err
 	}
+	defer release()
 	res, err := s.guest.ReadFile(ctx, target, path, startLine, endLine, 0)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.read", err, map[string]any{
 		"path": path,
@@ -405,10 +604,11 @@ func (s *Service) ReadFile(ctx context.Context, userID, assistantID uuid.UUID, p
 }
 
 func (s *Service) ListFiles(ctx context.Context, userID, assistantID uuid.UUID, path, glob string) (FileListResult, error) {
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileListResult{}, err
 	}
+	defer release()
 	res, err := s.guest.ListFiles(ctx, target, path, glob, 200)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.list", err, map[string]any{
 		"path": path,
@@ -418,10 +618,11 @@ func (s *Service) ListFiles(ctx context.Context, userID, assistantID uuid.UUID, 
 }
 
 func (s *Service) WriteFile(ctx context.Context, userID, assistantID uuid.UUID, path, content string) (FileWriteResult, error) {
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileWriteResult{}, err
 	}
+	defer release()
 	res, err := s.guest.WriteFile(ctx, target, path, content)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.write", err, map[string]any{
 		"path":  path,
@@ -431,10 +632,11 @@ func (s *Service) WriteFile(ctx context.Context, userID, assistantID uuid.UUID, 
 }
 
 func (s *Service) EditFile(ctx context.Context, userID, assistantID uuid.UUID, path string, edits []TextEdit, expectedSHA256 string) (FileEditResult, error) {
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileEditResult{}, err
 	}
+	defer release()
 	res, err := s.guest.EditFile(ctx, target, path, edits, expectedSHA256)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.edit", err, map[string]any{
 		"path":        path,
@@ -456,10 +658,11 @@ func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID,
 	if strings.TrimSpace(targetPath) == "" {
 		targetPath = filepath.Join("imports", filename)
 	}
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileImportResult{}, err
 	}
+	defer release()
 	sz, sha, resolved, err := s.guest.ImportFile(ctx, target, downloadURL, targetPath, expectedSHA, maxTransferBytes)
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.import", err, map[string]any{
 		"asset_id":   assetID.String(),
@@ -486,10 +689,11 @@ func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID
 	if strings.TrimSpace(sourcePath) == "" {
 		return FileExportResult{}, domain.ValidationError("source_path is required")
 	}
-	inst, target, err := s.EnsureRunning(ctx, userID, assistantID)
+	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
 	if err != nil {
 		return FileExportResult{}, err
 	}
+	defer release()
 	return s.exportFile(ctx, userID, assistantID, inst, target, sourcePath, filename, maxTransferBytes)
 }
 

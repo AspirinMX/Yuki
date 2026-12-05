@@ -21,6 +21,7 @@ func main() {
 	shellGID := flag.Int("shell-gid", 1000, "unprivileged GID for spawned shell sessions (-1 keeps current GID)")
 	browserWorker := flag.String("browser-worker", "", "absolute path to the optional Playwright worker")
 	browserNetworkReady := flag.String("browser-network-ready", "/run/yuki-tun/ready", "root-owned marker written after sandbox egress setup")
+	auditLog := flag.String("audit-log", "", "read-only SELinux audit log path (defaults to /var/log/audit/audit.log)")
 	flag.Parse()
 
 	// Read per-sandbox random bearer token from env and immediately unset it from process env
@@ -41,7 +42,7 @@ func main() {
 	defer shells.CloseAll()
 
 	files := sandboxd.NewFileManager(*workspace)
-	handler := sandboxd.NewServer(authToken, shells, files)
+	handler := sandboxd.NewServer(authToken, shells, files).WithAuditLog(*auditLog)
 	if *browserWorker != "" {
 		browser := sandboxd.NewBrowserManager(shells, *browserWorker, *browserNetworkReady)
 		handler.WithBrowser(browser)

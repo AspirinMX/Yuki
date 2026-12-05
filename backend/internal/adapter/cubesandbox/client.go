@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/sandboxd"
 )
@@ -60,6 +61,7 @@ func (c *Client) CreateSandbox(ctx context.Context, req sandbox.CreateVMRequest)
 		"timeout":    req.IdleTimeoutSec,
 		"metadata":   req.Metadata,
 		"envVars":    req.EnvVars,
+		"lifecycle":  map[string]any{"onTimeout": "pause", "autoResume": false},
 	}
 	var resp struct {
 		SandboxID string `json:"sandboxID"`
@@ -76,6 +78,23 @@ func (c *Client) CreateSandbox(ctx context.Context, req sandbox.CreateVMRequest)
 		return "", fmt.Errorf("cubesandbox create returned empty sandbox id")
 	}
 	return extID, nil
+}
+
+func (c *Client) SandboxState(ctx context.Context, externalSandboxID string) (string, error) {
+	var resp struct {
+		State string `json:"state"`
+	}
+	if err := c.doControlJSON(ctx, http.MethodGet, "/sandboxes/"+externalSandboxID, nil, &resp); err != nil {
+		return "", err
+	}
+	if resp.State == "terminated" {
+		return "", domain.ErrNotFound
+	}
+	return resp.State, nil
+}
+
+func (c *Client) DisableSandboxTimeout(ctx context.Context, externalSandboxID string) error {
+	return c.doControlJSON(ctx, http.MethodPost, "/sandboxes/"+externalSandboxID+"/timeout", map[string]int{"timeout": -1}, nil)
 }
 
 func (c *Client) PauseSandbox(ctx context.Context, externalSandboxID string) (string, error) {
@@ -145,6 +164,9 @@ func (c *Client) doControlJSON(ctx context.Context, method, path string, reqBody
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return fmt.Errorf("cubesandbox control %s %s status %d: %w", method, path, resp.StatusCode, domain.ErrNotFound)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("cubesandbox control %s %s status %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
@@ -165,6 +187,10 @@ func (c *Client) doGuestJSON(ctx context.Context, target sandbox.GuestTarget, su
 	if err != nil {
 		return err
 	}
+	return c.doGuestRequest(ctx, http.MethodPost, target, subPath, b, respOut)
+}
+
+func (c *Client) doGuestRequest(ctx context.Context, method string, target sandbox.GuestTarget, subPath string, body []byte, respOut any) error {
 	url := c.guestEndpoint(target.ExternalSandboxID, subPath)
 	// CubeAPI reports a sandbox as created as soon as envd passes the template
 	// probe, while yuki-sandboxd only starts after the entrypoint receives the
@@ -172,11 +198,13 @@ func (c *Client) doGuestJSON(ctx context.Context, target sandbox.GuestTarget, su
 	// window, so retry briefly instead of surfacing a readiness race.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+		httpReq, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 		if err != nil {
 			return err
 		}
-		httpReq.Header.Set("Content-Type", "application/json")
+		if len(body) > 0 {
+			httpReq.Header.Set("Content-Type", "application/json")
+		}
 		if target.AuthToken != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+target.AuthToken)
 		}
@@ -209,6 +237,14 @@ func (c *Client) doGuestJSON(ctx context.Context, target sandbox.GuestTarget, su
 		}
 		return nil
 	}
+}
+
+func (c *Client) ListAVCDenials(ctx context.Context, target sandbox.GuestTarget) ([]string, error) {
+	var out struct {
+		Denials []string `json:"denials"`
+	}
+	err := c.doGuestRequest(ctx, http.MethodGet, target, "/v1/security/avc", nil, &out)
+	return out.Denials, err
 }
 
 func (c *Client) OpenShell(ctx context.Context, target sandbox.GuestTarget, cwd string, env map[string]string) (sandbox.ShellOpenResult, error) {

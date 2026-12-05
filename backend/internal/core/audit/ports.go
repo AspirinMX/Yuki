@@ -1,12 +1,16 @@
 package audit
 
-import "context"
+import (
+	"context"
+
+	"github.com/google/uuid"
+)
 
 // Repository abstracts PostgreSQL low-frequency control-plane audit storage and
 // Debezium audit_outbox_events emission.
 type Repository interface {
 	InsertControlPlaneWithOutbox(ctx context.Context, ev Event, auditTopic string) (Event, error)
-	InsertOutboxEvent(ctx context.Context, topic, routingKey, eventType string, payload []byte) error
+	InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, topic, routingKey, eventType string, payload []byte) error
 	ListControlPlane(ctx context.Context, filter ListFilter) ([]Event, error)
 }
 

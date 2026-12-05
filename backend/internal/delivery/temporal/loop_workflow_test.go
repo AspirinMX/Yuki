@@ -2,6 +2,7 @@ package temporal_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +14,31 @@ import (
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
+
+type sandboxMaintenanceSpy struct {
+	actions []string
+}
+
+func (s *sandboxMaintenanceSpy) CollectAVCDenials(context.Context, int) error {
+	s.actions = append(s.actions, "collect")
+	return errors.New("guest temporarily unavailable")
+}
+
+func (s *sandboxMaintenanceSpy) PauseIdleSandboxes(context.Context, int) (int, error) {
+	s.actions = append(s.actions, "pause")
+	return 1, nil
+}
+
+func TestSandboxSweepWorkflowPausesEvenWhenAVCCollectionFails(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	maintenance := &sandboxMaintenanceSpy{}
+	activities := &delivtemporal.Activities{Sandbox: maintenance}
+	env.RegisterActivity(activities.SweepSandboxesActivity)
+	env.ExecuteWorkflow(delivtemporal.SandboxSweepWorkflow)
+	require.ErrorContains(t, env.GetWorkflowError(), "guest temporarily unavailable")
+	require.Equal(t, []string{"collect", "pause"}, maintenance.actions)
+}
 
 func TestAssistantLoopWorkflowDebounceAndMidRunInjection(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
