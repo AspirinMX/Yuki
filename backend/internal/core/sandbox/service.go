@@ -142,6 +142,9 @@ func NewService(repo Repository, provider Provider, guest GuestClient, mediaPort
 
 // GetStatus returns the assistant's current sandbox lifecycle state (returning a Cold descriptor if never created).
 func (s *Service) GetStatus(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
+	if err := s.repo.RequireActiveAssistant(ctx, userID, assistantID); err != nil {
+		return Instance{}, err
+	}
 	inst, err := s.repo.GetByAssistant(ctx, userID, assistantID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return Instance{
@@ -198,6 +201,9 @@ func (s *Service) ensureRunning(ctx context.Context, userID, assistantID, leaseI
 }
 
 func (s *Service) resolveRunning(ctx context.Context, store LifecycleStore, userID, assistantID, leaseID uuid.UUID) (Instance, string, error) {
+	if err := store.RequireActiveAssistant(ctx, userID, assistantID); err != nil {
+		return Instance{}, "", err
+	}
 	inst, err := store.GetByAssistant(ctx, userID, assistantID)
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return Instance{}, "", err
@@ -334,6 +340,9 @@ func (s *Service) pause(ctx context.Context, userID, assistantID uuid.UUID, idle
 	var inst Instance
 	var paused bool
 	err := s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
+		if err := store.RequireActiveAssistant(ctx, userID, assistantID); err != nil {
+			return err
+		}
 		var err error
 		inst, err = store.GetByAssistant(ctx, userID, assistantID)
 		if err != nil || inst.ExternalSandboxID == "" {
@@ -444,42 +453,83 @@ func coldInstance(inst Instance) Instance {
 	return inst
 }
 
-// Reset destroys the current sandbox and snapshot so the next tool call boots a clean template.
+// Reset retires the current sandbox. The next use boots a clean template.
 func (s *Service) Reset(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error) {
 	return s.reset(ctx, userID, assistantID, "")
 }
 
 func (s *Service) reset(ctx context.Context, userID, assistantID uuid.UUID, expectedExternalID string) (Instance, error) {
-	var inst Instance
-	var previousExternalID string
+	var retired Instance
 	err := s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
-		var err error
-		inst, err = store.GetByAssistant(ctx, userID, assistantID)
+		if err := store.RequireActiveAssistant(ctx, userID, assistantID); err != nil {
+			return err
+		}
+		inst, err := store.GetByAssistant(ctx, userID, assistantID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
 		if inst.ExternalSandboxID == "" || (expectedExternalID != "" && inst.ExternalSandboxID != expectedExternalID) {
 			return nil
 		}
-		if s.provider == nil {
-			return domain.ValidationError("cloud sandbox provider is not configured")
-		}
-		previousExternalID = inst.ExternalSandboxID
-		if err := s.provider.DeleteSandbox(ctx, previousExternalID); err != nil && !errors.Is(err, domain.ErrNotFound) {
-			return fmt.Errorf("delete cubesandbox: %w", err)
-		}
-		inst = coldInstance(inst)
-		inst.UpdatedAt = s.nowFunc().UTC()
-		inst, err = store.Upsert(ctx, inst)
+		retired, err = s.retireInstance(ctx, store, inst)
 		return err
 	})
-	if errors.Is(err, domain.ErrNotFound) {
-		return s.GetStatus(ctx, userID, assistantID)
+	if retired.ExternalSandboxID != "" {
+		s.recordSandboxAudit(ctx, userID, assistantID, retired.ExternalSandboxID, "sandbox.lifecycle.reset", err, nil)
 	}
-	if previousExternalID != "" {
-		s.recordSandboxAudit(ctx, userID, assistantID, previousExternalID, "sandbox.lifecycle.reset", err, nil)
+	if err != nil {
+		return Instance{}, err
 	}
-	return inst, err
+	return s.GetStatus(ctx, userID, assistantID)
+}
+
+// PauseDeletedAssistantSandbox retires the current instance for a recorded assistant deletion.
+func (s *Service) PauseDeletedAssistantSandbox(ctx context.Context, userID, assistantID uuid.UUID) error {
+	return s.repo.WithAssistantLock(ctx, assistantID, func(store LifecycleStore) error {
+		inst, err := store.GetByAssistant(ctx, userID, assistantID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.retireInstance(ctx, store, inst)
+		return err
+	})
+}
+
+func (s *Service) retireInstance(ctx context.Context, store LifecycleStore, inst Instance) (Instance, error) {
+	if inst.ExternalSandboxID != "" {
+		if s.provider == nil {
+			return inst, domain.ValidationError("cloud sandbox provider is not configured")
+		}
+		state, err := s.provider.SandboxState(ctx, inst.ExternalSandboxID)
+		if err == nil {
+			switch state {
+			case StatusRunning, StatusPaused:
+				err = s.adoptProviderTimeout(ctx, &inst)
+			default:
+				return inst, fmt.Errorf("cubesandbox state %q is not ready for retirement", state)
+			}
+		}
+		if err == nil && state == StatusRunning {
+			var snapshotID string
+			snapshotID, err = s.provider.PauseSandbox(ctx, inst.ExternalSandboxID)
+			if err == nil && snapshotID != "" {
+				inst.SnapshotID = snapshotID
+			}
+		}
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return inst, fmt.Errorf("retire cubesandbox: %w", err)
+		}
+		if err == nil {
+			inst.Status = StatusPaused
+		}
+	}
+	return inst, store.Retire(ctx, inst, s.nowFunc().UTC())
 }
 
 // PauseIdleSandboxes pauses confirmed idle instances and reconciles instances the provider removed.

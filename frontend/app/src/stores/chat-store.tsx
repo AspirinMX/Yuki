@@ -93,6 +93,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [messagesByAssistant, setMessagesByAssistant] = useState<Record<string, Message[]>>({});
   const [activeRuns, setActiveRuns] = useState<Record<string, ActiveRunMeta>>({});
 
+  const removedAssistantIds = useRef(new Set<string>());
   const wsRef = useRef<YukiWsClient | null>(null);
   const activeChatRef = useRef<string | null>(null);
   const userIdRef = useRef<string | null>(null);
@@ -147,7 +148,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
     const timer = setTimeout(() => {
       msgSaveTimersRef.current.delete(assistantId);
-      if (userIdRef.current === uid) {
+      if (userIdRef.current === uid && !removedAssistantIds.current.has(assistantId)) {
         void saveAssistantMessagesCache(uid, assistantId, nextMessages);
       }
     }, 400);
@@ -159,17 +160,54 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setActiveNotificationChatId(assistantId);
   }, []);
 
+  const removeAssistantLocal = useCallback(
+    (assistantId: string) => {
+      removedAssistantIds.current.add(assistantId);
+      const pendingTimer = msgSaveTimersRef.current.get(assistantId);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        msgSaveTimersRef.current.delete(assistantId);
+      }
+      if (userIdRef.current) {
+        void deleteAssistantMessagesCache(userIdRef.current, assistantId);
+      }
+      setAssistants((prev) => {
+        const filtered = prev.filter((a) => a.id !== assistantId);
+        schedulePersistAssistants(filtered);
+        return filtered;
+      });
+      setActiveRuns((prev) => {
+        if (!prev[assistantId]) return prev;
+        const next = { ...prev };
+        delete next[assistantId];
+        return next;
+      });
+      setMessagesByAssistant((prev) => {
+        const next = { ...prev };
+        delete next[assistantId];
+        return next;
+      });
+    },
+    [schedulePersistAssistants],
+  );
+
   const refreshBootstrap = useCallback(async () => {
     setBootstrapping(true);
     try {
       const payload = await yukiApi.syncBootstrap();
-      const sorted = sortAssistants(payload.assistants ?? []);
+      const sorted = sortAssistants(
+        (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
+      );
+      const activeIds = new Set(sorted.map((assistant) => assistant.id));
+      for (const assistant of assistantsRef.current) {
+        if (!activeIds.has(assistant.id)) removeAssistantLocal(assistant.id);
+      }
       setAssistants(sorted);
       schedulePersistAssistants(sorted);
     } finally {
       setBootstrapping(false);
     }
-  }, [schedulePersistAssistants]);
+  }, [removeAssistantLocal, schedulePersistAssistants]);
 
   const syncMissedDeltas = useCallback(
     async (
@@ -192,7 +230,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
       try {
         const res = await yukiApi.syncDelta(cursors);
-        const deltas = res.deltas ?? [];
+        const deltas = (res.deltas ?? []).filter((delta) => !removedAssistantIds.current.has(delta.assistant_id));
         if (deltas.length === 0) return;
 
         setMessagesByAssistant((prev) => {
@@ -240,6 +278,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     (evt: WSEnvelope) => {
       const aid = evt.assistant_id;
       const data = evt.data ?? {};
+      if (aid && evt.type === 'assistant.deleted') {
+        removeAssistantLocal(aid);
+        return;
+      }
+      if (aid && removedAssistantIds.current.has(aid)) return;
 
       if (evt.type === 'message.created' && aid) {
         const msg = data as unknown as Message;
@@ -354,7 +397,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setAssistants((prev) => prev.map((a) => (a.id === aid ? { ...a, status: 'idle' } : a)));
       }
     },
-    [schedulePersistAssistants, schedulePersistMessages],
+    [removeAssistantLocal, schedulePersistAssistants, schedulePersistMessages],
   );
 
   useEffect(() => {
@@ -368,6 +411,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
 
     const uid = user.id;
+    removedAssistantIds.current.clear();
     let active = true;
     let cachedMessagesMap: Record<string, Message[]> | null = null;
     let serverAssistantsList: Assistant[] | null = null;
@@ -391,14 +435,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         cachedMessagesMap = cached.messagesByAssistant;
         if (!serverAssistantsList && cached.assistants.length > 0) {
-          setAssistants(sortAssistants(cached.assistants));
+          setAssistants(sortAssistants(cached.assistants.filter((assistant) => !removedAssistantIds.current.has(assistant.id))));
         }
         const cachedMsgIds = Object.keys(cached.messagesByAssistant);
         if (cachedMsgIds.length > 0) {
           setMessagesByAssistant((prev) => {
             const next = { ...prev };
             for (const aid of cachedMsgIds) {
-              next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
+              if (!removedAssistantIds.current.has(aid) &&
+                  (!serverAssistantsList || serverAssistantsList.some((assistant) => assistant.id === aid))) {
+                next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
+              }
             }
             return next;
           });
@@ -412,7 +459,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       .syncBootstrap()
       .then((payload) => {
         if (!active) return;
-        const sorted = sortAssistants(payload.assistants ?? []);
+        const sorted = sortAssistants(
+        (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
+      );
         serverAssistantsList = sorted;
         setAssistants(sorted);
         void saveAssistantsCache(uid, sorted);
@@ -424,6 +473,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       onEvent: handleWsEvent,
       onStateChange: setWsState,
       onReconnected: () => {
+        void refreshBootstrap().catch(() => undefined);
         void syncMissedDeltas();
       },
     });
@@ -433,6 +483,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const appSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         ws.ensureAlive();
+        void refreshBootstrap().catch(() => undefined);
         void syncMissedDeltas();
       }
     });
@@ -448,7 +499,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setActiveRuns({});
       setWsState('disconnected');
     };
-  }, [user, handleWsEvent, syncMissedDeltas, clearPendingPersistTimers]);
+  }, [user, handleWsEvent, refreshBootstrap, syncMissedDeltas, clearPendingPersistTimers]);
 
   const loadMessages = useCallback(
     async (assistantId: string, beforeSeq?: number) => {
@@ -456,6 +507,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         before_seq: beforeSeq,
         limit: 40,
       });
+      if (removedAssistantIds.current.has(assistantId)) return [];
       const list = res.items ?? [];
       setMessagesByAssistant((prev) => {
         const merged = mergeMessages(prev[assistantId] ?? [], list);
@@ -611,6 +663,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const upsertAssistantLocal = useCallback(
     (assistant: Assistant) => {
+      if (removedAssistantIds.current.has(assistant.id)) return;
       setAssistants((prev) => {
         const exists = prev.some((a) => a.id === assistant.id);
         const next = exists
@@ -619,30 +672,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const sorted = sortAssistants(next);
         schedulePersistAssistants(sorted);
         return sorted;
-      });
-    },
-    [schedulePersistAssistants],
-  );
-
-  const removeAssistantLocal = useCallback(
-    (assistantId: string) => {
-      const pendingTimer = msgSaveTimersRef.current.get(assistantId);
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-        msgSaveTimersRef.current.delete(assistantId);
-      }
-      if (userIdRef.current) {
-        void deleteAssistantMessagesCache(userIdRef.current, assistantId);
-      }
-      setAssistants((prev) => {
-        const filtered = prev.filter((a) => a.id !== assistantId);
-        schedulePersistAssistants(filtered);
-        return filtered;
-      });
-      setMessagesByAssistant((prev) => {
-        const next = { ...prev };
-        delete next[assistantId];
-        return next;
       });
     },
     [schedulePersistAssistants],

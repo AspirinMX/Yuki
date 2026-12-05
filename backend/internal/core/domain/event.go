@@ -22,6 +22,7 @@ const (
 	EventWorkingMemoryChanged = "working_memory.changed"
 	EventAssistantStatus      = "assistant.status"
 	EventAssistantUnread      = "assistant.unread_updated"
+	EventAssistantDeleted     = "assistant.deleted"
 )
 
 // AssistantStatus represents ephemeral execution states surfaced to Telegram-like clients.

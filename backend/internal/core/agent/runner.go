@@ -304,15 +304,22 @@ func (e *Engine) runStreamAndTools(
 				}
 			}
 
-			execRes, execErr := tool.Execute(ctx, ToolExecContext{
-				UserID:      userID,
-				AssistantID: assistantID,
-				RunID:       runID,
-				Epoch:       assembled.Epoch,
-				StepNo:      stepNo,
-				ToolCallID:  tcID,
-				Assistant:   assembled.Assistant,
-			}, rawArgs)
+			var execRes ToolResult
+			execErr := ctx.Err()
+			if execErr == nil {
+				_, execErr = e.chat.GetAssistant(ctx, userID, assistantID)
+			}
+			if execErr == nil {
+				execRes, execErr = tool.Execute(ctx, ToolExecContext{
+					UserID:      userID,
+					AssistantID: assistantID,
+					RunID:       runID,
+					Epoch:       assembled.Epoch,
+					StepNo:      stepNo,
+					ToolCallID:  tcID,
+					Assistant:   assembled.Assistant,
+				}, rawArgs)
+			}
 
 			finished := e.nowFunc().UTC()
 			rec.DurationMS = int(finished.Sub(started).Milliseconds())

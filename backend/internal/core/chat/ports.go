@@ -46,6 +46,7 @@ type Repository interface {
 	ListUserSchedules(ctx context.Context, userID uuid.UUID) ([]AssistantSchedule, error)
 	UpdateSchedule(ctx context.Context, sched AssistantSchedule) (AssistantSchedule, error)
 	DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error
+	WithActiveSchedule(ctx context.Context, userID, scheduleID uuid.UUID, fn func(AssistantSchedule) error) error
 	MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error
 }
 
@@ -68,7 +69,6 @@ type LoopDispatcher interface {
 // ScheduleManager synchronizes assistant_schedules with Temporal Schedules.
 type ScheduleManager interface {
 	UpsertTemporalSchedule(ctx context.Context, sched AssistantSchedule) error
-	DeleteTemporalSchedule(ctx context.Context, temporalScheduleID string) error
 }
 
 // WorkingMemoryInitializer seeds default working memory sections when an assistant is created.

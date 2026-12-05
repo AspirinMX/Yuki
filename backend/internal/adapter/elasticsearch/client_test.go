@@ -98,7 +98,7 @@ func TestElasticsearchClientBulkRoutingAndHybridSearch(t *testing.T) {
 	require.Empty(t, failed)
 	require.Contains(t, bulkRaw, `"routing":"`+uid.String()+`"`)
 	require.Contains(t, bulkRaw, `"update"`)
-	require.Contains(t, bulkRaw, `"index"`)
+	require.Contains(t, bulkRaw, `"doc_as_upsert":true`)
 
 	// 2. SearchEpisodic executes BOTH BM25 and kNN requests routed by user_id.
 	bm25, vec, err := client.SearchEpisodic(context.Background(), episodic.SearchQuery{

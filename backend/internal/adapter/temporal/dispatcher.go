@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 	sdktemporal "go.temporal.io/sdk/temporal"
 
@@ -155,27 +156,59 @@ func (d *Dispatcher) UpsertTemporalSchedule(ctx context.Context, sched chat.Assi
 
 	sc := d.client.SDK.ScheduleClient()
 	handle := sc.GetHandle(ctx, sched.TemporalScheduleID)
-	_ = handle.Delete(ctx)
-
-	opts := client.ScheduleOptions{
-		ID:     sched.TemporalScheduleID,
-		Spec:   spec,
-		Action: action,
-		Paused: !sched.Enabled,
-	}
+	opts := client.ScheduleOptions{ID: sched.TemporalScheduleID, Spec: spec, Action: action, Paused: !sched.Enabled}
 	if sched.ScheduleType == chat.ScheduleTypeOnce {
 		opts.RemainingActions = 1
 	}
-	_, err := sc.Create(ctx, opts)
+	update := func() error {
+		return handle.Update(ctx, client.ScheduleUpdateOptions{DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
+			current := in.Description.Schedule
+			current.Action = action
+			current.Spec = &spec
+			current.State = &client.ScheduleState{
+				Paused: opts.Paused, LimitedActions: opts.RemainingActions > 0, RemainingActions: opts.RemainingActions,
+			}
+			return &client.ScheduleUpdate{Schedule: &current}, nil
+		}})
+	}
+	err := update()
+	var missing *serviceerror.NotFound
+	if !errors.As(err, &missing) {
+		return err
+	}
+	_, err = sc.Create(ctx, opts)
+	if errors.Is(err, sdktemporal.ErrScheduleAlreadyRunning) {
+		return update()
+	}
 	return err
 }
 
-// DeleteTemporalSchedule removes a Temporal Schedule.
-func (d *Dispatcher) DeleteTemporalSchedule(ctx context.Context, temporalScheduleID string) error {
+func (d *Dispatcher) PauseTemporalSchedule(ctx context.Context, temporalScheduleID string) error {
 	if d == nil || d.client == nil || d.client.SDK == nil {
 		return nil
 	}
-	return d.client.SDK.ScheduleClient().GetHandle(ctx, temporalScheduleID).Delete(ctx)
+	err := d.client.SDK.ScheduleClient().GetHandle(ctx, temporalScheduleID).Pause(ctx, client.SchedulePauseOptions{Note: "Deleted in Yuki"})
+	var missing *serviceerror.NotFound
+	if errors.As(err, &missing) {
+		return nil
+	}
+	return err
+}
+
+func (d *Dispatcher) StopAssistantLoop(ctx context.Context, userID, assistantID uuid.UUID) error {
+	if d == nil || d.client == nil || d.client.SDK == nil {
+		return nil
+	}
+	err := d.client.SDK.CancelWorkflow(ctx, agent.WorkflowIDForAssistant(userID, assistantID), "")
+	var missing *serviceerror.NotFound
+	if errors.As(err, &missing) {
+		return nil
+	}
+	return err
+}
+
+func (d *Dispatcher) EnsureDeactivationSchedule(ctx context.Context) error {
+	return d.ensurePeriodicSchedule(ctx, "yuki-resource-deactivation", "resource-deactivation", chat.DeactivationWorkflowName, 15*time.Second, 0)
 }
 
 // EnsureProactiveTickSchedule idempotently creates the cluster-unique Temporal Schedule

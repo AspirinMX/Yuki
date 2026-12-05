@@ -45,7 +45,7 @@ func (r *MCPRepository) CreateMCPServer(ctx context.Context, s agent.MCPServer) 
 func (r *MCPRepository) ListMCPServers(ctx context.Context, userID uuid.UUID) ([]agent.MCPServer, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, name, transport, endpoint_or_cmd, args, headers_enc, enabled, created_at, updated_at
-		FROM mcp_servers WHERE user_id = $1 ORDER BY created_at DESC
+		FROM mcp_servers WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at DESC
 	`, userID)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (r *MCPRepository) ListMCPServers(ctx context.Context, userID uuid.UUID) ([
 func (r *MCPRepository) GetMCPServer(ctx context.Context, userID, serverID uuid.UUID) (agent.MCPServer, error) {
 	return r.scanMCPServer(r.db.Pool.QueryRow(ctx, `
 		SELECT id, user_id, name, transport, endpoint_or_cmd, args, headers_enc, enabled, created_at, updated_at
-		FROM mcp_servers WHERE id = $1 AND user_id = $2
+		FROM mcp_servers WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 	`, serverID, userID))
 }
 
@@ -77,13 +77,13 @@ func (r *MCPRepository) UpdateMCPServer(ctx context.Context, s agent.MCPServer) 
 	return r.scanMCPServer(r.db.Pool.QueryRow(ctx, `
 		UPDATE mcp_servers
 		SET name = $3, endpoint_or_cmd = $4, args = $5::jsonb, headers_enc = $6, enabled = $7, updated_at = $8
-		WHERE id = $1 AND user_id = $2
+		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 		RETURNING id, user_id, name, transport, endpoint_or_cmd, args, headers_enc, enabled, created_at, updated_at
 	`, s.ID, s.UserID, s.Name, s.EndpointOrCmd, argsJSON, s.HeadersEnc, s.Enabled, s.UpdatedAt))
 }
 
 func (r *MCPRepository) DeleteMCPServer(ctx context.Context, userID, serverID uuid.UUID) error {
-	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM mcp_servers WHERE id = $1 AND user_id = $2`, serverID, userID)
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE mcp_servers SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1 AND user_id = $2`, serverID, userID)
 	if err != nil {
 		return err
 	}

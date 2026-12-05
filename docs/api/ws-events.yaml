@@ -43,3 +43,5 @@ server_to_client:
   - type: assistant.status
     values: [idle, typing, running_tool, compacting]
   - type: assistant.unread_updated
+  - type: assistant.deleted
+    description: A deleted assistant should be removed from local lists and chat caches

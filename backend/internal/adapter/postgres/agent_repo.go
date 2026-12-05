@@ -24,12 +24,21 @@ func NewAgentRepository(db *DB) *AgentRepository {
 }
 
 func (r *AgentRepository) CreateRun(ctx context.Context, run agent.Run) (agent.Run, error) {
-	return r.scanRun(r.db.Pool.QueryRow(ctx, `
+	var out agent.Run
+	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, run.UserID, run.AssistantID); err != nil {
+			return err
+		}
+		var err error
+		out, err = r.scanRun(tx.QueryRow(ctx, `
 		INSERT INTO agent_runs (id, user_id, assistant_id, workflow_id, trigger_type, status, total_steps, started_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id, user_id, assistant_id, workflow_id, trigger_type, status, total_steps, soft_warned_at,
 		          last_input_tokens, last_cached_tokens, last_output_tokens, error_info, started_at, finished_at
 	`, run.ID, run.UserID, run.AssistantID, run.WorkflowID, run.TriggerType, run.Status, run.TotalSteps, run.StartedAt))
+		return err
+	})
+	return out, err
 }
 
 func (r *AgentRepository) GetRun(ctx context.Context, userID, runID uuid.UUID) (agent.Run, error) {
@@ -37,6 +46,7 @@ func (r *AgentRepository) GetRun(ctx context.Context, userID, runID uuid.UUID) (
 		SELECT id, user_id, assistant_id, workflow_id, trigger_type, status, total_steps, soft_warned_at,
 		       last_input_tokens, last_cached_tokens, last_output_tokens, error_info, started_at, finished_at
 		FROM agent_runs WHERE id = $1 AND user_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)
 	`, runID, userID))
 }
 
@@ -45,6 +55,7 @@ func (r *AgentRepository) AdminGetRun(ctx context.Context, runID uuid.UUID) (age
 		SELECT id, user_id, assistant_id, workflow_id, trigger_type, status, total_steps, soft_warned_at,
 		       last_input_tokens, last_cached_tokens, last_output_tokens, error_info, started_at, finished_at
 		FROM agent_runs WHERE id = $1
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)
 	`, runID))
 }
 
@@ -58,6 +69,7 @@ func (r *AgentRepository) ListRuns(ctx context.Context, userID, assistantID uuid
 		       last_input_tokens, last_cached_tokens, last_output_tokens, error_info, started_at, finished_at
 		FROM agent_runs
 		WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL)
 		ORDER BY started_at DESC
 		LIMIT $3 OFFSET $4
 	`, userID, assistantID, limit, offset)
@@ -86,6 +98,7 @@ func (r *AgentRepository) AdminListRuns(ctx context.Context, status string, minS
 		       last_input_tokens, last_cached_tokens, last_output_tokens, error_info, started_at, finished_at
 		FROM agent_runs
 		WHERE ($1 = '' OR status = $1)
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)
 		  AND total_steps >= $2
 		ORDER BY started_at DESC
 		LIMIT $3 OFFSET $4
@@ -113,7 +126,7 @@ func (r *AgentRepository) FinishRun(ctx context.Context, runID uuid.UUID, status
 	_, err := r.db.Pool.Exec(ctx, `
 		UPDATE agent_runs
 		SET status = $2, error_info = COALESCE($3::jsonb, error_info), finished_at = now()
-		WHERE id = $1
+		WHERE id = $1 AND status = 'running'
 	`, runID, status, errBytes)
 	return err
 }
@@ -198,6 +211,7 @@ func (r *AgentRepository) AdminListToolCalls(ctx context.Context, reviewDecision
 		       status, review_decision, review_reason, output_content, sent_message_id, duration_ms, started_at, finished_at
 		FROM tool_calls
 		WHERE ($1 = '' OR review_decision = $1)
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = tool_calls.assistant_id AND a.deleted_at IS NULL)
 		ORDER BY started_at DESC
 		LIMIT $2 OFFSET $3
 	`, reviewDecision, limit, offset)
@@ -222,13 +236,13 @@ func (r *AgentRepository) GetAdminOverview(ctx context.Context) (agent.AdminOver
 		SELECT
 			(SELECT count(*) FROM users),
 			(SELECT count(*) FROM users WHERE status = 'active'),
-			(SELECT count(*) FROM invite_codes),
+			(SELECT count(*) FROM invite_codes WHERE deleted_at IS NULL),
 			(SELECT count(*) FROM invite_redemptions),
-			(SELECT count(*) FROM assistants WHERE NOT archived),
-			(SELECT count(*) FROM agent_runs WHERE status = 'running'),
-			(SELECT count(*) FROM agent_runs WHERE status = 'force_stopped'),
-			(SELECT count(*) FROM tool_calls WHERE review_decision = 'deny'),
-			COALESCE((SELECT AVG(CASE WHEN last_input_tokens > 0 THEN last_cached_tokens::float / last_input_tokens ELSE NULL END) FROM agent_runs), 0)
+			(SELECT count(*) FROM assistants WHERE NOT archived AND deleted_at IS NULL),
+			(SELECT count(*) FROM agent_runs WHERE status = 'running' AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)),
+			(SELECT count(*) FROM agent_runs WHERE status = 'force_stopped' AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)),
+			(SELECT count(*) FROM tool_calls WHERE review_decision = 'deny' AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = tool_calls.assistant_id AND a.deleted_at IS NULL)),
+			COALESCE((SELECT AVG(CASE WHEN last_input_tokens > 0 THEN last_cached_tokens::float / last_input_tokens ELSE NULL END) FROM agent_runs WHERE EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)), 0)
 	`).Scan(
 		&ov.TotalUsers, &ov.ActiveUsers, &ov.TotalInviteCodes, &ov.RedeemedInvites,
 		&ov.TotalAssistants, &ov.RunningLoops, &ov.ForceStoppedRuns, &ov.ReviewedDeniedTools, &ov.AvgCacheHitRatio,
@@ -242,7 +256,8 @@ func (r *AgentRepository) GetLatestCheckpoint(ctx context.Context, userID, assis
 		SELECT id, user_id, assistant_id, epoch, summary_text, working_baseline_snapshot, baseline_working_rev,
 		       covers_until_item_id, covers_until_seq, token_count, created_at
 		FROM context_checkpoints
-		WHERE user_id = $1 AND assistant_id = $2 AND epoch = $3
+		WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3
 	`, userID, assistantID, epoch).Scan(
 		&cp.ID, &cp.UserID, &cp.AssistantID, &cp.Epoch, &cp.SummaryText, &cp.WorkingBaselineSnapshot,
 		&cp.BaselineWorkingRev, &cp.CoversUntilItemID, &cp.CoversUntilSeq, &cp.TokenCount, &cp.CreatedAt,
@@ -261,7 +276,8 @@ func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistan
 		SELECT id, user_id, assistant_id, run_id, epoch, step_no, item_type, model_name,
 		       ref_message_id, ref_reminder_id, ref_tool_call_id, payload, working_rev_injected, token_count, created_at
 		FROM context_items
-		WHERE user_id = $1 AND assistant_id = $2 AND epoch = $3
+		WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3
 		ORDER BY id ASC
 	`, userID, assistantID, epoch)
 	if err != nil {
@@ -288,8 +304,10 @@ func (r *AgentRepository) GetLastInjectedWorkingRev(ctx context.Context, userID,
 	var rev int64
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT GREATEST(
-			COALESCE((SELECT MAX(working_rev_injected) FROM context_items WHERE user_id = $1 AND assistant_id = $2 AND epoch = $3), 0),
-			COALESCE((SELECT baseline_working_rev FROM context_checkpoints WHERE user_id = $1 AND assistant_id = $2 AND epoch = $3), 0)
+			COALESCE((SELECT MAX(working_rev_injected) FROM context_items WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3), 0),
+			COALESCE((SELECT baseline_working_rev FROM context_checkpoints WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3), 0)
 		)
 	`, userID, assistantID, epoch).Scan(&rev)
 	return rev, err
@@ -301,6 +319,7 @@ func (r *AgentRepository) GetLatestRunUsage(ctx context.Context, userID, assista
 		SELECT last_input_tokens, last_cached_tokens, last_output_tokens
 		FROM agent_runs
 		WHERE user_id = $1 AND assistant_id = $2
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL)
 		ORDER BY started_at DESC LIMIT 1
 	`, userID, assistantID).Scan(&inTok, &cacheTok, &outTok)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -372,6 +391,9 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 
 func (r *AgentRepository) SaveCompactCheckpoint(ctx context.Context, cp agent.ContextCheckpoint, retainedItems []agent.ContextItem) error {
 	return r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, cp.UserID, cp.AssistantID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO context_checkpoints (user_id, assistant_id, epoch, summary_text, working_baseline_snapshot, baseline_working_rev, covers_until_item_id, covers_until_seq, token_count, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

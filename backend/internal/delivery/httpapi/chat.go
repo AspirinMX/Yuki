@@ -124,6 +124,21 @@ func (h *chatHandler) updateAssistant(c *gin.Context) {
 	c.JSON(http.StatusOK, asst)
 }
 
+func (h *chatHandler) requireActiveAssistant(c *gin.Context) {
+	claims := mustClaims(c)
+	assistantID, ok := parseUUIDParam(c, "id")
+	if !ok {
+		c.Abort()
+		return
+	}
+	if _, err := h.svc.GetAssistant(c.Request.Context(), claims.UserID, assistantID); err != nil {
+		writeError(c, err)
+		c.Abort()
+		return
+	}
+	c.Next()
+}
+
 func (h *chatHandler) deleteAssistant(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")

@@ -83,49 +83,50 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		authed.GET("/assistants", ch.listAssistants)
 		authed.POST("/assistants", ch.createAssistant)
-		authed.GET("/assistants/:id", ch.getAssistant)
-		authed.PATCH("/assistants/:id", ch.updateAssistant)
+		activeAssistant := authed.Group("/assistants/:id", ch.requireActiveAssistant)
+		activeAssistant.GET("", ch.getAssistant)
+		activeAssistant.PATCH("", ch.updateAssistant)
 		authed.DELETE("/assistants/:id", ch.deleteAssistant)
-		authed.POST("/assistants/:id/context/reset", ch.resetContext)
-		authed.GET("/assistants/:id/context", agh.getContextStatus)
-		authed.POST("/assistants/:id/context/compact", agh.compactContext)
-		authed.GET("/assistants/:id/messages", ch.listMessages)
-		authed.POST("/assistants/:id/messages", ch.sendMessage)
-		authed.POST("/assistants/:id/read", ch.markRead)
-		authed.GET("/assistants/:id/runs", agh.listRuns)
+		activeAssistant.POST("/context/reset", ch.resetContext)
+		activeAssistant.GET("/context", agh.getContextStatus)
+		activeAssistant.POST("/context/compact", agh.compactContext)
+		activeAssistant.GET("/messages", ch.listMessages)
+		activeAssistant.POST("/messages", ch.sendMessage)
+		activeAssistant.POST("/read", ch.markRead)
+		activeAssistant.GET("/runs", agh.listRuns)
 
 		if deps.WorkingMemory != nil {
-			authed.GET("/assistants/:id/working-memory", wmh.getTree)
-			authed.POST("/assistants/:id/working-memory/sections", wmh.createSection)
-			authed.PATCH("/assistants/:id/working-memory/sections/:section_id", wmh.updateSection)
-			authed.DELETE("/assistants/:id/working-memory/sections/:section_id", wmh.deleteSection)
-			authed.POST("/assistants/:id/working-memory/entries", wmh.addEntry)
-			authed.PATCH("/assistants/:id/working-memory/entries/:entry_id", wmh.updateEntry)
-			authed.DELETE("/assistants/:id/working-memory/entries/:entry_id", wmh.deleteEntry)
-			authed.GET("/assistants/:id/working-memory/changelog", wmh.listChangelog)
+			activeAssistant.GET("/working-memory", wmh.getTree)
+			activeAssistant.POST("/working-memory/sections", wmh.createSection)
+			activeAssistant.PATCH("/working-memory/sections/:section_id", wmh.updateSection)
+			activeAssistant.DELETE("/working-memory/sections/:section_id", wmh.deleteSection)
+			activeAssistant.POST("/working-memory/entries", wmh.addEntry)
+			activeAssistant.PATCH("/working-memory/entries/:entry_id", wmh.updateEntry)
+			activeAssistant.DELETE("/working-memory/entries/:entry_id", wmh.deleteEntry)
+			activeAssistant.GET("/working-memory/changelog", wmh.listChangelog)
 		}
 
 		// Phase 2: L2 Episodic Memory & L3 Archive Knowledge Base
 		if deps.Episodic != nil {
-			authed.GET("/assistants/:id/episodic-memories", memh.listEpisodic)
-			authed.POST("/assistants/:id/episodic-memories", memh.createEpisodic)
-			authed.GET("/assistants/:id/episodic-memories/tags", memh.listEpisodicTags)
-			authed.POST("/assistants/:id/episodic-memories/search", memh.searchEpisodic)
-			authed.PATCH("/assistants/:id/episodic-memories/:memory_id", memh.updateEpisodic)
-			authed.DELETE("/assistants/:id/episodic-memories/:memory_id", memh.deleteEpisodic)
+			activeAssistant.GET("/episodic-memories", memh.listEpisodic)
+			activeAssistant.POST("/episodic-memories", memh.createEpisodic)
+			activeAssistant.GET("/episodic-memories/tags", memh.listEpisodicTags)
+			activeAssistant.POST("/episodic-memories/search", memh.searchEpisodic)
+			activeAssistant.PATCH("/episodic-memories/:memory_id", memh.updateEpisodic)
+			activeAssistant.DELETE("/episodic-memories/:memory_id", memh.deleteEpisodic)
 		}
 		if deps.Archive != nil {
-			authed.GET("/assistants/:id/archive/documents", memh.listArchiveDocs)
-			authed.POST("/assistants/:id/archive/documents", memh.ingestArchiveDoc)
-			authed.DELETE("/assistants/:id/archive/documents/:doc_id", memh.deleteArchiveDoc)
-			authed.POST("/assistants/:id/archive/search", memh.searchArchive)
+			activeAssistant.GET("/archive/documents", memh.listArchiveDocs)
+			activeAssistant.POST("/archive/documents", memh.ingestArchiveDoc)
+			activeAssistant.DELETE("/archive/documents/:doc_id", memh.deleteArchiveDoc)
+			activeAssistant.POST("/archive/search", memh.searchArchive)
 		}
 
 		// Phase 2: Per-Assistant Cloud Sandbox management
 		if deps.Sandbox != nil {
-			authed.GET("/assistants/:id/sandbox", sbxh.getStatus)
-			authed.POST("/assistants/:id/sandbox/pause", sbxh.pause)
-			authed.POST("/assistants/:id/sandbox/reset", sbxh.reset)
+			activeAssistant.GET("/sandbox", sbxh.getStatus)
+			activeAssistant.POST("/sandbox/pause", sbxh.pause)
+			activeAssistant.POST("/sandbox/reset", sbxh.reset)
 		}
 
 		authed.GET("/runs/:run_id", agh.getRun)
@@ -134,8 +135,8 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		// Proactive schedules
 		authed.GET("/schedules", ch.listUserSchedules)
-		authed.GET("/assistants/:id/schedules", ch.listSchedules)
-		authed.POST("/assistants/:id/schedules", ch.createSchedule)
+		activeAssistant.GET("/schedules", ch.listSchedules)
+		activeAssistant.POST("/schedules", ch.createSchedule)
 		authed.PATCH("/schedules/:schedule_id", ch.updateSchedule)
 		authed.DELETE("/schedules/:schedule_id", ch.deleteSchedule)
 

@@ -9,6 +9,8 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 )
 
@@ -34,12 +36,16 @@ type SandboxMaintenance interface {
 
 // Activities hosts thin Temporal Activity wrappers around core/agent and core/proactive services.
 type Activities struct {
-	Engine    *agent.Engine
-	Curator   MemoryCurator
-	Signaler  LoopSignaler
-	Proactive ProactiveRunner
-	Sandbox   SandboxMaintenance
-	Uploads   interface{ SweepExpiredUploads(context.Context) error }
+	Engine         *agent.Engine
+	Curator        MemoryCurator
+	Signaler       LoopSignaler
+	Proactive      ProactiveRunner
+	Sandbox        SandboxMaintenance
+	Uploads        interface{ SweepExpiredUploads(context.Context) error }
+	Deactivations  interface{ SweepDeactivations(context.Context) error }
+	ScheduleSource interface {
+		WithActiveSchedule(context.Context, uuid.UUID, uuid.UUID, func(chat.AssistantSchedule) error) error
+	}
 }
 
 func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
@@ -61,6 +67,10 @@ func (a *Activities) StartRunActivity(ctx context.Context, in StartRunActivityIn
 
 func (a *Activities) SweepMediaUploadsActivity(ctx context.Context) error {
 	return a.Uploads.SweepExpiredUploads(ctx)
+}
+
+func (a *Activities) SweepDeactivationsActivity(ctx context.Context) error {
+	return a.Deactivations.SweepDeactivations(ctx)
 }
 
 func (a *Activities) ExecuteStepActivity(ctx context.Context, in agent.StepInput) (agent.StepResult, error) {
@@ -120,12 +130,18 @@ func (a *Activities) SignalScheduleDueActivity(ctx context.Context, in ScheduleT
 	if a.Signaler == nil {
 		return nil
 	}
-	return a.Signaler.SignalScheduleDue(ctx, in.UserID, in.AssistantID, agent.DueScheduleEvent{
-		ScheduleID:    in.ScheduleID,
-		Name:          in.Name,
-		PromptPayload: in.PromptPayload,
-		TriggeredAt:   time.Now().UTC(),
+	err := a.ScheduleSource.WithActiveSchedule(ctx, in.UserID, in.ScheduleID, func(schedule chat.AssistantSchedule) error {
+		if !schedule.Enabled || schedule.AssistantID != in.AssistantID {
+			return nil
+		}
+		return a.Signaler.SignalScheduleDue(ctx, schedule.UserID, schedule.AssistantID, agent.DueScheduleEvent{
+			ScheduleID: schedule.ID, Name: schedule.Name, PromptPayload: schedule.PromptPayload, TriggeredAt: time.Now().UTC(),
+		})
 	})
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 func (a *Activities) RunProactiveTickActivity(ctx context.Context) (proactive.DispatchStats, error) {

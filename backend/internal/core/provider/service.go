@@ -295,18 +295,17 @@ func (s *Service) ListModels(ctx context.Context, providerID *uuid.UUID, modelTy
 
 // ListPublicChatModels returns enabled chat models whose parent LLM provider is also enabled.
 func (s *Service) ListPublicChatModels(ctx context.Context) ([]PublicModel, error) {
-	snap, err := s.loadSnapshot(ctx)
+	providers, err := s.repo.ListProviders(ctx, CategoryLLM)
 	if err != nil {
 		return nil, err
 	}
-	enabledLLM := make(map[uuid.UUID]Provider, len(snap.providers))
-	for _, p := range snap.providers {
-		if p.Category == CategoryLLM && p.Enabled {
-			enabledLLM[p.ID] = p
-		}
+	models, err := s.repo.ListModels(ctx, nil, ModelTypeChat)
+	if err != nil {
+		return nil, err
 	}
-	out := make([]PublicModel, 0, len(snap.models))
-	for _, m := range snap.models {
+	enabledLLM := enabledProviderMap(providers, CategoryLLM)
+	out := make([]PublicModel, 0, len(models))
+	for _, m := range models {
 		if !m.Enabled || m.ModelType != ModelTypeChat {
 			continue
 		}

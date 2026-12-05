@@ -106,7 +106,7 @@ func (c *Client) ensureIndex(ctx context.Context, name, body string) error {
 	}
 	existsRes.Body.Close()
 	if existsRes.StatusCode == 200 {
-		return nil
+		return c.ensureDeletionMapping(ctx, name)
 	}
 
 	res, err := c.es.Indices.Create(name,
@@ -117,14 +117,31 @@ func (c *Client) ensureIndex(ctx context.Context, name, body string) error {
 		return fmt.Errorf("es create index %s: %w", name, err)
 	}
 	defer res.Body.Close()
-	if res.IsError() && res.StatusCode != 400 {
+	if res.IsError() {
 		b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		if res.StatusCode == 400 && bytes.Contains(b, []byte("resource_already_exists_exception")) {
+			return c.ensureDeletionMapping(ctx, name)
+		}
 		return fmt.Errorf("es create index %s status %s: %s", name, res.Status(), strings.TrimSpace(string(b)))
 	}
 	return nil
 }
 
-// BulkApply executes batched index/update/delete operations routed by user_id, plus delete_by_query for archive doc deletes.
+func (c *Client) ensureDeletionMapping(ctx context.Context, name string) error {
+	res, err := c.es.Indices.PutMapping([]string{name}, strings.NewReader(`{"properties":{"is_deleted":{"type":"boolean"}}}`),
+		c.es.Indices.PutMapping.WithContext(ctx),
+	)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.IsError() {
+		return fmt.Errorf("es update deletion mapping %s: %s", name, res.Status())
+	}
+	return nil
+}
+
+// BulkApply updates searchable documents and applies durable tombstones, with routing by user ID.
 func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer.FailedOp, error) {
 	if len(ops) == 0 {
 		return nil, nil
@@ -143,10 +160,11 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 		switch ev.EventType {
 		case search.EventEpisodicUpsert:
 			meta := map[string]any{
-				"index": map[string]any{
-					"_index":   c.episodicIndex,
-					"_id":      ev.ID.String(),
-					"routing":  routing,
+				"update": map[string]any{
+					"_index":            c.episodicIndex,
+					"_id":               ev.ID.String(),
+					"retry_on_conflict": 3,
+					"routing":           routing,
 				},
 			}
 			doc := map[string]any{
@@ -170,15 +188,16 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 				doc["embedding"] = op.Embedding
 			}
 			writeNDJSONLine(&buf, meta)
-			writeNDJSONLine(&buf, doc)
+			writeNDJSONLine(&buf, map[string]any{"doc": doc, "doc_as_upsert": true})
 			bulkOps = append(bulkOps, op)
 
 		case search.EventEpisodicPatchState:
 			meta := map[string]any{
 				"update": map[string]any{
-					"_index":  c.episodicIndex,
-					"_id":     ev.ID.String(),
-					"routing": routing,
+					"_index":            c.episodicIndex,
+					"_id":               ev.ID.String(),
+					"retry_on_conflict": 3,
+					"routing":           routing,
 				},
 			}
 			patch := map[string]any{
@@ -194,23 +213,26 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 			writeNDJSONLine(&buf, patch)
 			bulkOps = append(bulkOps, op)
 
-		case search.EventEpisodicDelete:
-			meta := map[string]any{
-				"delete": map[string]any{
-					"_index":  c.episodicIndex,
-					"_id":     ev.ID.String(),
-					"routing": routing,
-				},
+		case search.EventEpisodicDelete, search.EventArchiveChunkDelete:
+			index := c.episodicIndex
+			if ev.EventType == search.EventArchiveChunkDelete {
+				index = c.archiveIndex
 			}
-			writeNDJSONLine(&buf, meta)
+			writeNDJSONLine(&buf, map[string]any{"update": map[string]any{
+				"_index": index, "_id": ev.ID.String(), "routing": routing, "retry_on_conflict": 3,
+			}})
+			writeNDJSONLine(&buf, map[string]any{
+				"doc": map[string]any{"is_deleted": true, "user_id": routing}, "doc_as_upsert": true,
+			})
 			bulkOps = append(bulkOps, op)
 
 		case search.EventArchiveChunkUpsert:
 			meta := map[string]any{
-				"index": map[string]any{
-					"_index":  c.archiveIndex,
-					"_id":     ev.ID.String(),
-					"routing": routing,
+				"update": map[string]any{
+					"_index":            c.archiveIndex,
+					"_id":               ev.ID.String(),
+					"retry_on_conflict": 3,
+					"routing":           routing,
 				},
 			}
 			doc := map[string]any{
@@ -234,7 +256,7 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 				doc["embedding"] = op.Embedding
 			}
 			writeNDJSONLine(&buf, meta)
-			writeNDJSONLine(&buf, doc)
+			writeNDJSONLine(&buf, map[string]any{"doc": doc, "doc_as_upsert": true})
 			bulkOps = append(bulkOps, op)
 
 		case search.EventArchiveDocDelete:
@@ -266,8 +288,9 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 		if err := json.Unmarshal(raw, &parsed); err == nil && parsed.Errors {
 			for i, itemMap := range parsed.Items {
 				for _, reply := range itemMap {
-					// Ignore 404 on delete or patch_state of already-deleted docs.
-					if reply.Status >= 400 && reply.Status != 404 && i < len(bulkOps) {
+					// A state patch can run before the initial upsert.
+					if reply.Status >= 400 && i < len(bulkOps) &&
+						!(reply.Status == 404 && bulkOps[i].Event.EventType == search.EventEpisodicPatchState) {
 						errMsg := fmt.Sprintf("status %d", reply.Status)
 						if reply.Error != nil && reply.Error.Reason != "" {
 							errMsg = fmt.Sprintf("status %d: %s", reply.Status, reply.Error.Reason)
@@ -288,6 +311,7 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 			docID = *delOp.Event.DocID
 		}
 		qBody, _ := json.Marshal(map[string]any{
+			"script": map[string]any{"source": "ctx._source.is_deleted = true"},
 			"query": map[string]any{
 				"bool": map[string]any{
 					"filter": []map[string]any{
@@ -297,12 +321,11 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 				},
 			},
 		})
-		res, err := c.es.DeleteByQuery(
+		res, err := c.es.UpdateByQuery(
 			[]string{c.archiveIndex},
-			bytes.NewReader(qBody),
-			c.es.DeleteByQuery.WithContext(ctx),
-			c.es.DeleteByQuery.WithRouting(delOp.Event.UserID.String()),
-			c.es.DeleteByQuery.WithConflicts("proceed"),
+			c.es.UpdateByQuery.WithBody(bytes.NewReader(qBody)),
+			c.es.UpdateByQuery.WithContext(ctx),
+			c.es.UpdateByQuery.WithRouting(delOp.Event.UserID.String()),
 		)
 		if err != nil {
 			failed = append(failed, indexer.FailedOp{Event: delOp.Event, Error: err.Error()})
@@ -310,7 +333,7 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 		}
 		res.Body.Close()
 		if res.IsError() && res.StatusCode != 404 {
-			failed = append(failed, indexer.FailedOp{Event: delOp.Event, Error: "delete_by_query status " + res.Status()})
+			failed = append(failed, indexer.FailedOp{Event: delOp.Event, Error: "update_by_query status " + res.Status()})
 		}
 	}
 
@@ -335,6 +358,7 @@ func (c *Client) SearchEpisodic(ctx context.Context, q episodic.SearchQuery) ([]
 
 	filters := []map[string]any{
 		{"term": map[string]any{"user_id": q.UserID.String()}},
+		{"bool": map[string]any{"must_not": map[string]any{"term": map[string]any{"is_deleted": true}}}},
 	}
 	if !q.IncludeHistorical {
 		filters = append(filters, map[string]any{"term": map[string]any{"is_active": true}})
@@ -433,6 +457,7 @@ func (c *Client) SearchArchive(ctx context.Context, q archive.SearchQuery) ([]se
 
 	filters := []map[string]any{
 		{"term": map[string]any{"user_id": q.UserID.String()}},
+		{"bool": map[string]any{"must_not": map[string]any{"term": map[string]any{"is_deleted": true}}}},
 	}
 	if q.SourceType != "" {
 		filters = append(filters, map[string]any{"term": map[string]any{"source_type": q.SourceType}})
@@ -597,6 +622,7 @@ func episodicMappingJSON(dims int) string {
     "dynamic": "strict",
     "properties": {
       "id": {"type": "keyword"},
+      "is_deleted": {"type": "boolean"},
       "user_id": {"type": "keyword"},
       "assistant_id": {"type": "keyword"},
       "scope": {"type": "keyword"},
@@ -635,6 +661,7 @@ func archiveMappingJSON(dims int) string {
     "dynamic": "strict",
     "properties": {
       "id": {"type": "keyword"},
+      "is_deleted": {"type": "boolean"},
       "user_id": {"type": "keyword"},
       "assistant_id": {"type": "keyword"},
       "doc_id": {"type": "keyword"},

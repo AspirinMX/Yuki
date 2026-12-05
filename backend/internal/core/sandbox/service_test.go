@@ -17,9 +17,11 @@ import (
 )
 
 type memSandboxRepo struct {
-	mu     sync.Mutex
-	byAsst map[uuid.UUID]sandbox.Instance
-	leases map[uuid.UUID]guestLease
+	mu                sync.Mutex
+	byAsst            map[uuid.UUID]sandbox.Instance
+	leases            map[uuid.UUID]guestLease
+	retired           []sandbox.Instance
+	deletedAssistants map[uuid.UUID]bool
 }
 
 func newMemSandboxRepo() *memSandboxRepo {
@@ -44,6 +46,19 @@ func (r *memSandboxRepo) GetByAssistant(_ context.Context, userID, assistantID u
 		return sandbox.Instance{}, domain.ErrNotFound
 	}
 	return inst, nil
+}
+
+func (r *memSandboxRepo) RequireActiveAssistant(_ context.Context, _, assistantID uuid.UUID) error {
+	if r.deletedAssistants[assistantID] {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *memSandboxRepo) Retire(_ context.Context, inst sandbox.Instance, _ time.Time) error {
+	r.retired = append(r.retired, inst)
+	delete(r.byAsst, inst.AssistantID)
+	return nil
 }
 
 func (r *memSandboxRepo) Upsert(_ context.Context, inst sandbox.Instance) (sandbox.Instance, error) {
@@ -481,4 +496,25 @@ func TestPlaywrightScreenshotExportsUserMedia(t *testing.T) {
 	_, err = svc.RunPlaywright(ctx, uid, aid, in)
 	require.ErrorContains(t, err, "invalid Playwright screenshot path")
 	require.False(t, assets.verified)
+}
+
+func TestDeletedAssistantRetiresWorkspaceAndCannotStartAgain(t *testing.T) {
+	ctx := t.Context()
+	repo := newMemSandboxRepo()
+	provider := &fakeProvider{}
+	svc := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
+	userID, assistantID := id.New(), id.New()
+	old, _, err := svc.EnsureRunning(ctx, userID, assistantID)
+	require.NoError(t, err)
+	repo.deletedAssistants = map[uuid.UUID]bool{assistantID: true}
+	_, _, err = svc.EnsureRunning(ctx, userID, assistantID)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.NoError(t, svc.PauseDeletedAssistantSandbox(ctx, userID, assistantID))
+	require.NoError(t, svc.PauseDeletedAssistantSandbox(ctx, userID, assistantID))
+	require.Equal(t, 1, provider.created)
+	require.Equal(t, 1, provider.paused)
+	require.Zero(t, provider.deleted)
+	require.Len(t, repo.retired, 1)
+	require.Equal(t, old.ID, repo.retired[0].ID)
+	require.Equal(t, "snap_1", repo.retired[0].SnapshotID)
 }

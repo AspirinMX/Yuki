@@ -137,7 +137,8 @@ paths:
       responses: { "200": { description: Updated assistant } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete assistant
+      summary: Soft-delete an assistant and deactivate its tasks and sandbox
+      description: The assistant and its history are hidden after deletion. Task and sandbox deactivation runs asynchronously.
       responses: { "204": { description: Deleted } }
   /api/v1/assistants/{id}/context:
     get:
@@ -190,7 +191,7 @@ paths:
       responses: { "200": { description: Updated section } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete a working memory section
+      summary: Soft-delete a working memory section and its entries
       responses: { "204": { description: Deleted section } }
   /api/v1/assistants/{id}/working-memory/entries:
     post:
@@ -247,7 +248,7 @@ paths:
       responses: { "200": { description: Updated schedule } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete a proactive schedule
+      summary: Soft-delete a proactive schedule and pause its Temporal schedule
       responses: { "204": { description: Deleted } }
   /api/v1/media/uploads/init:
     post:
@@ -354,7 +355,7 @@ paths:
       responses: { "200": { description: Updated MCP server } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete an MCP server
+      summary: Soft-delete an MCP server
       responses: { "204": { description: Deleted } }
   /api/v1/admin/overview:
     get:
@@ -381,7 +382,7 @@ paths:
       responses: { "200": { description: Updated invite code } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete invite code (admin)
+      summary: Soft-delete an invite code and keep redemption history (admin)
       responses: { "204": { description: Deleted } }
   /api/v1/admin/users:
     get:
@@ -409,7 +410,7 @@ paths:
       responses: { "200": { description: Updated template } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete an assistant template (admin)
+      summary: Soft-delete an assistant template (admin)
       responses: { "204": { description: Deleted } }
   /api/v1/admin/runs:
     get:
@@ -462,7 +463,7 @@ paths:
       responses: { "200": { description: Updated episodic memory } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete an L2 episodic memory and emit outbox delete event
+      summary: Soft-delete an L2 episodic memory and hide it from search
       responses: { "204": { description: Deleted } }
   /api/v1/assistants/{id}/archive/documents:
     get:
@@ -476,7 +477,7 @@ paths:
   /api/v1/assistants/{id}/archive/documents/{doc_id}:
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete an L3 archive document and cascade chunk deletion
+      summary: Soft-delete an L3 archive document and hide its retained chunks
       responses: { "204": { description: Deleted } }
   /api/v1/assistants/{id}/archive/search:
     post:
@@ -498,7 +499,7 @@ paths:
   /api/v1/assistants/{id}/sandbox/reset:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Destroy and reset an assistant sandbox back to cold state
+      summary: Retire the existing sandbox and start from a clean workspace on next use
       responses: { "200": { description: Reset sandbox instance } }
   # ===== Phase 2 Round 2: Low-Frequency Admin Audit Query & Risk Control Policy Dispatch =====
   /api/v1/admin/audit-logs:
@@ -538,7 +539,7 @@ paths:
       responses: { "200": { description: Updated provider } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete a provider and cascade-delete attached models (admin)
+      summary: Soft-delete a provider and its attached models (admin)
       responses: { "204": { description: Deleted } }
   /api/v1/admin/providers/{id}/test:
     post:
@@ -561,5 +562,5 @@ paths:
       responses: { "200": { description: Updated model } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Delete a registered model (admin)
+      summary: Soft-delete a registered model (admin)
       responses: { "204": { description: Deleted } }

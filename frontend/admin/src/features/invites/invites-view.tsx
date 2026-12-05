@@ -192,7 +192,7 @@ export function InvitesView() {
   const handleDelete = (invite: InviteCode) => {
     Modal.confirm({
       title: `删除邀请码 · ${invite.code}`,
-      content: '删除后该邀请码将永久移除且无法恢复，核销历史也将不再关联此记录。',
+      content: '删除后该邀请码将立即失效，已登记的使用记录会保留。',
       okText: '确认删除',
       cancelText: '取消',
       okButtonProps: { status: 'danger' },

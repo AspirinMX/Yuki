@@ -12,6 +12,7 @@ const (
 	EventEpisodicDelete     = "episodic.delete"
 	EventArchiveChunkUpsert = "archive.chunk_upsert"
 	EventArchiveDocDelete   = "archive.doc_delete"
+	EventArchiveChunkDelete = "archive.chunk_delete"
 
 	DefaultTopicSuffix = "index.v1"
 	DefaultRRFK        = 60.0

@@ -234,12 +234,14 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 
 	w := sdkworker.New(tc.SDK, cfg.TemporalTaskQueue, sdkworker.Options{})
 	delivtemporal.Register(w, &delivtemporal.Activities{
-		Engine:    agentEngine,
-		Curator:   curator,
-		Signaler:  dispatcher,
-		Proactive: proactiveSvc,
-		Sandbox:   sandboxSvc,
-		Uploads:   mediaSvc,
+		Engine:         agentEngine,
+		Curator:        curator,
+		Signaler:       dispatcher,
+		Proactive:      proactiveSvc,
+		Sandbox:        sandboxSvc,
+		Uploads:        mediaSvc,
+		Deactivations:  chat.NewDeactivationService(chatRepo, dispatcher, sandboxSvc),
+		ScheduleSource: chatRepo,
 	})
 
 	if err := dispatcher.EnsureSandboxSweepSchedule(ctx); err != nil {
@@ -248,6 +250,10 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 
 	if err := dispatcher.EnsureMediaUploadSweepSchedule(ctx); err != nil {
 		logger.Warn("ensure media upload sweep schedule failed; will retry on next restart", "error", err)
+	}
+
+	if err := dispatcher.EnsureDeactivationSchedule(ctx); err != nil {
+		logger.Warn("ensure resource deactivation schedule failed", "error", err)
 	}
 
 	if cfg.ProactiveEnabled {

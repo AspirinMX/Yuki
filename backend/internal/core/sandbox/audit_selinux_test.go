@@ -84,8 +84,8 @@ func TestSandboxAuditAndSELinuxAVCAutoKill(t *testing.T) {
 	require.Equal(t, "python3", parsed.Comm)
 	require.Equal(t, "/etc/shadow", parsed.Path)
 
-	// Active risk policy has auto_kill_on_avc=true -> provider DeleteSandbox called & status reset to cold!
-	require.Equal(t, 1, prov.deleted)
+	// Active risk policy has auto_kill_on_avc=true -> provider pauses the VM, and the workspace is retired.
+	require.Equal(t, 1, prov.paused)
 	after, err := svc.GetStatus(context.Background(), uid, aid)
 	require.NoError(t, err)
 	require.Equal(t, sandbox.StatusCold, after.Status)
@@ -113,12 +113,12 @@ func TestCollectAVCDenialsHonorsEnforcementAndInstanceIdentity(t *testing.T) {
 	guest.denials = []string{avc + "1"}
 	require.NoError(t, svc.CollectAVCDenials(ctx, 25))
 	require.Equal(t, target, guest.target)
-	require.Zero(t, provider.deleted)
+	require.Zero(t, provider.paused)
 	require.Len(t, auditSpy.events, 1)
 
 	guest.denials = []string{avc + "0"}
 	require.NoError(t, svc.CollectAVCDenials(ctx, 25))
-	require.Equal(t, 1, provider.deleted)
+	require.Equal(t, 1, provider.paused)
 	replacement, _, err := svc.EnsureRunning(ctx, uid, aid)
 	require.NoError(t, err)
 	require.NotEqual(t, inst.ExternalSandboxID, replacement.ExternalSandboxID)
@@ -126,5 +126,5 @@ func TestCollectAVCDenialsHonorsEnforcementAndInstanceIdentity(t *testing.T) {
 	_, matched, err := svc.HandleSELinuxAVC(ctx, uid, aid, inst.ExternalSandboxID, avc+"0")
 	require.NoError(t, err)
 	require.True(t, matched)
-	require.Equal(t, 1, provider.deleted)
+	require.Equal(t, 1, provider.paused)
 }

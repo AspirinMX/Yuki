@@ -253,7 +253,15 @@ func (s *Service) UpdateAssistant(ctx context.Context, userID, assistantID uuid.
 }
 
 func (s *Service) DeleteAssistant(ctx context.Context, userID, assistantID uuid.UUID) error {
-	return s.repo.DeleteAssistant(ctx, userID, assistantID)
+	if err := s.repo.DeleteAssistant(ctx, userID, assistantID); err != nil {
+		return err
+	}
+	if s.events != nil {
+		_ = s.events.PublishEvent(ctx, domain.Event{
+			Type: domain.EventAssistantDeleted, UserID: userID, AssistantID: assistantID, Data: struct{}{},
+		})
+	}
+	return nil
 }
 
 // ResetContext starts a new L0 epoch without deleting historical messages, inserting a visible boundary event.
@@ -623,7 +631,7 @@ func (s *Service) CreateSchedule(ctx context.Context, userID, assistantID uuid.U
 		return AssistantSchedule{}, err
 	}
 	if s.schedules != nil {
-		if err := s.schedules.UpsertTemporalSchedule(ctx, created); err != nil {
+		if err := s.syncSchedule(ctx, userID, created.ID); err != nil {
 			_ = s.repo.DeleteSchedule(ctx, userID, created.ID)
 			return AssistantSchedule{}, fmt.Errorf("register temporal schedule: %w", err)
 		}
@@ -697,7 +705,7 @@ func (s *Service) UpdateSchedule(ctx context.Context, userID, scheduleID uuid.UU
 		return AssistantSchedule{}, err
 	}
 	if s.schedules != nil {
-		if err := s.schedules.UpsertTemporalSchedule(ctx, updated); err != nil {
+		if err := s.syncSchedule(ctx, userID, updated.ID); err != nil {
 			return AssistantSchedule{}, err
 		}
 	}
@@ -705,14 +713,13 @@ func (s *Service) UpdateSchedule(ctx context.Context, userID, scheduleID uuid.UU
 }
 
 func (s *Service) DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error {
-	existing, err := s.repo.GetSchedule(ctx, userID, scheduleID)
-	if err != nil {
-		return err
-	}
-	if s.schedules != nil {
-		_ = s.schedules.DeleteTemporalSchedule(ctx, existing.TemporalScheduleID)
-	}
 	return s.repo.DeleteSchedule(ctx, userID, scheduleID)
+}
+
+func (s *Service) syncSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error {
+	return s.repo.WithActiveSchedule(ctx, userID, scheduleID, func(schedule AssistantSchedule) error {
+		return s.schedules.UpsertTemporalSchedule(ctx, schedule)
+	})
 }
 
 func (s *Service) MarkScheduleTriggered(ctx context.Context, scheduleID uuid.UUID) error {

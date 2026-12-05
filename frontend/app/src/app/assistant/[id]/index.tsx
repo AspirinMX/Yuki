@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -22,7 +22,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
-import type { Assistant, MCPServer } from '@/lib/types/api';
+import type { MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
@@ -38,7 +38,6 @@ export default function AssistantDetailScreen() {
   const { palette } = useAppTheme();
   const { assistants, upsertAssistantLocal, removeAssistantLocal } = useChat();
 
-  const [detail, setDetail] = useState<Assistant | null>(null);
   const [scheduleCount, setScheduleCount] = useState<number>(0);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [mcpSheetOpen, setMcpSheetOpen] = useState(false);
@@ -46,10 +45,7 @@ export default function AssistantDetailScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const assistant = useMemo(
-    () => assistants.find((a) => a.id === assistantId) ?? detail,
-    [assistants, assistantId, detail],
-  );
+  const assistant = assistants.find((a) => a.id === assistantId);
 
   useFocusEffect(
     useCallback(() => {
@@ -63,7 +59,6 @@ export default function AssistantDetailScreen() {
       ]).then(([asst, schedRes, mcpRes]) => {
         if (!active) return;
         if (asst) {
-          setDetail(asst);
           upsertAssistantLocal(asst);
         }
         const activeScheds = (schedRes.items ?? []).filter((s) => s.enabled).length;
@@ -81,7 +76,6 @@ export default function AssistantDetailScreen() {
     if (!assistant) return;
     try {
       const updated = await yukiApi.updateAssistant(assistant.id, { pinned: !assistant.pinned });
-      setDetail(updated);
       upsertAssistantLocal(updated);
     } catch {
       // ignore
@@ -95,7 +89,6 @@ export default function AssistantDetailScreen() {
       const updated = await yukiApi.updateAssistant(assistant.id, {
         tool_config: { ...assistant.tool_config, tavily_enabled: next },
       });
-      setDetail(updated);
       upsertAssistantLocal(updated);
     } catch {
       // ignore
@@ -113,7 +106,6 @@ export default function AssistantDetailScreen() {
       const updated = await yukiApi.updateAssistant(assistant.id, {
         tool_config: { ...assistant.tool_config, mcp_ids: nextIds },
       });
-      setDetail(updated);
       upsertAssistantLocal(updated);
     } finally {
       setSavingMcp(false);
@@ -425,7 +417,7 @@ export default function AssistantDetailScreen() {
       <GlassConfirmModal
         visible={deleteOpen}
         title={assistant ? `删除 ${assistant.name}` : '删除助手'}
-        message="删除后该助手及全部聊天记录与定时任务将被移除且无法恢复。"
+        message="删除后将无法访问该助手和聊天记录，定时任务也会停止。"
         confirmText="删除"
         loading={deleting}
         onConfirm={() => void handleDelete()}

@@ -27,7 +27,7 @@ func (r *ArchiveRepository) FindByChecksum(ctx context.Context, userID, assistan
 		SELECT id, user_id, assistant_id, scope, source_type, asset_id, title, source_url,
 		       seq_start, seq_end, checksum, chunk_count, ingest_status, error_message, metadata, created_at, updated_at
 		FROM archive_documents
-		WHERE user_id = $1 AND assistant_id = $2 AND source_type = $3 AND checksum = $4
+		WHERE user_id = $1 AND assistant_id = $2 AND deleted_at IS NULL AND source_type = $3 AND checksum = $4
 	`, userID, assistantID, sourceType, checksum).Scan(
 		&d.ID, &d.UserID, &d.AssistantID, &d.Scope, &d.SourceType, &d.AssetID, &d.Title, &d.SourceURL,
 		&d.SeqStart, &d.SeqEnd, &d.Checksum, &d.ChunkCount, &d.IngestStatus, &d.ErrorMessage, &d.Metadata, &d.CreatedAt, &d.UpdatedAt,
@@ -44,6 +44,9 @@ func (r *ArchiveRepository) FindByChecksum(ctx context.Context, userID, assistan
 func (r *ArchiveRepository) CreateDocumentWithChunksAndOutbox(ctx context.Context, doc archive.Document, chunks []archive.Chunk, events []search.OutboxEvent) (archive.Document, error) {
 	var out archive.Document
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, doc.UserID, doc.AssistantID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			INSERT INTO archive_documents (
 				id, user_id, assistant_id, scope, source_type, asset_id, title, source_url,
@@ -85,7 +88,7 @@ func (r *ArchiveRepository) GetDocument(ctx context.Context, userID, docID uuid.
 		SELECT id, user_id, assistant_id, scope, source_type, asset_id, title, source_url,
 		       seq_start, seq_end, checksum, chunk_count, ingest_status, error_message, metadata, created_at, updated_at
 		FROM archive_documents
-		WHERE id = $1 AND user_id = $2
+		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 	`, docID, userID).Scan(
 		&d.ID, &d.UserID, &d.AssistantID, &d.Scope, &d.SourceType, &d.AssetID, &d.Title, &d.SourceURL,
 		&d.SeqStart, &d.SeqEnd, &d.Checksum, &d.ChunkCount, &d.IngestStatus, &d.ErrorMessage, &d.Metadata, &d.CreatedAt, &d.UpdatedAt,
@@ -101,7 +104,7 @@ func (r *ArchiveRepository) ListDocuments(ctx context.Context, f archive.ListDoc
 		SELECT id, user_id, assistant_id, scope, source_type, asset_id, title, source_url,
 		       seq_start, seq_end, checksum, chunk_count, ingest_status, error_message, metadata, created_at, updated_at
 		FROM archive_documents
-		WHERE user_id = $1 AND (assistant_id = $2 OR scope = 'user_vault')
+		WHERE user_id = $1 AND deleted_at IS NULL AND (assistant_id = $2 OR scope = 'user_vault')
 		  AND ($3 = '' OR source_type = $3)
 		ORDER BY created_at DESC
 		LIMIT $4 OFFSET $5
@@ -125,14 +128,25 @@ func (r *ArchiveRepository) ListDocuments(ctx context.Context, f archive.ListDoc
 func (r *ArchiveRepository) DeleteDocumentWithOutbox(ctx context.Context, userID, assistantID, docID uuid.UUID, ev search.OutboxEvent) error {
 	return r.db.WithTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			DELETE FROM archive_documents
-			WHERE id = $1 AND user_id = $2 AND assistant_id = $3
-		`, docID, userID, assistantID)
+			UPDATE archive_documents SET deleted_at = $4
+			WHERE id = $1 AND user_id = $2 AND assistant_id = $3 AND deleted_at IS NULL
+		`, docID, userID, assistantID, ev.UpdatedAt)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return domain.ErrNotFound
+			var exists bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM archive_documents WHERE id = $1 AND user_id = $2 AND assistant_id = $3)`, docID, userID, assistantID).Scan(&exists)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return domain.ErrNotFound
+			}
+			return nil
+		}
+		if err := insertMemoryTombstones(ctx, tx, userID, assistantID, &docID, ev.UpdatedAt); err != nil {
+			return err
 		}
 		return insertOutboxTx(ctx, tx, "archive_doc", ev)
 	})
@@ -147,7 +161,7 @@ func (r *ArchiveRepository) GetChunksByIDs(ctx context.Context, userID uuid.UUID
 		       d.id, d.user_id, d.assistant_id, d.scope, d.source_type, d.asset_id, d.title, d.source_url,
 		       d.seq_start, d.seq_end, d.checksum, d.chunk_count, d.ingest_status, d.error_message, d.metadata, d.created_at, d.updated_at
 		FROM archive_chunks c
-		JOIN archive_documents d ON d.id = c.doc_id
+		JOIN archive_documents d ON d.id = c.doc_id AND d.deleted_at IS NULL
 		WHERE c.user_id = $1 AND c.id = ANY($2)
 	`, userID, chunkIDs)
 	if err != nil {
@@ -186,6 +200,7 @@ func (r *ArchiveRepository) GetNeighborChunks(ctx context.Context, userID uuid.U
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT c.id, c.user_id, c.doc_id, c.assistant_id, c.scope, c.chunk_index, c.content, c.token_count, c.metadata, c.created_at
 		FROM archive_chunks c
+		JOIN archive_documents d ON d.id = c.doc_id AND d.deleted_at IS NULL
 		JOIN unnest($2::uuid[], $3::int[]) AS req(doc_id, chunk_index)
 		  ON c.doc_id = req.doc_id AND c.chunk_index = req.chunk_index
 		WHERE c.user_id = $1
@@ -209,7 +224,7 @@ func (r *ArchiveRepository) GetNeighborChunks(ctx context.Context, userID uuid.U
 func (r *ArchiveRepository) GetArchivedUntilSeq(ctx context.Context, userID, assistantID uuid.UUID) (int64, error) {
 	var seq int64
 	err := r.db.Pool.QueryRow(ctx, `
-		SELECT archived_until_seq FROM assistants WHERE id = $1 AND user_id = $2
+		SELECT archived_until_seq FROM assistants WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 	`, assistantID, userID).Scan(&seq)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, domain.ErrNotFound
@@ -221,7 +236,7 @@ func (r *ArchiveRepository) AdvanceArchivedUntilSeq(ctx context.Context, userID,
 	_, err := r.db.Pool.Exec(ctx, `
 		UPDATE assistants
 		SET archived_until_seq = GREATEST(archived_until_seq, $3), updated_at = now()
-		WHERE id = $1 AND user_id = $2
+		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 	`, assistantID, userID, newSeq)
 	return err
 }
@@ -233,7 +248,7 @@ func (r *ArchiveRepository) FallbackSearch(ctx context.Context, in archive.Searc
 		       d.id, d.user_id, d.assistant_id, d.scope, d.source_type, d.asset_id, d.title, d.source_url,
 		       d.seq_start, d.seq_end, d.checksum, d.chunk_count, d.ingest_status, d.error_message, d.metadata, d.created_at, d.updated_at
 		FROM archive_chunks c
-		JOIN archive_documents d ON d.id = c.doc_id
+		JOIN archive_documents d ON d.id = c.doc_id AND d.deleted_at IS NULL
 		WHERE c.user_id = $1
 		  AND (c.assistant_id = $2 OR c.scope = 'user_vault')
 		  AND ($3 = '' OR d.source_type = $3)
@@ -276,7 +291,7 @@ func (r *ArchiveRepository) ScanChunksForReindex(ctx context.Context, userID *uu
 		SELECT c.id, c.user_id, c.doc_id, c.assistant_id, c.scope, c.chunk_index, c.content, c.token_count, c.created_at,
 		       d.source_type, d.asset_id, d.title, d.source_url, d.seq_start, d.seq_end
 		FROM archive_chunks c
-		JOIN archive_documents d ON d.id = c.doc_id
+		JOIN archive_documents d ON d.id = c.doc_id AND d.deleted_at IS NULL
 	`
 	if userID != nil {
 		rows, err = r.db.Pool.Query(ctx, baseSQL+` WHERE c.user_id = $1 ORDER BY c.created_at ASC`, *userID)

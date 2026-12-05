@@ -103,7 +103,9 @@ func (s *Service) DeleteSection(ctx context.Context, userID, assistantID, sectio
 	if err != nil {
 		return err
 	}
-	s.broadcastChanged(ctx, userID, assistantID, rev, OpSectionDeleted)
+	if rev > 0 {
+		s.broadcastChanged(ctx, userID, assistantID, rev, OpSectionDeleted)
+	}
 	return nil
 }
 
@@ -154,7 +156,9 @@ func (s *Service) DeleteEntry(ctx context.Context, in DeleteEntryInput) error {
 	if err != nil {
 		return err
 	}
-	s.broadcastChanged(ctx, in.UserID, in.AssistantID, rev, OpEntryDeleted)
+	if rev > 0 {
+		s.broadcastChanged(ctx, in.UserID, in.AssistantID, rev, OpEntryDeleted)
+	}
 	return nil
 }
 

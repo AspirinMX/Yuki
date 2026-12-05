@@ -37,7 +37,7 @@ func (r *AccountRepository) RegisterWithInvite(ctx context.Context, user account
 			UPDATE invite_codes
 			SET used_count = used_count + 1
 			WHERE code = $1
-			  AND NOT disabled
+			  AND NOT disabled AND deleted_at IS NULL
 			  AND (expires_at IS NULL OR expires_at > now())
 			  AND (max_uses IS NULL OR used_count < max_uses)
 			RETURNING id
@@ -252,7 +252,7 @@ func (r *AccountRepository) CreateInviteCodes(ctx context.Context, codes []accou
 func (r *AccountRepository) ListInviteCodes(ctx context.Context, limit, offset int) ([]account.InviteCode, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, code, created_by, note, max_uses, used_count, disabled, expires_at, created_at
-		FROM invite_codes
+		FROM invite_codes WHERE deleted_at IS NULL
 		ORDER BY created_at DESC
 		LIMIT $1 OFFSET $2
 	`, limit, offset)
@@ -275,7 +275,7 @@ func (r *AccountRepository) GetInviteCode(ctx context.Context, codeID uuid.UUID)
 	var c account.InviteCode
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT id, code, created_by, note, max_uses, used_count, disabled, expires_at, created_at
-		FROM invite_codes WHERE id = $1
+		FROM invite_codes WHERE id = $1 AND deleted_at IS NULL
 	`, codeID).Scan(&c.ID, &c.Code, &c.CreatedBy, &c.Note, &c.MaxUses, &c.UsedCount, &c.Disabled, &c.ExpiresAt, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.InviteCode{}, nil, domain.ErrNotFound
@@ -313,7 +313,7 @@ func (r *AccountRepository) UpdateInviteCode(ctx context.Context, codeID uuid.UU
 		    max_uses = COALESCE($3, max_uses),
 		    expires_at = COALESCE($4, expires_at),
 		    note = COALESCE($5, note)
-		WHERE id = $1
+		WHERE id = $1 AND deleted_at IS NULL
 		RETURNING id, code, created_by, note, max_uses, used_count, disabled, expires_at, created_at
 	`, codeID, disabled, maxUses, expiresAt, note).
 		Scan(&c.ID, &c.Code, &c.CreatedBy, &c.Note, &c.MaxUses, &c.UsedCount, &c.Disabled, &c.ExpiresAt, &c.CreatedAt)
@@ -324,7 +324,7 @@ func (r *AccountRepository) UpdateInviteCode(ctx context.Context, codeID uuid.UU
 }
 
 func (r *AccountRepository) DeleteInviteCode(ctx context.Context, codeID uuid.UUID) error {
-	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM invite_codes WHERE id = $1`, codeID)
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE invite_codes SET deleted_at = COALESCE(deleted_at, now()) WHERE id = $1 AND deleted_at IS NULL`, codeID)
 	if err != nil {
 		return err
 	}

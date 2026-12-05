@@ -37,13 +37,30 @@ func (r *SandboxRepository) WithAssistantLock(ctx context.Context, assistantID u
 	})
 }
 
+func (r *SandboxRepository) RequireActiveAssistant(ctx context.Context, userID, assistantID uuid.UUID) error {
+	var id uuid.UUID
+	err := r.q.QueryRow(ctx, `SELECT id FROM assistants WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR KEY SHARE`, assistantID, userID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
+func (r *SandboxRepository) Retire(ctx context.Context, inst sandbox.Instance, now time.Time) error {
+	_, err := r.q.Exec(ctx, `
+  UPDATE assistant_sandboxes SET retired_at = $4, updated_at = $4, status = $5, snapshot_id = $6, provider_timeout_sec = $7
+  WHERE id = $1 AND user_id = $2 AND assistant_id = $3 AND retired_at IS NULL
+ `, inst.ID, inst.UserID, inst.AssistantID, now, inst.Status, inst.SnapshotID, inst.ProviderTimeoutSec)
+	return err
+}
+
 func (r *SandboxRepository) GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (sandbox.Instance, error) {
 	var inst sandbox.Instance
 	err := r.q.QueryRow(ctx, `
 		SELECT id, user_id, assistant_id, provider, external_sandbox_id, snapshot_id, template_id,
 		       status, auth_token_enc, idle_timeout_sec, provider_timeout_sec, last_active_at, created_at, updated_at
 		FROM assistant_sandboxes
-		WHERE user_id = $1 AND assistant_id = $2
+		WHERE user_id = $1 AND assistant_id = $2 AND retired_at IS NULL
 	`, userID, assistantID).Scan(
 		&inst.ID, &inst.UserID, &inst.AssistantID, &inst.Provider, &inst.ExternalSandboxID,
 		&inst.SnapshotID, &inst.TemplateID, &inst.Status, &inst.AuthTokenEnc,
@@ -63,7 +80,7 @@ func (r *SandboxRepository) Upsert(ctx context.Context, inst sandbox.Instance) (
 			status, auth_token_enc, idle_timeout_sec, provider_timeout_sec, last_active_at, created_at, updated_at
 		)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-		ON CONFLICT (user_id, assistant_id) DO UPDATE SET
+		ON CONFLICT (user_id, assistant_id) WHERE retired_at IS NULL DO UPDATE SET
 			provider = EXCLUDED.provider,
 			external_sandbox_id = EXCLUDED.external_sandbox_id,
 			snapshot_id = EXCLUDED.snapshot_id,
@@ -116,7 +133,7 @@ func (r *SandboxRepository) ReleaseGuestUse(ctx context.Context, leaseID uuid.UU
 		)
 		UPDATE assistant_sandboxes SET last_active_at = GREATEST(last_active_at, $3), updated_at = GREATEST(updated_at, $3)
 		FROM released WHERE assistant_sandboxes.id = released.sandbox_id
-			AND external_sandbox_id = $2 AND status = 'running'
+			AND external_sandbox_id = $2 AND status = 'running' AND retired_at IS NULL
 	`, leaseID, externalID, now)
 	return err
 }
@@ -129,7 +146,8 @@ func (r *SandboxRepository) ListMaintenanceCandidates(ctx context.Context, now t
 		SELECT id, user_id, assistant_id, provider, external_sandbox_id, snapshot_id, template_id,
 		       status, auth_token_enc, idle_timeout_sec, provider_timeout_sec, last_active_at, created_at, updated_at
 		FROM assistant_sandboxes
-		WHERE status IN ('running', 'paused') AND external_sandbox_id <> ''
+		WHERE retired_at IS NULL AND status IN ('running', 'paused') AND external_sandbox_id <> ''
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = assistant_sandboxes.assistant_id AND a.deleted_at IS NULL)
 		  AND (provider_timeout_sec = 0 OR (status = 'running'
 		    AND last_active_at + make_interval(secs => idle_timeout_sec) <= $1
 		    AND NOT EXISTS (SELECT 1 FROM sandbox_guest_uses u
@@ -153,7 +171,8 @@ func (r *SandboxRepository) ListRunningForAVC(ctx context.Context, limit int) ([
 		SELECT id, user_id, assistant_id, provider, external_sandbox_id, snapshot_id, template_id,
 		       status, auth_token_enc, idle_timeout_sec, provider_timeout_sec, last_active_at, created_at, updated_at
 		FROM assistant_sandboxes
-		WHERE status = 'running' AND external_sandbox_id <> ''
+		WHERE retired_at IS NULL AND status = 'running' AND external_sandbox_id <> ''
+   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = assistant_sandboxes.assistant_id AND a.deleted_at IS NULL)
 		ORDER BY avc_checked_at NULLS FIRST, id
 		LIMIT $1
 	`, limit)

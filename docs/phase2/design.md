@@ -134,7 +134,7 @@ await screenshot(page);
 - Worker 每 30 秒通过同一个 Temporal Schedule 巡检。按助手加 PostgreSQL 事务锁，重新检查活动时间和运行中的 Guest 请求，再暂停实例。CubeSandbox 控制面确认实例已消失时，下次使用先尝试已有快照，再按需创建。
 - 新实例使用 CubeSandbox 的超时暂停策略。巡检或工具首次接触旧实例时接管其超时配置，避免默认销毁策略清除手动暂停的工作区。
 - 暴露 10 个高内聚内置工具（`sandbox_shell_open/exec/poll/interact`、`sandbox_file_read/list/write/edit/import/export`），全部落库 `tool_calls`；
-- 同步新增用户端沙箱状态查看 / 手动休眠 / 手动重置 REST API 并更新 [docs/api/openapi.yaml](../api/openapi.yaml)。
+- 同步新增用户端沙箱状态查看 / 手动休眠 / 保留退役快照的手动重置 REST API 并更新 [docs/api/openapi.yaml](../api/openapi.yaml)。
 
 ---
 
@@ -193,7 +193,7 @@ await screenshot(page);
 3. **沙箱调用审计（`sandbox_call`）**：
    - 每次 `sandbox_shell_*` / `sandbox_file_*` / `import` / `export` 记录结构化审计事件入 Outbox/Kafka。
 4. **SELinux AVC 审计（`selinux_avc`）**：
-   - Worker 通过鉴权接口轮询运行中的 Guest，解析 `avc: denied` 日志并以实例和日志内容推导稳定事件 ID，在 PostgreSQL Outbox 去重。开启 `auto_kill_on_avc` 时，实际拒绝会重置产生该记录的实例，permissive 记录仅写审计。
+   - Worker 通过鉴权接口轮询运行中的 Guest，解析 `avc: denied` 日志并以实例和日志内容推导稳定事件 ID，在 PostgreSQL Outbox 去重。开启 `auto_kill_on_avc` 时，实际拒绝会暂停并退役产生该记录的实例，permissive 记录仅写审计。
 5. **Tool Call AVC（`tool_call_avc`）**：
    - Agent Loop Step 5 接入可热更新的静态风控 `ToolAVC` 层（全局禁用工具、危险参数正则拦截、单轮调用上限、强制转 Review Agent），连同 Review Agent 的 `allow`/`deny` 决策全部输出 `tool_call_avc` 审计事件。
 

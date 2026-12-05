@@ -242,6 +242,14 @@ func (m *memChatRepo) CreateSchedule(ctx context.Context, sched chat.AssistantSc
 	return sched, nil
 }
 
+func (m *memChatRepo) WithActiveSchedule(ctx context.Context, userID, id uuid.UUID, fn func(chat.AssistantSchedule) error) error {
+	schedule, err := m.GetSchedule(ctx, userID, id)
+	if err != nil {
+		return err
+	}
+	return fn(schedule)
+}
+
 func (m *memChatRepo) GetSchedule(ctx context.Context, userID, scheduleID uuid.UUID) (chat.AssistantSchedule, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

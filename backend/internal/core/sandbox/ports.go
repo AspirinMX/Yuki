@@ -11,6 +11,7 @@ import (
 
 // Repository persists per-assistant sandbox metadata in PostgreSQL.
 type Repository interface {
+	RequireActiveAssistant(ctx context.Context, userID, assistantID uuid.UUID) error
 	GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error)
 	WithAssistantLock(ctx context.Context, assistantID uuid.UUID, fn func(LifecycleStore) error) error
 	ListMaintenanceCandidates(ctx context.Context, now time.Time, limit int) ([]Instance, error)
@@ -21,6 +22,8 @@ type Repository interface {
 
 // LifecycleStore is scoped to the locked transaction for one assistant.
 type LifecycleStore interface {
+	RequireActiveAssistant(ctx context.Context, userID, assistantID uuid.UUID) error
+	Retire(ctx context.Context, inst Instance, now time.Time) error
 	GetByAssistant(ctx context.Context, userID, assistantID uuid.UUID) (Instance, error)
 	Upsert(ctx context.Context, inst Instance) (Instance, error)
 	HasGuestUse(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) (bool, error)

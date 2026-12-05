@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -209,10 +210,24 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 		})
 	}
 
-	// Mark any persisted explicit schedules as triggered immediately (skip nil IDs for proactive wakeups).
-	for _, ds := range in.Inbox.DueSchedules {
-		if ds.ScheduleID != uuid.Nil {
-			_ = e.chat.MarkScheduleTriggered(ctx, ds.ScheduleID)
+	// A queued signal can arrive after its schedule has been deleted.
+	if len(in.Inbox.DueSchedules) > 0 {
+		due := make([]DueScheduleEvent, 0, len(in.Inbox.DueSchedules))
+		for _, event := range in.Inbox.DueSchedules {
+			if event.ScheduleID != uuid.Nil {
+				err := e.chat.MarkScheduleTriggered(ctx, event.ScheduleID)
+				if errors.Is(err, domain.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return StepResult{}, err
+				}
+			}
+			due = append(due, event)
+		}
+		in.Inbox.DueSchedules = due
+		if in.StepNo == 1 && len(due) == 0 && len(in.Inbox.NewUserMsgSeqs) == 0 {
+			return StepResult{StepNo: in.StepNo}, nil
 		}
 	}
 

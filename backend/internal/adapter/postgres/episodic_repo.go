@@ -39,6 +39,9 @@ func insertOutboxTx(ctx context.Context, tx pgx.Tx, aggType string, ev search.Ou
 func (r *EpisodicRepository) CreateWithOutbox(ctx context.Context, mem episodic.Memory, ev search.OutboxEvent) (episodic.Memory, error) {
 	var out episodic.Memory
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, mem.UserID, mem.AssistantID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			INSERT INTO episodic_memories (
 				id, user_id, assistant_id, scope, content, tags, event_at, valid_from,
@@ -63,6 +66,9 @@ func (r *EpisodicRepository) CreateWithOutbox(ctx context.Context, mem episodic.
 func (r *EpisodicRepository) SupersedeWithOutbox(ctx context.Context, oldID uuid.UUID, newMem episodic.Memory, oldPatch, newUpsert search.OutboxEvent) (episodic.Memory, error) {
 	var out episodic.Memory
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, newMem.UserID, newMem.AssistantID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			INSERT INTO episodic_memories (
 				id, user_id, assistant_id, scope, content, tags, event_at, valid_from,
@@ -83,7 +89,7 @@ func (r *EpisodicRepository) SupersedeWithOutbox(ctx context.Context, oldID uuid
 		tag, err := tx.Exec(ctx, `
 			UPDATE episodic_memories
 			SET valid_to = $3, superseded_by = $4, updated_at = $3
-			WHERE id = $1 AND user_id = $2 AND valid_to IS NULL
+			WHERE id = $1 AND user_id = $2 AND valid_to IS NULL AND deleted_at IS NULL
 		`, oldID, newMem.UserID, oldPatch.ValidTo, out.ID)
 		if err != nil {
 			return err
@@ -101,6 +107,9 @@ func (r *EpisodicRepository) SupersedeWithOutbox(ctx context.Context, oldID uuid
 func (r *EpisodicRepository) UpdateWithOutbox(ctx context.Context, userID, assistantID, memoryID uuid.UUID, content *string, tags []string, hasTags bool, updatedAt time.Time, ev search.OutboxEvent) (episodic.Memory, error) {
 	var out episodic.Memory
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, userID, assistantID); err != nil {
+			return err
+		}
 		var tagParam []string
 		if hasTags {
 			tagParam = tags
@@ -110,7 +119,7 @@ func (r *EpisodicRepository) UpdateWithOutbox(ctx context.Context, userID, assis
 			SET content = COALESCE($4, content),
 			    tags = CASE WHEN $5::bool THEN $6::text[] ELSE tags END,
 			    updated_at = $7
-			WHERE id = $1 AND user_id = $2 AND assistant_id = $3
+			WHERE id = $1 AND user_id = $2 AND assistant_id = $3 AND deleted_at IS NULL
 			RETURNING id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 			          superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
 		`, memoryID, userID, assistantID, content, hasTags, tagParam, updatedAt).
@@ -144,10 +153,13 @@ func (r *EpisodicRepository) UpdateWithOutbox(ctx context.Context, userID, assis
 func (r *EpisodicRepository) InvalidateWithOutbox(ctx context.Context, userID, assistantID, memoryID uuid.UUID, validTo time.Time, ev search.OutboxEvent) (episodic.Memory, error) {
 	var out episodic.Memory
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := lockActiveAssistant(ctx, tx, userID, assistantID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			UPDATE episodic_memories
 			SET valid_to = $4, updated_at = $4
-			WHERE id = $1 AND user_id = $2 AND assistant_id = $3
+			WHERE id = $1 AND user_id = $2 AND assistant_id = $3 AND deleted_at IS NULL
 			RETURNING id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 			          superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
 		`, memoryID, userID, assistantID, validTo).
@@ -168,14 +180,22 @@ func (r *EpisodicRepository) InvalidateWithOutbox(ctx context.Context, userID, a
 func (r *EpisodicRepository) DeleteWithOutbox(ctx context.Context, userID, assistantID, memoryID uuid.UUID, ev search.OutboxEvent) error {
 	return r.db.WithTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
-			DELETE FROM episodic_memories
-			WHERE id = $1 AND user_id = $2 AND assistant_id = $3
-		`, memoryID, userID, assistantID)
+			UPDATE episodic_memories SET deleted_at = $4
+			WHERE id = $1 AND user_id = $2 AND assistant_id = $3 AND deleted_at IS NULL
+		`, memoryID, userID, assistantID, ev.UpdatedAt)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return domain.ErrNotFound
+			var exists bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM episodic_memories WHERE id = $1 AND user_id = $2 AND assistant_id = $3)`, memoryID, userID, assistantID).Scan(&exists)
+			if err != nil {
+				return err
+			}
+			if !exists {
+				return domain.ErrNotFound
+			}
+			return nil
 		}
 		return insertOutboxTx(ctx, tx, "episodic", ev)
 	})
@@ -189,7 +209,7 @@ func (r *EpisodicRepository) GetByIDs(ctx context.Context, userID uuid.UUID, ids
 		SELECT id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 		       superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
 		FROM episodic_memories
-		WHERE user_id = $1 AND id = ANY($2)
+		WHERE user_id = $1 AND deleted_at IS NULL AND id = ANY($2)
 	`, userID, ids)
 	if err != nil {
 		return nil, err
@@ -203,7 +223,7 @@ func (r *EpisodicRepository) List(ctx context.Context, f episodic.ListFilter) ([
 		SELECT id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 		       superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
 		FROM episodic_memories
-		WHERE user_id = $1
+		WHERE user_id = $1 AND deleted_at IS NULL
 		  AND (
 		      ($2 = '' AND (assistant_id = $3 OR scope = 'global_personal'))
 		      OR ($2 = 'assistant' AND scope = 'assistant' AND assistant_id = $3)
@@ -225,7 +245,7 @@ func (r *EpisodicRepository) ListTopTags(ctx context.Context, userID, assistantI
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT t AS tag, COUNT(*)::int AS cnt
 		FROM episodic_memories, unnest(tags) AS t
-		WHERE user_id = $1 AND (assistant_id = $2 OR scope = 'global_personal') AND valid_to IS NULL
+		WHERE user_id = $1 AND deleted_at IS NULL AND (assistant_id = $2 OR scope = 'global_personal') AND valid_to IS NULL
 		GROUP BY t
 		ORDER BY cnt DESC, t ASC
 		LIMIT $3
@@ -251,7 +271,7 @@ func (r *EpisodicRepository) FallbackSearch(ctx context.Context, in episodic.Sea
 		SELECT id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 		       superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
 		FROM episodic_memories
-		WHERE user_id = $1
+		WHERE user_id = $1 AND deleted_at IS NULL
 		  AND (assistant_id = $2 OR scope = 'global_personal')
 		  AND ($3::bool OR valid_to IS NULL)
 		  AND (content ILIKE $4 OR array_to_string(tags, ' ') ILIKE $4)
@@ -278,13 +298,13 @@ func (r *EpisodicRepository) ScanAllForReindex(ctx context.Context, userID *uuid
 		rows, err = r.db.Pool.Query(ctx, `
 			SELECT id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 			       superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
-			FROM episodic_memories WHERE user_id = $1 ORDER BY created_at ASC
+			FROM episodic_memories WHERE user_id = $1 AND deleted_at IS NULL ORDER BY created_at ASC
 		`, *userID)
 	} else {
 		rows, err = r.db.Pool.Query(ctx, `
 			SELECT id, user_id, assistant_id, scope, content, tags, event_at, valid_from, valid_to,
 			       superseded_by, source_run_id, source_seq_start, source_seq_end, created_at, updated_at
-			FROM episodic_memories ORDER BY user_id, created_at ASC
+			FROM episodic_memories WHERE deleted_at IS NULL ORDER BY user_id, created_at ASC
 		`)
 	}
 	if err != nil {

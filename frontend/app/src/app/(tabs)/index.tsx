@@ -399,7 +399,7 @@ export default function ChatsScreen() {
       <GlassConfirmModal
         visible={deleteTarget !== null}
         title={deleteTarget ? `删除 ${deleteTarget.name}` : '删除助手'}
-        message="删除后该助手及全部聊天记录与定时任务将被移除且无法恢复。"
+        message="删除后将无法访问该助手和聊天记录，定时任务也会停止。"
         confirmText="删除"
         loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
