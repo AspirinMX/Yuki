@@ -20,66 +20,70 @@ type EngineConfig struct {
 	CuratorModel           string
 	CuratorReasoningEffort domain.ReasoningEffort
 	CompactModelResolver   func(ctx context.Context) (string, domain.ReasoningEffort)
+	PTCMode                PTCMode
 }
 
 // Engine executes the Codex-style 6-step Agent Loop cleanly without any infrastructure SDK dependency.
 type Engine struct {
-	cfg          EngineConfig
-	store        Store
-	llm          LLMClient
-	chat         ChatService
-	media        MediaHydrator
-	working      WorkingMemoryService
-	archive      ArchiveMemoryService
-	userMeta     UserMetaReader
-	realtime     RealtimeBus
-	push         PushNotifier
-	reviewer     Reviewer
-	toolAVC      ToolAVCEvaluator
-	audit        AuditRecorder
-	tools        []Tool
-	dynamicTools DynamicToolProvider
-	nowFunc      func() time.Time
+	cfg            EngineConfig
+	store          Store
+	programJournal ProgramJournal
+	llm            LLMClient
+	chat           ChatService
+	media          MediaHydrator
+	working        WorkingMemoryService
+	archive        ArchiveMemoryService
+	userMeta       UserMetaReader
+	realtime       RealtimeBus
+	push           PushNotifier
+	reviewer       Reviewer
+	toolAVC        ToolAVCEvaluator
+	audit          AuditRecorder
+	tools          []Tool
+	dynamicTools   DynamicToolProvider
+	nowFunc        func() time.Time
 }
 
 // EngineDeps groups injected ports for Engine.
 type EngineDeps struct {
-	Config       EngineConfig
-	Store        Store
-	LLM          LLMClient
-	Chat         ChatService
-	Media        MediaHydrator
-	Working      WorkingMemoryService
-	Archive      ArchiveMemoryService
-	UserMeta     UserMetaReader
-	Realtime     RealtimeBus
-	Push         PushNotifier
-	Reviewer     Reviewer
-	ToolAVC      ToolAVCEvaluator
-	Audit        AuditRecorder
-	Tools        []Tool
-	DynamicTools DynamicToolProvider
+	Config         EngineConfig
+	Store          Store
+	ProgramJournal ProgramJournal
+	LLM            LLMClient
+	Chat           ChatService
+	Media          MediaHydrator
+	Working        WorkingMemoryService
+	Archive        ArchiveMemoryService
+	UserMeta       UserMetaReader
+	Realtime       RealtimeBus
+	Push           PushNotifier
+	Reviewer       Reviewer
+	ToolAVC        ToolAVCEvaluator
+	Audit          AuditRecorder
+	Tools          []Tool
+	DynamicTools   DynamicToolProvider
 }
 
 // NewEngine constructs the Codex-style Agent Loop Engine.
 func NewEngine(deps EngineDeps) *Engine {
 	return &Engine{
-		cfg:          deps.Config,
-		store:        deps.Store,
-		llm:          deps.LLM,
-		chat:         deps.Chat,
-		media:        deps.Media,
-		working:      deps.Working,
-		archive:      deps.Archive,
-		userMeta:     deps.UserMeta,
-		realtime:     deps.Realtime,
-		push:         deps.Push,
-		reviewer:     deps.Reviewer,
-		toolAVC:      deps.ToolAVC,
-		audit:        deps.Audit,
-		tools:        deps.Tools,
-		dynamicTools: deps.DynamicTools,
-		nowFunc:      time.Now,
+		cfg:            deps.Config,
+		store:          deps.Store,
+		programJournal: deps.ProgramJournal,
+		llm:            deps.LLM,
+		chat:           deps.Chat,
+		media:          deps.Media,
+		working:        deps.Working,
+		archive:        deps.Archive,
+		userMeta:       deps.UserMeta,
+		realtime:       deps.Realtime,
+		push:           deps.Push,
+		reviewer:       deps.Reviewer,
+		toolAVC:        deps.ToolAVC,
+		audit:          deps.Audit,
+		tools:          deps.Tools,
+		dynamicTools:   deps.DynamicTools,
+		nowFunc:        time.Now,
 	}
 }
 
@@ -198,6 +202,17 @@ type StepResult struct {
 //  5. Stream Response & Concurrently Execute Tools (non-streaming atomic send_message; high-risk via Review Agent)
 //  6. Persist system_reminders, tool_calls, context_items, and usage stats atomically
 func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func()) (StepResult, error) {
+	var plan *ProgramPlan
+	if e.programJournal != nil {
+		var err error
+		plan, err = e.programJournal.LoadProgramPlan(ctx, in)
+		if err != nil {
+			return StepResult{}, fmt.Errorf("load program step: %w", err)
+		}
+		if plan != nil && plan.Completed != nil {
+			return *plan.Completed, nil
+		}
+	}
 	if e.realtime != nil {
 		_ = e.realtime.PublishEvent(ctx, domain.Event{
 			Type:        domain.EventRunStepStarted,
@@ -211,7 +226,7 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	}
 
 	// A queued signal can arrive after its schedule has been deleted.
-	if len(in.Inbox.DueSchedules) > 0 {
+	if plan == nil && len(in.Inbox.DueSchedules) > 0 {
 		due := make([]DueScheduleEvent, 0, len(in.Inbox.DueSchedules))
 		for _, event := range in.Inbox.DueSchedules {
 			if event.ScheduleID != uuid.Nil {
@@ -236,11 +251,14 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	if err != nil {
 		return StepResult{}, fmt.Errorf("step 1 assemble context: %w", err)
 	}
+	if plan != nil && plan.Epoch != assembled.Epoch {
+		return StepResult{}, fmt.Errorf("assistant epoch changed while a program step was pending")
+	}
 
 	// Enforce hard-stop grace boundary AFTER soft warning (default 500 + 50 = 550).
 	softWarn := assembled.Assistant.ModelConfig.SoftStepWarn
 	hardGrace := assembled.Assistant.ModelConfig.HardStepGrace
-	if softWarn > 0 && hardGrace > 0 && in.StepNo > softWarn+hardGrace {
+	if plan == nil && softWarn > 0 && hardGrace > 0 && in.StepNo > softWarn+hardGrace {
 		_, _ = e.chat.CreateSystemMessage(ctx, in.UserID, in.AssistantID,
 			fmt.Sprintf("已连续执行 %d 步仍未完成，系统已自动中止本轮执行。你可以告诉我下一步希望如何处理。", in.StepNo-1),
 			nil,
@@ -254,15 +272,20 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	}
 
 	// === Step 2: Build & Inject <system-reminder> ===
-	rem, err := e.BuildStepReminder(ctx, assembled, in.RunID, in.StepNo, in.Inbox, in.StepNo == 1)
-	if err != nil {
-		return StepResult{}, fmt.Errorf("step 2 build reminder: %w", err)
+	compacted := plan != nil && plan.Compacted
+	var rem ReminderBuildResult
+	if plan != nil {
+		rem = plan.Reminder
+	} else {
+		rem, err = e.BuildStepReminder(ctx, assembled, in.RunID, in.StepNo, in.Inbox, in.StepNo == 1)
+		if err != nil {
+			return StepResult{}, fmt.Errorf("step 2 build reminder: %w", err)
+		}
 	}
 
 	// === Step 3: Check 80% Compact Threshold -> Self-Sent Synchronous Compact ===
-	compacted := false
 	totalEstimated := assembled.EstimatedTokens + rem.AddedTokens
-	if ShouldCompact(totalEstimated, assembled.Assistant.ModelConfig.MaxInputTokens, assembled.Assistant.ModelConfig.CompactRatio) {
+	if plan == nil && ShouldCompact(totalEstimated, assembled.Assistant.ModelConfig.MaxInputTokens, assembled.Assistant.ModelConfig.CompactRatio) {
 		rebuilt, _, compactErr := e.CompactContext(ctx, in.UserID, in.AssistantID, assembled)
 		if compactErr != nil {
 			return StepResult{}, fmt.Errorf("step 3 compact context: %w", compactErr)
@@ -290,25 +313,32 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	}
 
 	// === Step 4 & Step 5: Request Upstream LLM (HTTP SSE) + Concurrent Streaming Tool Execution ===
-	execRes, err := e.runStreamAndTools(ctx, assembled, in.RunID, in.StepNo, in.PriorToolCalls, finalInput, extractRecentGoal(finalInput), onHeartbeat)
+	execRes, err := e.runStreamAndTools(ctx, assembled, in, plan, compacted, rem, finalInput, onHeartbeat)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("step 4-5 run llm & tools: %w", err)
 	}
 
-	// === Step 6: Persist Messages, Tool Calls, System Reminders & Context Items ===
-	if err := e.persistStep(ctx, assembled, in.RunID, in.StepNo, softWarnedAt, rem, execRes); err != nil {
-		return StepResult{}, fmt.Errorf("step 6 persist step: %w", err)
+	if execRes.Plan != nil {
+		if execRes.Plan.Completed != nil {
+			return *execRes.Plan.Completed, nil
+		}
+		rem = execRes.Plan.Reminder
+		compacted = execRes.Plan.Compacted
 	}
-
-	return StepResult{
+	result := StepResult{
 		StepNo:       in.StepNo,
 		Epoch:        assembled.Epoch,
 		Compacted:    compacted,
-		ToolCallCnt:  len(execRes.ToolCalls),
+		ToolCallCnt:  len(execRes.ToolOutputs),
 		SoftWarnedAt: softWarnedAt,
 		HardStopped:  false,
 		Usage:        execRes.Response.Usage,
-	}, nil
+	}
+	// === Step 6: Persist Messages, Tool Calls, System Reminders & Context Items ===
+	if err := e.persistStep(ctx, assembled, in.RunID, in.StepNo, softWarnedAt, rem, execRes, result); err != nil {
+		return StepResult{}, fmt.Errorf("step 6 persist step: %w", err)
+	}
+	return result, nil
 }
 
 // RunLoopToIdle executes the complete Codex-style loop in-process until no tool calls remain

@@ -79,6 +79,10 @@ func (c *Client) Execute(ctx context.Context, in codeexec.Request) (codeexec.Res
 	if err != nil {
 		return codeexec.Result{}, fmt.Errorf("JS worker execute: %w", err)
 	}
+	return executionResult(resp), nil
+}
+
+func executionResult(resp *pb.ExecuteResponse) codeexec.Result {
 	return codeexec.Result{
 		OK:             resp.GetOk(),
 		ResultJSON:     resp.GetResultJson(),
@@ -87,7 +91,7 @@ func (c *Client) Execute(ctx context.Context, in codeexec.Request) (codeexec.Res
 		TimedOut:       resp.GetTimedOut(),
 		MemoryExceeded: resp.GetMemoryExceeded(),
 		DurationMS:     resp.GetDurationMs(),
-	}, nil
+	}
 }
 
 var _ codeexec.Executor = (*Client)(nil)

@@ -37,9 +37,10 @@ func NewSendMessageTool(chatSvc agent.ChatService, userMeta agent.UserMetaReader
 
 func (t *SendMessageTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "send_message",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "send_message",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Send a complete, concise message bubble to the user in the Telegram-style chat. " +
 			"Prefer sending multiple short, natural human-like messages over one huge block of text.",
 		Parameters: json.RawMessage(`{

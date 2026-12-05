@@ -47,6 +47,23 @@ type Executor interface {
 	Execute(ctx context.Context, in Request) (Result, error)
 }
 
+const (
+	MaxProgramCalls       = 64
+	MaxToolResultBytes    = 256 * 1024
+	MaxProgramResultBytes = 2 * 1024 * 1024
+)
+
+// Program gives a single execution its host-authorized tool bindings.
+type Program struct {
+	// Tools maps each permitted name to whether it can run concurrently with other reads.
+	Tools map[string]bool
+	Call  func(ctx context.Context, index uint32, name string, args json.RawMessage) (json.RawMessage, error)
+}
+
+type ProgramExecutor interface {
+	ExecuteProgram(ctx context.Context, in Request, program Program) (Result, error)
+}
+
 // AuditRecorder records high-volume code execution telemetry.
 type AuditRecorder interface {
 	RecordHighVolume(ctx context.Context, event audit.Event) error
@@ -100,6 +117,14 @@ func (s *Service) Execute(
 	code, description string,
 	timeout time.Duration,
 ) (Result, error) {
+	return s.execute(ctx, userID, assistantID, code, description, timeout, nil)
+}
+
+func (s *Service) ExecuteProgram(ctx context.Context, userID, assistantID uuid.UUID, code, description string, timeout time.Duration, program Program) (Result, error) {
+	return s.execute(ctx, userID, assistantID, code, description, timeout, &program)
+}
+
+func (s *Service) execute(ctx context.Context, userID, assistantID uuid.UUID, code, description string, timeout time.Duration, program *Program) (Result, error) {
 	if strings.TrimSpace(code) == "" {
 		return Result{}, domain.ValidationError("code is required")
 	}
@@ -118,14 +143,23 @@ func (s *Service) Execute(
 
 	requestID := id.New().String()
 	started := s.now().UTC()
-	out, err := s.executor.Execute(ctx, Request{
+	in := Request{
 		RequestID:   requestID,
 		UserID:      userID.String(),
 		AssistantID: assistantID.String(),
 		Description: description,
 		Code:        code,
 		Timeout:     timeout,
-	})
+	}
+	var out Result
+	var err error
+	if program == nil {
+		out, err = s.executor.Execute(ctx, in)
+	} else if executor, ok := s.executor.(ProgramExecutor); ok {
+		out, err = executor.ExecuteProgram(ctx, in, *program)
+	} else {
+		err = domain.ValidationError("JavaScript worker does not support programmatic tools")
+	}
 	finished := s.now().UTC()
 	if err != nil {
 		s.recordAudit(ctx, userID, assistantID, requestID, code, description, started, finished, out, err)

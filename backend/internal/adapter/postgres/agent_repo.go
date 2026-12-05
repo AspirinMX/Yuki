@@ -124,9 +124,18 @@ func (r *AgentRepository) FinishRun(ctx context.Context, runID uuid.UUID, status
 		errBytes = []byte(errInfo)
 	}
 	_, err := r.db.Pool.Exec(ctx, `
-		UPDATE agent_runs
-		SET status = $2, error_info = COALESCE($3::jsonb, error_info), finished_at = now()
-		WHERE id = $1 AND status = 'running'
+		WITH finished AS (
+			UPDATE agent_runs
+			SET status = $2, error_info = COALESCE($3::jsonb, error_info), finished_at = now()
+			WHERE id = $1 AND status = 'running'
+			RETURNING id, assistant_id
+		)
+		UPDATE tool_calls AS tc
+		SET status = 'outcome_unknown', finished_at = now(),
+		    output_content = '{"error":"Run ended before the tool outcome was recorded"}',
+		    duration_ms = LEAST(2147483647, GREATEST(0, EXTRACT(EPOCH FROM now() - tc.started_at) * 1000))::int
+		FROM finished
+		WHERE tc.assistant_id = finished.assistant_id AND tc.run_id = finished.id AND tc.status = 'running'
 	`, runID, status, errBytes)
 	return err
 }
@@ -176,8 +185,7 @@ func (r *AgentRepository) loadTraceForRun(ctx context.Context, run agent.Run) (a
 	}
 
 	tcRows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, run_id, epoch, step_no, provider_call_id, tool_name, arguments,
-		       status, review_decision, review_reason, output_content, sent_message_id, duration_ms, started_at, finished_at
+		SELECT `+toolCallColumns+`
 		FROM tool_calls
 		WHERE run_id = $1
 		ORDER BY step_no ASC, started_at ASC
@@ -207,8 +215,7 @@ func (r *AgentRepository) AdminListToolCalls(ctx context.Context, reviewDecision
 		offset = 0
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, run_id, epoch, step_no, provider_call_id, tool_name, arguments,
-		       status, review_decision, review_reason, output_content, sent_message_id, duration_ms, started_at, finished_at
+		SELECT `+toolCallColumns+`
 		FROM tool_calls
 		WHERE ($1 = '' OR review_decision = $1)
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = tool_calls.assistant_id AND a.deleted_at IS NULL)
@@ -330,6 +337,26 @@ func (r *AgentRepository) GetLatestRunUsage(ctx context.Context, userID, assista
 
 func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistStepBatch) error {
 	return r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if batch.ProgramResult != nil {
+			result, err := json.Marshal(batch.ProgramResult)
+			if err != nil {
+				return err
+			}
+			var completed []byte
+			if err := tx.QueryRow(ctx, `
+				SELECT result FROM agent_program_steps WHERE (run_id, step_no) = ($1, $2) FOR UPDATE
+			`, batch.RunID, batch.StepNo).Scan(&completed); err != nil {
+				return fmt.Errorf("lock program step: %w", err)
+			}
+			if completed != nil {
+				return nil
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE agent_program_steps SET plan = NULL, result = $3::jsonb WHERE (run_id, step_no) = ($1, $2)
+			`, batch.RunID, batch.StepNo, result); err != nil {
+				return fmt.Errorf("save program step result: %w", err)
+			}
+		}
 		if batch.Reminder != nil {
 			rem := batch.Reminder
 			kinds := rem.TriggerKinds
@@ -374,16 +401,20 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 			}
 		}
 
-		if _, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			UPDATE agent_runs
 			SET total_steps = $2,
 			    soft_warned_at = COALESCE(soft_warned_at, $3),
 			    last_input_tokens = $4,
 			    last_cached_tokens = $5,
 			    last_output_tokens = $6
-			WHERE id = $1
-		`, batch.RunID, batch.StepNo, batch.SoftWarnedAt, batch.Usage.InputTokens, batch.Usage.CachedTokens, batch.Usage.OutputTokens); err != nil {
+			WHERE id = $1 AND (NOT $7::bool OR (status = 'running' AND total_steps < $2))
+		`, batch.RunID, batch.StepNo, batch.SoftWarnedAt, batch.Usage.InputTokens, batch.Usage.CachedTokens, batch.Usage.OutputTokens, batch.ProgramResult != nil)
+		if err != nil {
 			return fmt.Errorf("update agent_run counters: %w", err)
+		}
+		if batch.ProgramResult != nil && tag.RowsAffected() != 1 {
+			return fmt.Errorf("run %s cannot commit step %d", batch.RunID, batch.StepNo)
 		}
 		return nil
 	})
@@ -442,12 +473,12 @@ func (r *AgentRepository) scanRun(row rowScanner) (agent.Run, error) {
 
 func (r *AgentRepository) scanToolCall(row rowScanner) (agent.ToolCallRecord, error) {
 	var tc agent.ToolCallRecord
-	var argsRaw []byte
+	var argsRaw, assetsRaw []byte
 	err := row.Scan(
 		&tc.ID, &tc.UserID, &tc.AssistantID, &tc.RunID, &tc.Epoch, &tc.StepNo,
 		&tc.ProviderCallID, &tc.ToolName, &argsRaw, &tc.Status, &tc.ReviewDecision,
 		&tc.ReviewReason, &tc.OutputContent, &tc.SentMessageID, &tc.DurationMS,
-		&tc.StartedAt, &tc.FinishedAt,
+		&tc.StartedAt, &tc.FinishedAt, &tc.ParentToolCallID, &tc.ProgramCallIndex, &assetsRaw,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return agent.ToolCallRecord{}, domain.ErrNotFound
@@ -456,5 +487,8 @@ func (r *AgentRepository) scanToolCall(row rowScanner) (agent.ToolCallRecord, er
 		return agent.ToolCallRecord{}, err
 	}
 	tc.Arguments = json.RawMessage(argsRaw)
+	if err := json.Unmarshal(assetsRaw, &tc.InspectAssets); err != nil {
+		return agent.ToolCallRecord{}, err
+	}
 	return tc, nil
 }

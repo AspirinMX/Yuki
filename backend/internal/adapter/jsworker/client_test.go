@@ -3,8 +3,10 @@ package jsworker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -174,4 +176,75 @@ export default pbkdf2Sync("input", "salt", 1000000000, 32, "sha256");`, 3*time.S
 	}
 	require.NoError(t, json.Unmarshal([]byte(result.Output), &output))
 	require.JSONEq(t, "42", string(output.Result))
+}
+
+func TestWorkerProgramToolCalls(t *testing.T) {
+	addr := os.Getenv("YUKI_TEST_JS_WORKER_ADDR")
+	if addr == "" {
+		t.Skip("YUKI_TEST_JS_WORKER_ADDR is unset")
+	}
+	client, err := NewClient(Config{Address: addr, Token: os.Getenv("YUKI_TEST_JS_WORKER_TOKEN")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	var mu sync.Mutex
+	var writes []uint32
+	secondRead := make(chan struct{})
+	program := codeexec.Program{
+		Tools: map[string]bool{"lookup": true, "save": false, "denied": false},
+		Call: func(ctx context.Context, index uint32, name string, args json.RawMessage) (json.RawMessage, error) {
+			switch name {
+			case "lookup":
+				if index == 1 {
+					select {
+					case <-secondRead:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				} else {
+					close(secondRead)
+				}
+				return args, nil
+			case "save":
+				mu.Lock()
+				writes = append(writes, index)
+				mu.Unlock()
+				return args, nil
+			case "denied":
+				return nil, fmt.Errorf("blocked by review policy")
+			default:
+				return nil, fmt.Errorf("unexpected tool: %s", name)
+			}
+		},
+	}
+	out, err := client.ExecuteProgram(t.Context(), codeexec.Request{Timeout: 8 * time.Second, Code: `
+const [a, b] = await Promise.all([tools.lookup({ value: 1 }), tools.lookup({ value: 2 })]);
+const saves = await Promise.all([tools.save(a), tools.save(b)]);
+const rejected = await tools.denied({}).then(() => false, err => err.message.includes("blocked by review"));
+export default { saves, rejected, restricted: typeof Deno === "undefined" && typeof tools.run_code === "undefined" };
+`}, program)
+	require.NoError(t, err)
+	require.True(t, out.OK, out.Error)
+	require.JSONEq(t, `{"saves":[{"value":1},{"value":2}],"rejected":true,"restricted":true}`, out.ResultJSON)
+	require.Equal(t, []uint32{3, 4}, writes)
+
+	out, err = client.ExecuteProgram(t.Context(), codeexec.Request{Timeout: 5 * time.Second, Code: `
+await tools.run_code({ code: "export default 0" });
+`}, codeexec.Program{Tools: map[string]bool{}})
+	require.NoError(t, err)
+	require.False(t, out.OK)
+	require.Contains(t, out.Error, "run_code")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	out, err = client.ExecuteProgram(ctx, codeexec.Request{Timeout: 8 * time.Second, Code: `await tools.lookup({});`}, codeexec.Program{
+		Tools: map[string]bool{"lookup": true},
+		Call: func(toolCtx context.Context, _ uint32, _ string, _ json.RawMessage) (json.RawMessage, error) {
+			cancel()
+			<-toolCtx.Done()
+			return nil, toolCtx.Err()
+		},
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.False(t, out.OK)
 }

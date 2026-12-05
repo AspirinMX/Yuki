@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
@@ -103,6 +104,7 @@ type Config struct {
 	JSWorkerToken        string
 	JSWorkerTimeout      time.Duration
 	JSWorkerMaxCodeBytes int
+	AgentPTCMode         agent.PTCMode
 
 	// Phase 2 Round 2: Audit Data Lake (ClickHouse + RustFS) & Kafka Risk Policy
 	ClickHouseAddr          string
@@ -222,6 +224,7 @@ func LoadConfig() (Config, error) {
 		JSWorkerToken:               envRaw("JS_WORKER_TOKEN", ""),
 		JSWorkerTimeout:             envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
 		JSWorkerMaxCodeBytes:        envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
+		AgentPTCMode:                agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
 
 		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
 		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),
@@ -300,6 +303,15 @@ func (c Config) Validate() error {
 	}
 	if err := c.validateSandboxEgress(); err != nil {
 		return err
+	}
+	switch c.AgentPTCMode {
+	case "", agent.PTCOff, agent.PTCMixed:
+	case agent.PTCOnly:
+		if c.JSWorkerGRPCAddr == "" {
+			return fmt.Errorf("JS_WORKER_ADDR is required when AGENT_PTC_MODE=only")
+		}
+	default:
+		return fmt.Errorf("AGENT_PTC_MODE must be off, mixed, or only")
 	}
 	if c.JSWorkerGRPCAddr != "" {
 		if strings.TrimSpace(c.JSWorkerToken) == "" {

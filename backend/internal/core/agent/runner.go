@@ -11,10 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -25,6 +23,7 @@ type stepExecutionResult struct {
 	ToolOutputs   []LLMInputItem // Ordered identically to original function_call items
 	ToolCallByID  map[string]uuid.UUID
 	InspectAssets []InspectAssetRef // Queued by media_inspect for next-step Base64 hydration
+	Plan          *ProgramPlan
 }
 
 // runStreamAndTools executes Step 4 (HTTP POST SSE request to OpenAI Responses API) and
@@ -34,13 +33,15 @@ type stepExecutionResult struct {
 func (e *Engine) runStreamAndTools(
 	ctx context.Context,
 	assembled AssembledContext,
-	runID uuid.UUID,
-	stepNo int,
-	priorToolCalls int,
+	in StepInput,
+	plan *ProgramPlan,
+	compacted bool,
+	rem ReminderBuildResult,
 	inputItems []LLMInputItem,
-	recentGoal string,
 	onHeartbeat func(),
 ) (stepExecutionResult, error) {
+	runID, stepNo, priorToolCalls := in.RunID, in.StepNo, in.PriorToolCalls
+	recentGoal := extractRecentGoal(inputItems)
 	userID := assembled.Assistant.UserID
 	assistantID := assembled.Assistant.ID
 
@@ -63,6 +64,25 @@ func (e *Engine) runStreamAndTools(
 		AuditAssistantID:  assistantID.String(),
 		AuditRunID:        runID.String(),
 		AuditStepNo:       stepNo,
+	}
+	mode := e.cfg.PTCMode
+	if plan != nil {
+		mode = plan.Mode
+	}
+	if mode == PTCMixed || mode == PTCOnly {
+		if toolMap["run_code"] != nil && e.programJournal != nil {
+			return e.runProgramStep(ctx, assembled, in, req, toolMap, plan, mode, compacted, rem, recentGoal, onHeartbeat)
+		}
+		if plan != nil || mode == PTCOnly {
+			return stepExecutionResult{}, fmt.Errorf("programmatic tools require a JS worker and a program journal")
+		}
+	}
+	if e.programJournal != nil && e.toolAVC != nil {
+		count, err := e.programJournal.CountPriorToolCalls(ctx, assistantID, runID, stepNo)
+		if err != nil {
+			return stepExecutionResult{}, fmt.Errorf("count prior tool calls: %w", err)
+		}
+		priorToolCalls = count
 	}
 
 	type toolOutcome struct {
@@ -115,243 +135,9 @@ func (e *Engine) runStreamAndTools(
 				StartedAt:      started,
 			}
 
-			if e.realtime != nil {
-				_ = e.realtime.SetAssistantStatus(ctx, userID, assistantID, domain.StatusRunningTool, call.Name)
-				_ = e.realtime.PublishEvent(ctx, domain.Event{
-					Type:        domain.EventRunToolStarted,
-					UserID:      userID,
-					AssistantID: assistantID,
-					Data: map[string]any{
-						"run_id":       runID,
-						"tool_call_id": tcID,
-						"tool_name":    call.Name,
-					},
-				})
-			}
-
-			tool, ok := toolMap[call.Name]
-			if !ok {
-				finished := e.nowFunc().UTC()
-				rec.Status = "failed"
-				rec.OutputContent = fmt.Sprintf(`{"error":"unknown tool %q"}`, call.Name)
-				rec.DurationMS = int(finished.Sub(started).Milliseconds())
-				rec.FinishedAt = &finished
-				mu.Lock()
-				outcomes[cid] = toolOutcome{
-					record: rec,
-					output: LLMInputItem{Type: "function_call_output", CallID: cid, Output: rec.OutputContent},
-				}
-				mu.Unlock()
-				return
-			}
-
-			// Step 5a: Static Tool AVC pre-gate (centrally dispatched via Kafka yuki.risk.policy.v1).
-			callIndex := int(runCallCounter.Add(1) - 1)
-			forceReviewByPolicy := false
-			if e.toolAVC != nil {
-				avc := e.toolAVC.EvaluateTool(userID.String(), call.Name, call.Arguments, callIndex)
-				switch avc.Action {
-				case risk.ActionDeny:
-					finished := e.nowFunc().UTC()
-					rec.Status = "blocked_by_reviewer"
-					rec.ReviewDecision = "deny"
-					rec.ReviewReason = fmt.Sprintf("[risk_policy:%s] %s", avc.Rule, avc.Reason)
-					blockedJSON, _ := json.Marshal(map[string]any{
-						"status":         "blocked_by_policy",
-						"rule":           avc.Rule,
-						"policy_version": avc.PolicyVersion,
-						"reason":         avc.Reason,
-					})
-					rec.OutputContent = string(blockedJSON)
-					rec.DurationMS = int(finished.Sub(started).Milliseconds())
-					rec.FinishedAt = &finished
-					if e.audit != nil {
-						metaBytes, _ := json.Marshal(map[string]any{
-							"tool_name":      call.Name,
-							"tool_call_id":   tcID.String(),
-							"rule":           avc.Rule,
-							"policy_version": avc.PolicyVersion,
-							"reason":         avc.Reason,
-							"step_no":        stepNo,
-						})
-						_ = e.audit.RecordHighVolume(ctx, audit.Event{
-							Category:     audit.CategoryToolCallAVC,
-							Action:       "tool.avc.policy_denied",
-							Severity:     audit.SeverityHigh,
-							Outcome:      audit.OutcomeDenied,
-							ActorType:    audit.ActorAgent,
-							ActorID:      userID.String(),
-							TargetUserID: userID.String(),
-							AssistantID:  assistantID.String(),
-							RunID:        runID.String(),
-							ResourceType: "tool",
-							ResourceID:   call.Name,
-							Metadata:     metaBytes,
-						})
-					}
-					if e.realtime != nil {
-						_ = e.realtime.PublishEvent(ctx, domain.Event{
-							Type:        domain.EventRunToolReviewed,
-							UserID:      userID,
-							AssistantID: assistantID,
-							Data: map[string]any{
-								"run_id":          runID,
-								"tool_call_id":    tcID,
-								"tool_name":       call.Name,
-								"review_decision": rec.ReviewDecision,
-								"review_reason":   rec.ReviewReason,
-							},
-						})
-					}
-					mu.Lock()
-					outcomes[cid] = toolOutcome{
-						record: rec,
-						output: LLMInputItem{Type: "function_call_output", CallID: cid, Output: rec.OutputContent},
-					}
-					mu.Unlock()
-					return
-
-				case risk.ActionRequireReview:
-					forceReviewByPolicy = true
-				}
-			}
-
-			// Step 5b: Route high-risk tools (or dynamically escalated tools) through Review Agent inline.
-			needsReview := forceReviewByPolicy ||
-				tool.Spec().Risk == RiskReviewRequired ||
-				(assembled.Assistant.ToolConfig.ReviewPolicy == "strict" && call.Name != "send_message")
-			if needsReview && e.reviewer != nil {
-				decision, revErr := e.reviewer.ReviewToolCall(ctx, ReviewRequest{
-					UserID:      userID,
-					AssistantID: assistantID,
-					RecentGoal:  recentGoal,
-					ToolName:    call.Name,
-					Arguments:   call.Arguments,
-				})
-				if revErr != nil {
-					decision = ReviewDecision{Allow: false, Reason: fmt.Sprintf("reviewer error: %v", revErr)}
-				}
-				if decision.Allow {
-					rec.ReviewDecision = "allow"
-					rec.ReviewReason = decision.Reason
-				} else {
-					rec.ReviewDecision = "deny"
-					rec.ReviewReason = decision.Reason
-				}
-				if e.audit != nil {
-					action := "tool.avc.review_allow"
-					severity := audit.SeverityInfo
-					outcome := audit.OutcomeSuccess
-					if !decision.Allow {
-						action = "tool.avc.review_deny"
-						severity = audit.SeverityHigh
-						outcome = audit.OutcomeDenied
-					}
-					metaBytes, _ := json.Marshal(map[string]any{
-						"tool_name":           call.Name,
-						"tool_call_id":        tcID.String(),
-						"review_decision":     rec.ReviewDecision,
-						"review_reason":       rec.ReviewReason,
-						"escalated_by_policy": forceReviewByPolicy,
-						"step_no":             stepNo,
-					})
-					_ = e.audit.RecordHighVolume(ctx, audit.Event{
-						Category:     audit.CategoryToolCallAVC,
-						Action:       action,
-						Severity:     severity,
-						Outcome:      outcome,
-						ActorType:    audit.ActorAgent,
-						ActorID:      userID.String(),
-						TargetUserID: userID.String(),
-						AssistantID:  assistantID.String(),
-						RunID:        runID.String(),
-						ResourceType: "tool",
-						ResourceID:   call.Name,
-						Metadata:     metaBytes,
-					})
-				}
-				if e.realtime != nil {
-					_ = e.realtime.PublishEvent(ctx, domain.Event{
-						Type:        domain.EventRunToolReviewed,
-						UserID:      userID,
-						AssistantID: assistantID,
-						Data: map[string]any{
-							"run_id":          runID,
-							"tool_call_id":    tcID,
-							"tool_name":       call.Name,
-							"review_decision": rec.ReviewDecision,
-							"review_reason":   rec.ReviewReason,
-						},
-					})
-				}
-				if !decision.Allow {
-					finished := e.nowFunc().UTC()
-					rec.Status = "blocked_by_reviewer"
-					blockedJSON, _ := json.Marshal(map[string]any{
-						"status": "blocked_by_reviewer",
-						"reason": decision.Reason,
-					})
-					rec.OutputContent = string(blockedJSON)
-					rec.DurationMS = int(finished.Sub(started).Milliseconds())
-					rec.FinishedAt = &finished
-					mu.Lock()
-					outcomes[cid] = toolOutcome{
-						record: rec,
-						output: LLMInputItem{Type: "function_call_output", CallID: cid, Output: rec.OutputContent},
-					}
-					mu.Unlock()
-					return
-				}
-			}
-
-			var execRes ToolResult
-			execErr := ctx.Err()
-			if execErr == nil {
-				_, execErr = e.chat.GetAssistant(ctx, userID, assistantID)
-			}
-			if execErr == nil {
-				execRes, execErr = tool.Execute(ctx, ToolExecContext{
-					UserID:      userID,
-					AssistantID: assistantID,
-					RunID:       runID,
-					Epoch:       assembled.Epoch,
-					StepNo:      stepNo,
-					ToolCallID:  tcID,
-					Assistant:   assembled.Assistant,
-				}, rawArgs)
-			}
-
-			finished := e.nowFunc().UTC()
-			rec.DurationMS = int(finished.Sub(started).Milliseconds())
-			rec.FinishedAt = &finished
-			rec.SentMessageID = execRes.SentMessageID
-			if execErr != nil {
-				rec.Status = "failed"
-				errJSON, _ := json.Marshal(map[string]any{"error": execErr.Error()})
-				rec.OutputContent = string(errJSON)
-			} else if execRes.IsError {
-				rec.Status = "failed"
-				rec.OutputContent = execRes.Output
-			} else {
-				rec.Status = "succeeded"
-				rec.OutputContent = execRes.Output
-			}
-
-			if e.realtime != nil {
-				_ = e.realtime.PublishEvent(ctx, domain.Event{
-					Type:        domain.EventRunToolFinished,
-					UserID:      userID,
-					AssistantID: assistantID,
-					Data: map[string]any{
-						"run_id":          runID,
-						"tool_call_id":    tcID,
-						"tool_name":       call.Name,
-						"status":          rec.Status,
-						"duration_ms":     rec.DurationMS,
-						"sent_message_id": rec.SentMessageID,
-					},
-				})
-			}
+			execRes := e.executeTool(ctx, toolScope(assembled, runID, stepNo, tcID), &rec, toolMap[call.Name], recentGoal, call.Arguments, func() int {
+				return int(runCallCounter.Add(1) - 1)
+			}, false)
 
 			mu.Lock()
 			outcomes[cid] = toolOutcome{

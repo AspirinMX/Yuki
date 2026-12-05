@@ -21,6 +21,342 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ProgramStart struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Execution     *ExecuteRequest        `protobuf:"bytes,1,opt,name=execution,proto3" json:"execution,omitempty"`
+	ToolNames     []string               `protobuf:"bytes,2,rep,name=tool_names,json=toolNames,proto3" json:"tool_names,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramStart) Reset() {
+	*x = ProgramStart{}
+	mi := &file_jsworker_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramStart) ProtoMessage() {}
+
+func (x *ProgramStart) ProtoReflect() protoreflect.Message {
+	mi := &file_jsworker_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramStart.ProtoReflect.Descriptor instead.
+func (*ProgramStart) Descriptor() ([]byte, []int) {
+	return file_jsworker_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ProgramStart) GetExecution() *ExecuteRequest {
+	if x != nil {
+		return x.Execution
+	}
+	return nil
+}
+
+func (x *ProgramStart) GetToolNames() []string {
+	if x != nil {
+		return x.ToolNames
+	}
+	return nil
+}
+
+type ProgramInput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Message:
+	//
+	//	*ProgramInput_Start
+	//	*ProgramInput_ToolResult
+	Message       isProgramInput_Message `protobuf_oneof:"message"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramInput) Reset() {
+	*x = ProgramInput{}
+	mi := &file_jsworker_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramInput) ProtoMessage() {}
+
+func (x *ProgramInput) ProtoReflect() protoreflect.Message {
+	mi := &file_jsworker_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramInput.ProtoReflect.Descriptor instead.
+func (*ProgramInput) Descriptor() ([]byte, []int) {
+	return file_jsworker_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ProgramInput) GetMessage() isProgramInput_Message {
+	if x != nil {
+		return x.Message
+	}
+	return nil
+}
+
+func (x *ProgramInput) GetStart() *ProgramStart {
+	if x != nil {
+		if x, ok := x.Message.(*ProgramInput_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *ProgramInput) GetToolResult() *ProgramToolResult {
+	if x != nil {
+		if x, ok := x.Message.(*ProgramInput_ToolResult); ok {
+			return x.ToolResult
+		}
+	}
+	return nil
+}
+
+type isProgramInput_Message interface {
+	isProgramInput_Message()
+}
+
+type ProgramInput_Start struct {
+	Start *ProgramStart `protobuf:"bytes,1,opt,name=start,proto3,oneof"`
+}
+
+type ProgramInput_ToolResult struct {
+	ToolResult *ProgramToolResult `protobuf:"bytes,2,opt,name=tool_result,json=toolResult,proto3,oneof"`
+}
+
+func (*ProgramInput_Start) isProgramInput_Message() {}
+
+func (*ProgramInput_ToolResult) isProgramInput_Message() {}
+
+type ProgramOutput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Message:
+	//
+	//	*ProgramOutput_ToolCall
+	//	*ProgramOutput_Result
+	Message       isProgramOutput_Message `protobuf_oneof:"message"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramOutput) Reset() {
+	*x = ProgramOutput{}
+	mi := &file_jsworker_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramOutput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramOutput) ProtoMessage() {}
+
+func (x *ProgramOutput) ProtoReflect() protoreflect.Message {
+	mi := &file_jsworker_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramOutput.ProtoReflect.Descriptor instead.
+func (*ProgramOutput) Descriptor() ([]byte, []int) {
+	return file_jsworker_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ProgramOutput) GetMessage() isProgramOutput_Message {
+	if x != nil {
+		return x.Message
+	}
+	return nil
+}
+
+func (x *ProgramOutput) GetToolCall() *ProgramToolCall {
+	if x != nil {
+		if x, ok := x.Message.(*ProgramOutput_ToolCall); ok {
+			return x.ToolCall
+		}
+	}
+	return nil
+}
+
+func (x *ProgramOutput) GetResult() *ExecuteResponse {
+	if x != nil {
+		if x, ok := x.Message.(*ProgramOutput_Result); ok {
+			return x.Result
+		}
+	}
+	return nil
+}
+
+type isProgramOutput_Message interface {
+	isProgramOutput_Message()
+}
+
+type ProgramOutput_ToolCall struct {
+	ToolCall *ProgramToolCall `protobuf:"bytes,1,opt,name=tool_call,json=toolCall,proto3,oneof"`
+}
+
+type ProgramOutput_Result struct {
+	Result *ExecuteResponse `protobuf:"bytes,2,opt,name=result,proto3,oneof"`
+}
+
+func (*ProgramOutput_ToolCall) isProgramOutput_Message() {}
+
+func (*ProgramOutput_Result) isProgramOutput_Message() {}
+
+type ProgramToolCall struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CallId        uint32                 `protobuf:"varint,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	ArgumentsJson string                 `protobuf:"bytes,3,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramToolCall) Reset() {
+	*x = ProgramToolCall{}
+	mi := &file_jsworker_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramToolCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramToolCall) ProtoMessage() {}
+
+func (x *ProgramToolCall) ProtoReflect() protoreflect.Message {
+	mi := &file_jsworker_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramToolCall.ProtoReflect.Descriptor instead.
+func (*ProgramToolCall) Descriptor() ([]byte, []int) {
+	return file_jsworker_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ProgramToolCall) GetCallId() uint32 {
+	if x != nil {
+		return x.CallId
+	}
+	return 0
+}
+
+func (x *ProgramToolCall) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ProgramToolCall) GetArgumentsJson() string {
+	if x != nil {
+		return x.ArgumentsJson
+	}
+	return ""
+}
+
+type ProgramToolResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CallId        uint32                 `protobuf:"varint,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	ValueJson     string                 `protobuf:"bytes,2,opt,name=value_json,json=valueJson,proto3" json:"value_json,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProgramToolResult) Reset() {
+	*x = ProgramToolResult{}
+	mi := &file_jsworker_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProgramToolResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProgramToolResult) ProtoMessage() {}
+
+func (x *ProgramToolResult) ProtoReflect() protoreflect.Message {
+	mi := &file_jsworker_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProgramToolResult.ProtoReflect.Descriptor instead.
+func (*ProgramToolResult) Descriptor() ([]byte, []int) {
+	return file_jsworker_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ProgramToolResult) GetCallId() uint32 {
+	if x != nil {
+		return x.CallId
+	}
+	return 0
+}
+
+func (x *ProgramToolResult) GetValueJson() string {
+	if x != nil {
+		return x.ValueJson
+	}
+	return ""
+}
+
+func (x *ProgramToolResult) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 type ExecuteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -35,7 +371,7 @@ type ExecuteRequest struct {
 
 func (x *ExecuteRequest) Reset() {
 	*x = ExecuteRequest{}
-	mi := &file_jsworker_proto_msgTypes[0]
+	mi := &file_jsworker_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -47,7 +383,7 @@ func (x *ExecuteRequest) String() string {
 func (*ExecuteRequest) ProtoMessage() {}
 
 func (x *ExecuteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_jsworker_proto_msgTypes[0]
+	mi := &file_jsworker_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60,7 +396,7 @@ func (x *ExecuteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteRequest.ProtoReflect.Descriptor instead.
 func (*ExecuteRequest) Descriptor() ([]byte, []int) {
-	return file_jsworker_proto_rawDescGZIP(), []int{0}
+	return file_jsworker_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ExecuteRequest) GetRequestId() string {
@@ -120,7 +456,7 @@ type ExecuteResponse struct {
 
 func (x *ExecuteResponse) Reset() {
 	*x = ExecuteResponse{}
-	mi := &file_jsworker_proto_msgTypes[1]
+	mi := &file_jsworker_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -132,7 +468,7 @@ func (x *ExecuteResponse) String() string {
 func (*ExecuteResponse) ProtoMessage() {}
 
 func (x *ExecuteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_jsworker_proto_msgTypes[1]
+	mi := &file_jsworker_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -145,7 +481,7 @@ func (x *ExecuteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteResponse.ProtoReflect.Descriptor instead.
 func (*ExecuteResponse) Descriptor() ([]byte, []int) {
-	return file_jsworker_proto_rawDescGZIP(), []int{1}
+	return file_jsworker_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ExecuteResponse) GetOk() bool {
@@ -201,7 +537,29 @@ var File_jsworker_proto protoreflect.FileDescriptor
 
 const file_jsworker_proto_rawDesc = "" +
 	"\n" +
-	"\x0ejsworker.proto\x12\x10yuki.jsworker.v1\"\xc0\x01\n" +
+	"\x0ejsworker.proto\x12\x10yuki.jsworker.v1\"m\n" +
+	"\fProgramStart\x12>\n" +
+	"\texecution\x18\x01 \x01(\v2 .yuki.jsworker.v1.ExecuteRequestR\texecution\x12\x1d\n" +
+	"\n" +
+	"tool_names\x18\x02 \x03(\tR\ttoolNames\"\x99\x01\n" +
+	"\fProgramInput\x126\n" +
+	"\x05start\x18\x01 \x01(\v2\x1e.yuki.jsworker.v1.ProgramStartH\x00R\x05start\x12F\n" +
+	"\vtool_result\x18\x02 \x01(\v2#.yuki.jsworker.v1.ProgramToolResultH\x00R\n" +
+	"toolResultB\t\n" +
+	"\amessage\"\x99\x01\n" +
+	"\rProgramOutput\x12@\n" +
+	"\ttool_call\x18\x01 \x01(\v2!.yuki.jsworker.v1.ProgramToolCallH\x00R\btoolCall\x12;\n" +
+	"\x06result\x18\x02 \x01(\v2!.yuki.jsworker.v1.ExecuteResponseH\x00R\x06resultB\t\n" +
+	"\amessage\"e\n" +
+	"\x0fProgramToolCall\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\rR\x06callId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12%\n" +
+	"\x0earguments_json\x18\x03 \x01(\tR\rargumentsJson\"a\n" +
+	"\x11ProgramToolResult\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\rR\x06callId\x12\x1d\n" +
+	"\n" +
+	"value_json\x18\x02 \x01(\tR\tvalueJson\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xc0\x01\n" +
 	"\x0eExecuteRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x17\n" +
@@ -220,9 +578,10 @@ const file_jsworker_proto_rawDesc = "" +
 	"\ttimed_out\x18\x05 \x01(\bR\btimedOut\x12'\n" +
 	"\x0fmemory_exceeded\x18\x06 \x01(\bR\x0ememoryExceeded\x12\x1f\n" +
 	"\vduration_ms\x18\a \x01(\x04R\n" +
-	"durationMs2Z\n" +
+	"durationMs2\xb1\x01\n" +
 	"\bJSWorker\x12N\n" +
-	"\aExecute\x12 .yuki.jsworker.v1.ExecuteRequest\x1a!.yuki.jsworker.v1.ExecuteResponseBCZAgithub.com/AspirinMX/yuki/internal/adapter/jsworker/pb;jsworkerpbb\x06proto3"
+	"\aExecute\x12 .yuki.jsworker.v1.ExecuteRequest\x1a!.yuki.jsworker.v1.ExecuteResponse\x12U\n" +
+	"\x0eExecuteProgram\x12\x1e.yuki.jsworker.v1.ProgramInput\x1a\x1f.yuki.jsworker.v1.ProgramOutput(\x010\x01BCZAgithub.com/AspirinMX/yuki/internal/adapter/jsworker/pb;jsworkerpbb\x06proto3"
 
 var (
 	file_jsworker_proto_rawDescOnce sync.Once
@@ -236,19 +595,31 @@ func file_jsworker_proto_rawDescGZIP() []byte {
 	return file_jsworker_proto_rawDescData
 }
 
-var file_jsworker_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_jsworker_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_jsworker_proto_goTypes = []any{
-	(*ExecuteRequest)(nil),  // 0: yuki.jsworker.v1.ExecuteRequest
-	(*ExecuteResponse)(nil), // 1: yuki.jsworker.v1.ExecuteResponse
+	(*ProgramStart)(nil),      // 0: yuki.jsworker.v1.ProgramStart
+	(*ProgramInput)(nil),      // 1: yuki.jsworker.v1.ProgramInput
+	(*ProgramOutput)(nil),     // 2: yuki.jsworker.v1.ProgramOutput
+	(*ProgramToolCall)(nil),   // 3: yuki.jsworker.v1.ProgramToolCall
+	(*ProgramToolResult)(nil), // 4: yuki.jsworker.v1.ProgramToolResult
+	(*ExecuteRequest)(nil),    // 5: yuki.jsworker.v1.ExecuteRequest
+	(*ExecuteResponse)(nil),   // 6: yuki.jsworker.v1.ExecuteResponse
 }
 var file_jsworker_proto_depIdxs = []int32{
-	0, // 0: yuki.jsworker.v1.JSWorker.Execute:input_type -> yuki.jsworker.v1.ExecuteRequest
-	1, // 1: yuki.jsworker.v1.JSWorker.Execute:output_type -> yuki.jsworker.v1.ExecuteResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	5, // 0: yuki.jsworker.v1.ProgramStart.execution:type_name -> yuki.jsworker.v1.ExecuteRequest
+	0, // 1: yuki.jsworker.v1.ProgramInput.start:type_name -> yuki.jsworker.v1.ProgramStart
+	4, // 2: yuki.jsworker.v1.ProgramInput.tool_result:type_name -> yuki.jsworker.v1.ProgramToolResult
+	3, // 3: yuki.jsworker.v1.ProgramOutput.tool_call:type_name -> yuki.jsworker.v1.ProgramToolCall
+	6, // 4: yuki.jsworker.v1.ProgramOutput.result:type_name -> yuki.jsworker.v1.ExecuteResponse
+	5, // 5: yuki.jsworker.v1.JSWorker.Execute:input_type -> yuki.jsworker.v1.ExecuteRequest
+	1, // 6: yuki.jsworker.v1.JSWorker.ExecuteProgram:input_type -> yuki.jsworker.v1.ProgramInput
+	6, // 7: yuki.jsworker.v1.JSWorker.Execute:output_type -> yuki.jsworker.v1.ExecuteResponse
+	2, // 8: yuki.jsworker.v1.JSWorker.ExecuteProgram:output_type -> yuki.jsworker.v1.ProgramOutput
+	7, // [7:9] is the sub-list for method output_type
+	5, // [5:7] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_jsworker_proto_init() }
@@ -256,13 +627,21 @@ func file_jsworker_proto_init() {
 	if File_jsworker_proto != nil {
 		return
 	}
+	file_jsworker_proto_msgTypes[1].OneofWrappers = []any{
+		(*ProgramInput_Start)(nil),
+		(*ProgramInput_ToolResult)(nil),
+	}
+	file_jsworker_proto_msgTypes[2].OneofWrappers = []any{
+		(*ProgramOutput_ToolCall)(nil),
+		(*ProgramOutput_Result)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_jsworker_proto_rawDesc), len(file_jsworker_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

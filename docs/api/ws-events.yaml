@@ -37,8 +37,10 @@ server_to_client:
   - type: run.failed
   - type: run.cancelled
   - type: run.tool.started
+    description: A direct call or a programmatic subcall started
   - type: run.tool.reviewed
   - type: run.tool.finished
+    description: A direct call or a programmatic subcall finished. The outcome_unknown status indicates an interrupted call whose outcome could not be confirmed.
   - type: working_memory.changed
   - type: assistant.status
     values: [idle, typing, running_tool, compacting]

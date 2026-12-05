@@ -187,12 +187,14 @@ flowchart TD
    - 唯一容量硬约束：当估算输入 Token 达到 `272,000 * 0.80 = 217,600`（可配置）时，**不调用 OpenAI 专有 compact 端点**，自主发一次常规 `POST /v1/responses` 请求总结较早轮次（保留最近 `K` 轮完整交互及配对 `function_call`/`function_call_output`/`reasoning`），写入新 `context_checkpoints(epoch + 1)` 并锚定当前工作记忆基线，然后重新组装上下文。
 4. **Step 4 & Step 5：请求上游 LLM + 流式响应与并发流式工具执行 (`core/agent/runner.go`)**
    - 严格通过 `adapter/openai` 发起 **HTTP POST + SSE**（`store: false`，禁用上游 WS 与 `previous_response_id`，`max_output_tokens <= 128000`，`reasoning.effort` 校验 6 档枚举：`none|low|medium|high|xhigh|max`，携带 `include: ["reasoning.encrypted_content"]` 与 `prompt_cache_key`）。
-   - 消费 SSE 流维持 `assistant.status = typing` 状态灯与 Temporal Heartbeat；每当 `response.output_item.done` 产出完整 `function_call`，**不等 `response.completed` 即刻并发派发执行**：
+   - 消费 SSE 流维持 `assistant.status = typing` 状态灯与 Temporal Heartbeat。关闭 PTC 时，每当 `response.output_item.done` 产出完整 `function_call` 即并发派发执行。
      - **`send_message`（非流式原子发送）**：收到完整参数立即原子分配 `seq` 落库 `messages`，通过 Redis Pub/Sub 推送完整气泡 `message.created` 并对离线移动端发 Expo Push；单步内多次短 `send_message` 逐条秒发，呈现人类连发节奏且零残缺风险。
      - **`safe` 工具**：工作记忆工具、Tavily `web_search` / `web_extract`、定时任务工具、历史时间线读取直接并发执行。
      - **`review_required` 高风险工具**（如外部写操作 MCP）：先经 **Review Agent (`reviewer.go`)** 判定 `{allow, reason}`，拦截则直接把拒绝原因作为 `function_call_output` 返给主 Agent 自主调整。
+   - 启用 PTC 时，先把完整的模型响应、当前 Epoch 和本步上下文引用存入 `agent_program_steps`，再按顺序执行顶层工具调用。流中断时本步尚未执行工具。Temporal 重试使用已保存的响应和已完成的工具结果，避免重新生成或重复执行调用。
 5. **Step 6：全量持久化 (`core/agent/persist.go`)**
    - 单事务落库 `system_reminders`、`tool_calls`（含 Review 结论、耗时、关联 `sent_message_id`）、按序 `context_items`（含加密思维链）与最新 Token 计数。
+   - PTC 的顶层和子调用在执行前登记，完成后立即更新 `tool_calls`。子调用通过 `parent_tool_call_id` 和 `program_call_index` 关联脚本。仅顶层 `run_code` 生成上游 `function_call_output`。本步提交上下文时同步保存步骤结果，以便 Temporal 丢失活动回执后重试。遇到已登记且结果未知的调用时中止步骤，并在运行结束后保留 `outcome_unknown` 供排查。
    - 单轮达到软提醒阈值后进入宽限期，宽限期耗尽时写入系统提示消息并强制终止。默认在第 500 步提醒，宽限 50 步。
    - 若本步有工具调用或收件箱非空，则进入下一轮 Step 1（按需触发 Temporal `ContinueAsNew`）。否则异步触发 **Memory Curator Agent (`curator.go`)** 整理工作记忆，主循环进入空闲等待（15m 休眠退出）。
 
@@ -226,6 +228,8 @@ flowchart TD
 | `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话 |
 | `run_code` | `safe` | 可选的 Deno/V8 Worker。离线加载内置库，每次调用在独立子进程中执行，使用 `export default` 返回 JSON |
 | **MCP 外部工具** | 写操作默认 `review_required` | 多用户隔离挂载外部 MCP Server，高风险写操作过 **Review Agent** |
+
+- **PTC（Programmatic Tool Calling）**。`AGENT_PTC_MODE=mixed` 同时提供直调和 JS 编排，`only` 只向主 Agent 暴露 `run_code`，`off` 保留原来的纯计算接口。有 Worker 时默认启用 `mixed`。Go 根据助手当步可用的工具生成参数说明和 JS `tools` 绑定，经认证的双向 gRPC 与 Rust Worker 通信。每个子调用由 Go 校验参数、权限和风险策略，与其他工具共享运行预算。显式标记为只读的调用最多四个并发，写操作按提交顺序执行。每段脚本最多调用 64 次，单次返回最多 256 KiB，累计最多 2 MiB。显式分配给助手的 MCP 工具可以通过 JS 调用，逐个执行并通过 Review Agent。沙箱 Shell 和浏览器操作使用直调。
 
 - **RustFS 附件**（`adapter/rustfs`、`core/media`）：全量附件预签名分片直传，单文件最大 2 GiB，每个完整分片 16 MiB。原始对象存于 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}`。API 校验 RustFS 返回的分片序号、大小和 ETag 后组装对象，再校验对象总长度并标记上传完成。上传会话有效期为 24 小时，Worker 定期取消过期会话。
 - **图片和原件**：首次需要识图时，API 或 Worker 用 libvips 等比缩小并编码为独立 JPEG。宽和高均不超过 4000 像素。上下文与 `timeline_read` 都提供 `asset_id`。沙箱按该 ID 直接流式下载原始对象并校验长度。历史资产有 SHA-256 时也校验摘要。Web 直传需在 RustFS 的 `RUSTFS_CORS_ALLOWED_ORIGINS` 配置 App 的浏览器来源。公开的 RustFS 端点须保留预签名请求的 Host、路径及查询参数。
@@ -385,10 +389,12 @@ CREATE TABLE tool_calls (
     run_id           UUID REFERENCES agent_runs(id) ON DELETE SET NULL,
     epoch            INT NOT NULL,
     step_no          INT NOT NULL,
-    provider_call_id TEXT NOT NULL,                  -- OpenAI Responses API 的 call_id
+    provider_call_id TEXT NOT NULL,                  -- 上游 call_id，PTC 子调用为空字符串
+    parent_tool_call_id UUID REFERENCES tool_calls(id),
+    program_call_index INT,                          -- 脚本内从 1 开始的调用序号
     tool_name        TEXT NOT NULL,
     arguments        JSONB NOT NULL DEFAULT '{}',
-    status           TEXT NOT NULL,                  -- running | succeeded | failed | blocked_by_reviewer
+    status           TEXT NOT NULL,                  -- running | succeeded | failed | blocked_by_reviewer | outcome_unknown
     review_decision  TEXT NOT NULL DEFAULT 'skipped',-- skipped | allow | deny
     review_reason    TEXT NOT NULL DEFAULT '',
     output_content   TEXT NOT NULL DEFAULT '',

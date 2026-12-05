@@ -26,10 +26,11 @@ type scheduleCreateTool struct {
 
 func (t *scheduleCreateTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "schedule_create",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Create a recurring cron, fixed-interval, or one-shot reminder/proactive task for this assistant (backed by Temporal Schedules).",
+		Name:          "schedule_create",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Create a recurring cron, fixed-interval, or one-shot reminder/proactive task for this assistant (backed by Temporal Schedules).",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -90,11 +91,12 @@ type scheduleListTool struct {
 
 func (t *scheduleListTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "schedule_list",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "List all active and paused schedules configured for this assistant.",
-		Parameters:  json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		Name:          "schedule_list",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "List all active and paused schedules configured for this assistant.",
+		Parameters:    json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 	}
 }
 
@@ -113,10 +115,11 @@ type scheduleDeleteTool struct {
 
 func (t *scheduleDeleteTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "schedule_delete",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Delete an existing schedule by schedule_id.",
+		Name:          "schedule_delete",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Delete an existing schedule by schedule_id.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {

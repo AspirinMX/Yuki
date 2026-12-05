@@ -1,5 +1,6 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=bundled/modules.rs");
+    println!("cargo:rerun-if-changed=src/program_bindings.js");
     if !std::path::Path::new("bundled/modules.rs").is_file() {
         return Err(
             "Build the bundled libraries with npm ci --ignore-scripts and npm run build".into(),

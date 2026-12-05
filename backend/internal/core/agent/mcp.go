@@ -283,11 +283,12 @@ func (t *mcpDynamicTool) Spec() ToolSpec {
 		params = json.RawMessage(`{"type":"object","properties":{}}`)
 	}
 	return ToolSpec{
-		Name:        fmt.Sprintf("mcp_%s_%s", sanitizeToolSlug(t.srv.Name), sanitizeToolSlug(t.desc.Name)),
-		Description: fmt.Sprintf("[MCP:%s] %s", t.srv.Name, t.desc.Description),
-		Parameters:  params,
-		Risk:        t.risk,
-		Source:      "mcp:" + t.srv.Name,
+		Name:          fmt.Sprintf("mcp_%s_%s", sanitizeToolSlug(t.srv.Name), sanitizeToolSlug(t.desc.Name)),
+		Description:   fmt.Sprintf("[MCP:%s] %s", t.srv.Name, t.desc.Description),
+		Parameters:    params,
+		Risk:          t.risk,
+		Source:        "mcp:" + t.srv.Name,
+		ProgramAccess: ProgramSerial,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/codeexec"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
@@ -47,13 +48,35 @@ type Store interface {
 
 // PersistStepBatch bundles all step artifacts written atomically in Step 6.
 type PersistStepBatch struct {
-	RunID        uuid.UUID
-	StepNo       int
-	SoftWarnedAt *int
-	Usage        LLMUsage
-	Reminder     *SystemReminderRecord
-	ToolCalls    []ToolCallRecord
-	ContextItems []ContextItem
+	RunID         uuid.UUID
+	StepNo        int
+	SoftWarnedAt  *int
+	Usage         LLMUsage
+	Reminder      *SystemReminderRecord
+	ToolCalls     []ToolCallRecord
+	ContextItems  []ContextItem
+	ProgramResult *StepResult
+}
+
+// ProgramPlan stores the provider response before any tools in the step are dispatched.
+type ProgramPlan struct {
+	Mode       PTCMode
+	Epoch      int
+	Compacted  bool
+	RecentGoal string
+	Response   LLMResponse
+	Reminder   ReminderBuildResult
+	Completed  *StepResult
+}
+
+type ProgramJournal interface {
+	LoadProgramPlan(ctx context.Context, in StepInput) (*ProgramPlan, error)
+	SaveProgramPlan(ctx context.Context, in StepInput, plan ProgramPlan) (ProgramPlan, error)
+	// ReserveToolCall returns the prior record if the call was already reserved. Otherwise
+	// it inserts the running record and returns its zero-based index in the run.
+	ReserveToolCall(ctx context.Context, call ToolCallRecord) (previous *ToolCallRecord, index int, err error)
+	CompleteToolCall(ctx context.Context, call ToolCallRecord) error
+	CountPriorToolCalls(ctx context.Context, assistantID, runID uuid.UUID, stepNo int) (int, error)
 }
 
 // LLMClient communicates exclusively with OpenAI Responses API over HTTP POST + SSE.
@@ -177,6 +200,7 @@ type ToolExecContext struct {
 	StepNo      int
 	ToolCallID  uuid.UUID
 	Assistant   chat.Assistant
+	Program     *codeexec.Program // Set solely when dispatching a top-level run_code call.
 }
 
 // InspectAssetRef queues an uploaded image asset_id returned by media_inspect

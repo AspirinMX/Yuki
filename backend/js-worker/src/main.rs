@@ -2,6 +2,7 @@ mod pb {
     tonic::include_proto!("yuki.jsworker.v1");
 }
 
+mod program;
 mod runtime;
 mod worker;
 
@@ -40,7 +41,7 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     if args.next().as_deref() == Some(EXECUTE_SCRIPT) {
         let heap_mb = args.next().context("missing child heap limit")?.parse()?;
-        return runtime::run_child(heap_mb);
+        return runtime::run_child(heap_mb, args.next().as_deref() == Some("--with-tools"));
     }
 
     tracing_subscriber::fmt()

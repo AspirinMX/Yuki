@@ -31,10 +31,11 @@ type wmCreateSectionTool struct {
 
 func (t *wmCreateSectionTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "working_memory_create_section",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Create a new logical section in the assistant's sectioned working memory.",
+		Name:          "working_memory_create_section",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Create a new logical section in the assistant's sectioned working memory.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -83,10 +84,11 @@ type wmAddEntryTool struct {
 
 func (t *wmAddEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "working_memory_add_entry",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Add (or upsert by entry_key) one concise working memory entry under an existing section.",
+		Name:          "working_memory_add_entry",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Add (or upsert by entry_key) one concise working memory entry under an existing section.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -135,10 +137,11 @@ type wmUpdateEntryTool struct {
 
 func (t *wmUpdateEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "working_memory_update_entry",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Update the content of an existing working memory entry by entry_id.",
+		Name:          "working_memory_update_entry",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Update the content of an existing working memory entry by entry_id.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -188,10 +191,11 @@ type wmDeleteEntryTool struct {
 
 func (t *wmDeleteEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "working_memory_delete_entry",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Delete an obsolete working memory entry by entry_id.",
+		Name:          "working_memory_delete_entry",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Delete an obsolete working memory entry by entry_id.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -235,11 +239,12 @@ type wmReadAllTool struct {
 
 func (t *wmReadAllTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "working_memory_read_all",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Read the complete sectioned working memory tree on demand when you need to inspect or reconcile all entries.",
-		Parameters:  json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		Name:          "working_memory_read_all",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Read the complete sectioned working memory tree on demand when you need to inspect or reconcile all entries.",
+		Parameters:    json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 	}
 }
 

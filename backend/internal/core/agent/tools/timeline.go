@@ -21,10 +21,11 @@ func NewTimelineReadTool(chatSvc agent.ChatService) *TimelineReadTool {
 
 func (t *TimelineReadTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "timeline_read",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Read historical chat messages from this assistant's continuous timeline by inclusive sequence range [from_seq, to_seq], with attachment IDs for sandbox_file_import.",
+		Name:          "timeline_read",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Read historical chat messages from this assistant's continuous timeline by inclusive sequence range [from_seq, to_seq], with attachment IDs for sandbox_file_import.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {

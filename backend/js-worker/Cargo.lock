@@ -9473,6 +9473,7 @@ dependencies = [
  "subtle",
  "sys_traits",
  "tokio",
+ "tokio-stream",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",

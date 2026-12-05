@@ -178,10 +178,11 @@ type sbxFileReadTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileReadTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_read",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "Read a UTF-8 file from the sandbox /workspace with optional 1-based line range and full-file SHA-256.",
+		Name:          "sandbox_file_read",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "Read a UTF-8 file from the sandbox /workspace with optional 1-based line range and full-file SHA-256.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -216,10 +217,11 @@ type sbxFileListTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileListTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_list",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "List files and directories inside the sandbox /workspace with optional glob filter.",
+		Name:          "sandbox_file_list",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "List files and directories inside the sandbox /workspace with optional glob filter.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -249,10 +251,11 @@ type sbxFileWriteTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileWriteTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_write",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "Create or atomically overwrite a file inside the sandbox /workspace.",
+		Name:          "sandbox_file_write",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "Create or atomically overwrite a file inside the sandbox /workspace.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -285,10 +288,11 @@ type sbxFileEditTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileEditTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_edit",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "Apply exact unique search-and-replace edits to a file in the sandbox /workspace (supports optional expected_sha256 optimistic lock).",
+		Name:          "sandbox_file_edit",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "Apply exact unique search-and-replace edits to a file in the sandbox /workspace (supports optional expected_sha256 optimistic lock).",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -335,10 +339,11 @@ type sbxFileImportTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileImportTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_import",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "Securely import a user-owned RustFS file (by asset_id) into the sandbox /workspace via short-lived presigned URL.",
+		Name:          "sandbox_file_import",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "Securely import a user-owned RustFS file (by asset_id) into the sandbox /workspace via short-lived presigned URL.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -375,10 +380,11 @@ type sbxFileExportTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileExportTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "sandbox_file_export",
-		Risk:        agent.RiskSafe,
-		Source:      "sandbox",
-		Description: "Export a file generated inside the sandbox /workspace to RustFS and return its new asset_id (which can be sent to the user via send_message).",
+		Name:          "sandbox_file_export",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "sandbox",
+		Description:   "Export a file generated inside the sandbox /workspace to RustFS and return its new asset_id (which can be sent to the user via send_message).",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {

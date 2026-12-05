@@ -8,6 +8,38 @@ option go_package = "github.com/AspirinMX/yuki/internal/adapter/jsworker/pb;jswo
 // Programs may use the bundled modules and standard computation APIs.
 service JSWorker {
   rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+  rpc ExecuteProgram(stream ProgramInput) returns (stream ProgramOutput);
+}
+
+message ProgramStart {
+  ExecuteRequest execution = 1;
+  repeated string tool_names = 2;
+}
+
+message ProgramInput {
+  oneof message {
+    ProgramStart start = 1;
+    ProgramToolResult tool_result = 2;
+  }
+}
+
+message ProgramOutput {
+  oneof message {
+    ProgramToolCall tool_call = 1;
+    ExecuteResponse result = 2;
+  }
+}
+
+message ProgramToolCall {
+  uint32 call_id = 1;
+  string name = 2;
+  string arguments_json = 3;
+}
+
+message ProgramToolResult {
+  uint32 call_id = 1;
+  string value_json = 2;
+  string error = 3;
 }
 
 message ExecuteRequest {

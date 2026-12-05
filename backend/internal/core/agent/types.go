@@ -51,12 +51,28 @@ const (
 
 // ToolSpec defines a function tool schema exposed to OpenAI Responses API.
 type ToolSpec struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
-	Risk        ToolRisk        `json:"risk"`
-	Source      string          `json:"source,omitempty"` // builtin | tavily | mcp
+	Name          string          `json:"name"`
+	Description   string          `json:"description"`
+	Parameters    json.RawMessage `json:"parameters"`
+	Risk          ToolRisk        `json:"risk"`
+	Source        string          `json:"source,omitempty"` // builtin | tavily | mcp
+	ProgramAccess ProgramAccess   `json:"-"`
 }
+
+type ProgramAccess string
+
+const (
+	ProgramRead   ProgramAccess = "read"
+	ProgramSerial ProgramAccess = "serial"
+)
+
+type PTCMode string
+
+const (
+	PTCOff   PTCMode = "off"
+	PTCMixed PTCMode = "mixed"
+	PTCOnly  PTCMode = "only"
+)
 
 // LLMRequest is the canonical outbound request to POST /v1/responses (HTTP POST + SSE only).
 type LLMRequest struct {
@@ -153,23 +169,26 @@ type SystemReminderRecord struct {
 
 // ToolCallRecord is a first-class persisted row in tool_calls.
 type ToolCallRecord struct {
-	ID             uuid.UUID       `json:"id"`
-	UserID         uuid.UUID       `json:"user_id"`
-	AssistantID    uuid.UUID       `json:"assistant_id"`
-	RunID          *uuid.UUID      `json:"run_id,omitempty"`
-	Epoch          int             `json:"epoch"`
-	StepNo         int             `json:"step_no"`
-	ProviderCallID string          `json:"provider_call_id"`
-	ToolName       string          `json:"tool_name"`
-	Arguments      json.RawMessage `json:"arguments"`
-	Status         string          `json:"status"`          // running | succeeded | failed | blocked_by_reviewer
-	ReviewDecision string          `json:"review_decision"` // skipped | allow | deny
-	ReviewReason   string          `json:"review_reason"`
-	OutputContent  string          `json:"output_content"`
-	SentMessageID  *uuid.UUID      `json:"sent_message_id,omitempty"`
-	DurationMS     int             `json:"duration_ms"`
-	StartedAt      time.Time       `json:"started_at"`
-	FinishedAt     *time.Time      `json:"finished_at,omitempty"`
+	ID               uuid.UUID         `json:"id"`
+	UserID           uuid.UUID         `json:"user_id"`
+	AssistantID      uuid.UUID         `json:"assistant_id"`
+	RunID            *uuid.UUID        `json:"run_id,omitempty"`
+	Epoch            int               `json:"epoch"`
+	StepNo           int               `json:"step_no"`
+	ProviderCallID   string            `json:"provider_call_id"`
+	ParentToolCallID *uuid.UUID        `json:"parent_tool_call_id,omitempty"`
+	ProgramCallIndex *uint32           `json:"program_call_index,omitempty"`
+	ToolName         string            `json:"tool_name"`
+	Arguments        json.RawMessage   `json:"arguments"`
+	Status           string            `json:"status"`          // running | succeeded | failed | blocked_by_reviewer | outcome_unknown
+	ReviewDecision   string            `json:"review_decision"` // skipped | allow | deny
+	ReviewReason     string            `json:"review_reason"`
+	OutputContent    string            `json:"output_content"`
+	SentMessageID    *uuid.UUID        `json:"sent_message_id,omitempty"`
+	DurationMS       int               `json:"duration_ms"`
+	StartedAt        time.Time         `json:"started_at"`
+	FinishedAt       *time.Time        `json:"finished_at,omitempty"`
+	InspectAssets    []InspectAssetRef `json:"-"`
 }
 
 // ContextItem is one persisted chronological entry in context_items for deterministic L0 replay.

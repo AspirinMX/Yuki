@@ -21,6 +21,22 @@ components:
       required: true
       schema: { type: string, format: uuid }
   schemas:
+    ToolCallTrace:
+      type: object
+      required: [id, provider_call_id, tool_name, status]
+      properties:
+        id: { type: string, format: uuid }
+        provider_call_id: { type: string, description: Empty for a programmatic subcall }
+        parent_tool_call_id: { type: string, format: uuid, description: Parent run_code call for a programmatic subcall }
+        program_call_index: { type: integer, minimum: 1, description: Submission order within the parent program }
+        tool_name: { type: string }
+        status: { type: string, enum: [running, succeeded, failed, blocked_by_reviewer, outcome_unknown] }
+    RunTrace:
+      type: object
+      properties:
+        tool_calls:
+          type: [array, 'null']
+          items: { $ref: '#/components/schemas/ToolCallTrace' }
     MediaAsset:
       type: object
       required: [id, user_id, filename, mime_type, size_bytes, upload_status, created_at]
@@ -221,7 +237,12 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Inspect persisted system_reminders and tool_calls for a run
-      responses: { "200": { description: Run trace } }
+      responses:
+        "200":
+          description: Run trace, including programmatic subcalls
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunTrace' }
   /api/v1/runs/{run_id}/cancel:
     post:
       security: [{ bearerAuth: [] }]
@@ -421,12 +442,27 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Inspect full run trace including system_reminders and tool_calls (admin)
-      responses: { "200": { description: Run trace } }
+      responses:
+        "200":
+          description: Run trace, including programmatic subcalls
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunTrace' }
   /api/v1/admin/tool-calls:
     get:
       security: [{ bearerAuth: [] }]
       summary: Audit tool calls and Review Agent allow/deny decisions (admin)
-      responses: { "200": { description: Tool call list } }
+      responses:
+        "200":
+          description: Tool call list, including programmatic subcalls
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: [array, 'null']
+                    items: { $ref: '#/components/schemas/ToolCallTrace' }
   /api/v1/admin/settings:
     get:
       security: [{ bearerAuth: [] }]

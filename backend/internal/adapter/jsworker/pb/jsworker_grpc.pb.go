@@ -19,7 +19,8 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	JSWorker_Execute_FullMethodName = "/yuki.jsworker.v1.JSWorker/Execute"
+	JSWorker_Execute_FullMethodName        = "/yuki.jsworker.v1.JSWorker/Execute"
+	JSWorker_ExecuteProgram_FullMethodName = "/yuki.jsworker.v1.JSWorker/ExecuteProgram"
 )
 
 // JSWorkerClient is the client API for JSWorker service.
@@ -30,6 +31,7 @@ const (
 // Programs may use the bundled modules and standard computation APIs.
 type JSWorkerClient interface {
 	Execute(ctx context.Context, in *ExecuteRequest, opts ...grpc.CallOption) (*ExecuteResponse, error)
+	ExecuteProgram(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProgramInput, ProgramOutput], error)
 }
 
 type jSWorkerClient struct {
@@ -50,6 +52,19 @@ func (c *jSWorkerClient) Execute(ctx context.Context, in *ExecuteRequest, opts .
 	return out, nil
 }
 
+func (c *jSWorkerClient) ExecuteProgram(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProgramInput, ProgramOutput], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &JSWorker_ServiceDesc.Streams[0], JSWorker_ExecuteProgram_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ProgramInput, ProgramOutput]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type JSWorker_ExecuteProgramClient = grpc.BidiStreamingClient[ProgramInput, ProgramOutput]
+
 // JSWorkerServer is the server API for JSWorker service.
 // All implementations must embed UnimplementedJSWorkerServer
 // for forward compatibility.
@@ -58,6 +73,7 @@ func (c *jSWorkerClient) Execute(ctx context.Context, in *ExecuteRequest, opts .
 // Programs may use the bundled modules and standard computation APIs.
 type JSWorkerServer interface {
 	Execute(context.Context, *ExecuteRequest) (*ExecuteResponse, error)
+	ExecuteProgram(grpc.BidiStreamingServer[ProgramInput, ProgramOutput]) error
 	mustEmbedUnimplementedJSWorkerServer()
 }
 
@@ -70,6 +86,9 @@ type UnimplementedJSWorkerServer struct{}
 
 func (UnimplementedJSWorkerServer) Execute(context.Context, *ExecuteRequest) (*ExecuteResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Execute not implemented")
+}
+func (UnimplementedJSWorkerServer) ExecuteProgram(grpc.BidiStreamingServer[ProgramInput, ProgramOutput]) error {
+	return status.Errorf(codes.Unimplemented, "method ExecuteProgram not implemented")
 }
 func (UnimplementedJSWorkerServer) mustEmbedUnimplementedJSWorkerServer() {}
 func (UnimplementedJSWorkerServer) testEmbeddedByValue()                  {}
@@ -110,6 +129,13 @@ func _JSWorker_Execute_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _JSWorker_ExecuteProgram_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(JSWorkerServer).ExecuteProgram(&grpc.GenericServerStream[ProgramInput, ProgramOutput]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type JSWorker_ExecuteProgramServer = grpc.BidiStreamingServer[ProgramInput, ProgramOutput]
+
 // JSWorker_ServiceDesc is the grpc.ServiceDesc for JSWorker service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -122,6 +148,13 @@ var JSWorker_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _JSWorker_Execute_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "ExecuteProgram",
+			Handler:       _JSWorker_ExecuteProgram_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "jsworker.proto",
 }

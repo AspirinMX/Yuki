@@ -20,6 +20,7 @@ func (e *Engine) persistStep(
 	softWarnedAt *int,
 	rem ReminderBuildResult,
 	execRes stepExecutionResult,
+	result StepResult,
 ) error {
 	now := e.nowFunc().UTC()
 	userID := assembled.Assistant.UserID
@@ -154,7 +155,7 @@ func (e *Engine) persistStep(
 		})
 	}
 
-	return e.store.PersistStep(ctx, PersistStepBatch{
+	batch := PersistStepBatch{
 		RunID:        runID,
 		StepNo:       stepNo,
 		SoftWarnedAt: softWarnedAt,
@@ -162,5 +163,9 @@ func (e *Engine) persistStep(
 		Reminder:     rem.ReminderRecord,
 		ToolCalls:    execRes.ToolCalls,
 		ContextItems: contextItems,
-	})
+	}
+	if execRes.Plan != nil {
+		batch.ProgramResult = &result
+	}
+	return e.store.PersistStep(ctx, batch)
 }

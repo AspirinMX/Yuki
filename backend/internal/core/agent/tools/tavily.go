@@ -35,10 +35,11 @@ type webSearchTool struct {
 
 func (t *webSearchTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "web_search",
-		Risk:        agent.RiskSafe,
-		Source:      "tavily",
-		Description: "Search the live web using Tavily Search for up-to-date information, news, documentation, or facts.",
+		Name:          "web_search",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "tavily",
+		Description:   "Search the live web using Tavily Search for up-to-date information, news, documentation, or facts.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -75,9 +76,10 @@ type webExtractTool struct {
 
 func (t *webExtractTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "web_extract",
-		Risk:   agent.RiskSafe,
-		Source: "tavily",
+		Name:          "web_extract",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "tavily",
 		Description: "Extract clean readable content from 1 to 5 specific web page URLs using Tavily Extract. " +
 			"Set save_to_archive=true to also persist extracted pages into the L3 archive knowledge base.",
 		Parameters: json.RawMessage(`{

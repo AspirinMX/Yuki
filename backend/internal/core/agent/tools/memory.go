@@ -53,9 +53,10 @@ type episodicSearchTool struct {
 
 func (t *episodicSearchTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "episodic_memory_search",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "episodic_memory_search",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Search long-term episodic memories (distilled facts, preferences, decisions, experiences) " +
 			"using hybrid BM25 + semantic vector retrieval. Use whenever prior user context or decisions may help.",
 		Parameters: json.RawMessage(`{
@@ -119,9 +120,10 @@ type episodicRecordTool struct {
 
 func (t *episodicRecordTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "episodic_memory_record",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "episodic_memory_record",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Record a concise, self-contained long-term episodic memory (fact, preference, decision, or lesson). " +
 			"Pass supersedes_id when replacing an outdated memory.",
 		Parameters: json.RawMessage(`{
@@ -186,10 +188,11 @@ type episodicInvalidateTool struct {
 
 func (t *episodicInvalidateTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:        "episodic_memory_invalidate",
-		Risk:        agent.RiskSafe,
-		Source:      "builtin",
-		Description: "Mark an obsolete episodic memory invalid so it no longer appears in active search results.",
+		Name:          "episodic_memory_invalidate",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
+		Description:   "Mark an obsolete episodic memory invalid so it no longer appears in active search results.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -231,9 +234,10 @@ type archiveSearchTool struct {
 
 func (t *archiveSearchTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "archive_search",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "archive_search",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Search the verbatim L3 archive knowledge base (historical chat segments, uploaded docs/code, " +
 			"web snapshots, and extracted image/PDF content) with optional neighbor chunk expansion.",
 		Parameters: json.RawMessage(`{
@@ -295,9 +299,10 @@ type mediaInspectTool struct {
 
 func (t *mediaInspectTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "media_inspect",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "media_inspect",
+		ProgramAccess: agent.ProgramSerial,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Load a user image from RustFS by asset_id into the next step as a Base64 " +
 			"multimodal input so you can examine a backend-rendered visual preview. Use sandbox_file_import to open the original.",
 		Parameters: json.RawMessage(`{

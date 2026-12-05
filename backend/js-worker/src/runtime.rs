@@ -25,6 +25,10 @@ use deno_runtime::worker::{MainWorker, WorkerOptions, WorkerServiceOptions};
 use serde::{Deserialize, Serialize};
 use sys_traits::impls::RealSys;
 
+use crate::program::{
+    self, ChildOutput, ChildProgram, ToolBridge, op_program_tool, op_program_tool_names,
+};
+
 const PROGRAM: &str = "yuki:run_code";
 const INITIALIZER: &str = "yuki:initialize";
 const PACKAGE_SCHEME: &str = "yuki-package:";
@@ -172,19 +176,29 @@ fn op_capture_log(state: &mut OpState, #[string] text: &str, is_err: bool) {
 
 deno_core::extension!(
     yuki_execution,
+    ops = [op_program_tool, op_program_tool_names],
+    esm_entry_point = "ext:yuki_execution/program_bindings.js",
+    esm = [dir "src", "program_bindings.js"],
+    options = { bridge: Option<ToolBridge> },
     middleware = |op| match op.name {
         "op_print" => op.with_implementation_from(&op_capture_log()),
         "op_exit" | "op_process_abort" | "op_create_worker" | "op_node_process_kill" =>
             op.disable(),
         _ => op,
     },
-    state = |state| state.put(Logs::default()),
+    state = |state, options| {
+        state.put(Logs::default());
+        if let Some(bridge) = options.bridge {
+            state.put(bridge);
+        }
+    },
 );
 
 fn worker(
     main: &ModuleSpecifier,
     max_heap_bytes: usize,
     modules: Rc<BundledModules>,
+    bridge: Option<ToolBridge>,
 ) -> Result<MainWorker> {
     let null = File::options().read(true).write(true).open("/dev/null")?;
     let stdio = Stdio {
@@ -218,7 +232,7 @@ fn worker(
         main,
         services,
         WorkerOptions {
-            extensions: vec![yuki_execution::init()],
+            extensions: vec![yuki_execution::init(bridge)],
             create_params: Some(v8::Isolate::create_params().heap_limits(0, max_heap_bytes)),
             stdio,
             ..Default::default()
@@ -231,6 +245,7 @@ async fn run_module(
     modules: &BundledModules,
     main: &ModuleSpecifier,
     code: ModuleCodeString,
+    with_tools: bool,
 ) -> Result<String> {
     // Node's official implementations read runtime metadata while initializing.
     // Evaluate the allowed ones before removing those globals from user code.
@@ -264,6 +279,10 @@ async fn run_module(
     let result = runtime
         .with_event_loop_promise(resolved, Default::default())
         .await?;
+    if with_tools {
+        // Complete any submitted calls before returning the final response.
+        runtime.run_event_loop(Default::default()).await?;
+    }
     deno_core::scope!(scope, runtime);
     let result = v8::Local::new(scope, result);
     if result.is_undefined() {
@@ -277,7 +296,11 @@ async fn run_module(
     Ok(json.to_rust_string_lossy(scope))
 }
 
-async fn execute(code: String, max_heap_bytes: usize) -> Result<ExecOutcome> {
+async fn execute(
+    code: String,
+    max_heap_bytes: usize,
+    bridge: Option<ToolBridge>,
+) -> Result<ExecOutcome> {
     let main = ModuleSpecifier::parse(PROGRAM)?;
     let code: Arc<str> = code.into();
     if let Err(err) = validate_static_imports(&main, code.clone()) {
@@ -287,7 +310,8 @@ async fn execute(code: String, max_heap_bytes: usize) -> Result<ExecOutcome> {
         });
     }
     let modules = Rc::new(BundledModules::default());
-    let mut worker = worker(&main, max_heap_bytes, modules.clone())?;
+    let with_tools = bridge.is_some();
+    let mut worker = worker(&main, max_heap_bytes, modules.clone(), bridge)?;
     let limit_hit = Arc::new(AtomicBool::new(false));
     let isolate = worker.js_runtime.v8_isolate().thread_safe_handle();
     let flag = limit_hit.clone();
@@ -299,7 +323,7 @@ async fn execute(code: String, max_heap_bytes: usize) -> Result<ExecOutcome> {
             limit.saturating_add(8 * 1024 * 1024)
         });
 
-    let result = run_module(&mut worker, &modules, &main, code.into()).await;
+    let result = run_module(&mut worker, &modules, &main, code.into(), with_tools).await;
     let mut storage = worker.js_runtime.op_state().borrow_mut().take::<Logs>();
     let memory_exceeded = limit_hit.load(Ordering::Relaxed);
     let (result_json, error) = match result {
@@ -323,15 +347,26 @@ async fn execute(code: String, max_heap_bytes: usize) -> Result<ExecOutcome> {
     })
 }
 
-pub fn run_child(heap_mb: usize) -> Result<()> {
-    let mut code = String::new();
-    std::io::stdin().read_to_string(&mut code)?;
+pub fn run_child(heap_mb: usize, with_tools: bool) -> Result<()> {
+    let mut input = std::io::stdin();
+    let (code, tools) = if with_tools {
+        let program: ChildProgram = program::read_blocking(&mut input)?;
+        let bridge = ToolBridge::new(input, &program.tool_names)?;
+        (program.code, Some(bridge))
+    } else {
+        let mut code = String::new();
+        input.read_to_string(&mut code)?;
+        (code, None)
+    };
     JsRuntime::init_platform(Some(v8::new_default_platform(1, false).make_shared()));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .max_blocking_threads(2)
         .enable_all()
         .build()?;
-    let outcome = runtime.block_on(execute(code, heap_mb * 1024 * 1024))?;
+    let outcome = runtime.block_on(execute(code, heap_mb * 1024 * 1024, tools))?;
+    if with_tools {
+        return program::write_blocking(&ChildOutput::Finish(outcome));
+    }
     let mut output = std::io::stdout().lock();
     serde_json::to_writer(&mut output, &outcome)?;
     output.flush()?;

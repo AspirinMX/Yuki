@@ -55,7 +55,13 @@ func (t *runCodeTool) Execute(ctx context.Context, execCtx agent.ToolExecContext
 		return fail(err)
 	}
 	timeout := time.Duration(in.TimeoutMS) * time.Millisecond
-	res, err := t.svc.Execute(ctx, execCtx.UserID, execCtx.AssistantID, in.Code, in.Description, timeout)
+	var res codeexec.Result
+	var err error
+	if execCtx.Program == nil {
+		res, err = t.svc.Execute(ctx, execCtx.UserID, execCtx.AssistantID, in.Code, in.Description, timeout)
+	} else {
+		res, err = t.svc.ExecuteProgram(ctx, execCtx.UserID, execCtx.AssistantID, in.Code, in.Description, timeout, *execCtx.Program)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -65,7 +71,7 @@ func (t *runCodeTool) Execute(ctx context.Context, execCtx agent.ToolExecContext
 		"timed_out":       res.TimedOut,
 		"memory_exceeded": res.MemoryExceeded,
 	}
-	if len(res.Logs) > 0 {
+	if execCtx.Program == nil && len(res.Logs) > 0 {
 		payload["logs"] = res.Logs
 	}
 	if json.Valid([]byte(res.ResultJSON)) {

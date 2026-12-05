@@ -22,9 +22,10 @@ func NewHotNewsTool(fetcher proactive.NewsFetcher) *HotNewsTool {
 
 func (t *HotNewsTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:   "fetch_hot_news",
-		Risk:   agent.RiskSafe,
-		Source: "builtin",
+		Name:          "fetch_hot_news",
+		ProgramAccess: agent.ProgramRead,
+		Risk:          agent.RiskSafe,
+		Source:        "builtin",
 		Description: "Fetch live trending news and hot discussions from Yuki's built-in shared NewsNow service (free, Redis-cached). " +
 			"Always prefer this tool over web_search when the user asks about today's hot news, tech/finance headlines, or interesting stories.",
 		Parameters: json.RawMessage(`{
