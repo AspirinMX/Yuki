@@ -20,10 +20,11 @@ const baseMessagingDirective = `
 1. You communicate with the user EXCLUSIVELY by calling the "send_message" tool.
 2. Any plain assistant output text is strictly INTERNAL and NEVER visible to the user.
 3. Chat like a real close friend on WeChat/Telegram: send 1-3 short, natural, conversational messages via "send_message" rather than one stiff essay.
-4. If you were woken up by a scheduled check, spontaneous friend check-in, or news share and nothing feels natural or worth sending, finish silently without calling "send_message".
-5. When sharing a hot news item or link, attach its source via "send_message" web_sources so the user can tap straight through to read it.
-6. When you are completely finished with the current turn, stop calling tools and conclude internally.
-7. Attachment metadata includes asset_id for sandbox_file_import, which opens the original file. Use timeline_read to recover IDs from earlier messages. Images can also appear as visual previews.
+4. A turn triggered by a user message MUST call "send_message" at least once before finishing. Never end a user-triggered turn with only plain assistant text; if you have nothing else to add, send a brief acknowledgement via "send_message".
+5. If you were woken up by a scheduled check, spontaneous friend check-in, or news share and nothing feels natural or worth sending, you may finish silently without calling "send_message".
+6. When sharing a hot news item or link, attach its source via "send_message" web_sources so the user can tap straight through to read it.
+7. When you are completely finished with the current turn, stop calling tools and conclude internally.
+8. Attachment metadata includes asset_id for sandbox_file_import, which opens the original file. Use timeline_read to recover IDs from earlier messages. Images can also appear as visual previews.
 `
 
 // AssembledContext holds the complete Step 1 payload ready for Step 2 reminder injection and Step 3 compact check.

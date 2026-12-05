@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -316,6 +317,29 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	execRes, err := e.runStreamAndTools(ctx, assembled, in, plan, compacted, rem, finalInput, onHeartbeat)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("step 4-5 run llm & tools: %w", err)
+	}
+
+	// Fallback: some models return a normal final answer as output_text instead of
+	// calling the send_message tool. For a user-triggered run, deliver that final
+	// answer once if no send_message succeeded in this run so it is not silently lost.
+	if len(execRes.ToolCalls) == 0 {
+		if trace, traceErr := e.store.GetRunTrace(ctx, in.UserID, in.RunID); traceErr == nil && trace.Run.TriggerType == "user_message" {
+			sent := false
+			for _, tc := range trace.ToolCalls {
+				if tc.ToolName == "send_message" && tc.Status == "succeeded" {
+					sent = true
+					break
+				}
+			}
+			if !sent {
+				if text := strings.TrimSpace(extractAssistantText(execRes.Response.OutputItems)); text != "" {
+					rID := in.RunID
+					if _, msgErr := e.chat.CreateAssistantMessage(ctx, in.UserID, in.AssistantID, &rID, nil, text, nil, nil); msgErr != nil {
+						return StepResult{}, fmt.Errorf("fallback final answer: %w", msgErr)
+					}
+				}
+			}
+		}
 	}
 
 	if execRes.Plan != nil {
