@@ -19,7 +19,21 @@ func TestLoadConfigDefaultsAndValidation(t *testing.T) {
 	require.Equal(t, domain.ReasoningMedium, cfg.OpenAIReasoningEffort)
 	require.Equal(t, 500, cfg.AgentSoftStepWarn)
 	require.Equal(t, 50, cfg.AgentHardStepGrace)
+	require.Empty(t, cfg.SandboxEgressSocks5Addr)
+	require.Equal(t, 1080, cfg.SandboxEgressSocks5Port)
+	require.Equal(t, "udp", cfg.SandboxEgressSocks5UDPMode)
+	require.Equal(t, "mapdns", cfg.SandboxEgressDNSMode)
+	require.Empty(t, cfg.XrayAPIAddr)
 
+	t.Setenv("SANDBOX_EGRESS_SOCKS5_ADDR", "not-an-ip")
+	_, err = app.LoadConfig()
+	require.Error(t, err)
+
+	t.Setenv("SANDBOX_EGRESS_SOCKS5_ADDR", "198.18.0.5")
+	_, err = app.LoadConfig()
+	require.Error(t, err)
+
+	t.Setenv("SANDBOX_EGRESS_SOCKS5_ADDR", "")
 	t.Setenv("OPENAI_REASONING_EFFORT", "invalid")
 	_, err = app.LoadConfig()
 	require.Error(t, err)

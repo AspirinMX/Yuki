@@ -19,7 +19,7 @@ type auditRiskHandler struct {
 
 // listControlPlaneAuditLogs serves GET /api/v1/admin/audit-logs directly from PostgreSQL audit_events.
 // By design, the Admin Console queries ONLY low-frequency control-plane security audit events here;
-// high-volume telemetry (LLM raw requests, Xray egress, sandbox calls, SELinux/Tool AVC) flows to
+// high-volume telemetry (LLM raw requests, external Xray egress, sandbox calls, SELinux/Tool AVC) flows to
 // ClickHouse + RustFS via Outbox -> Kafka.
 func (h *auditRiskHandler) listControlPlaneAuditLogs(c *gin.Context) {
 	if h.audit == nil {
@@ -79,7 +79,7 @@ func (h *auditRiskHandler) listRiskPolicies(c *gin.Context) {
 // dispatchRiskPolicy serves POST /api/v1/admin/risk-policies/dispatch:
 // validates the PolicySpec, atomically persists a new monotonic version in PG risk_policies +
 // hash-chained PG audit_events + dual Debezium outbox events (yuki.risk.policy.v1 & yuki.audit.events.v1)
-// so api, worker, and host Xray RoutingService converge in real time.
+// so api, worker, and the external Xray RoutingService converge in real time.
 func (h *auditRiskHandler) dispatchRiskPolicy(c *gin.Context) {
 	if h.risk == nil {
 		writeError(c, domain.ValidationError("risk control service is not configured"))

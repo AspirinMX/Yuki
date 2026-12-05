@@ -666,3 +666,37 @@
 - 业务删除只对实施后的操作生效。已有聊天原文、旧摘要和已经持久化的审计可能包含过去引用的内容，保留历史记录。运行中已经交给外部系统的请求受对方取消能力约束。不同进程的运行时供应商快照最多可缓存 5 秒。
 - 保留的数据继续占用存储。没有面向用户的恢复或永久清理入口。外部沙箱已经被供应商回收且此前没有快照时，无法保留其工作区。当前沙箱退役测试使用受控 Provider，尚未在真实 CubeSandbox 上重跑本轮整条链路。
 - 需要在同一发布窗口更新 API、Worker 与 Indexer 并运行迁移。删除标记写入之后，旧版本的查询会暴露这些记录，因此迁移回滚会拒绝此状态。
+
+---
+
+### Round 18（沙箱出站切换 hev-socks5-tunnel 与外部 SOCKS5）— 2026-12-05
+
+#### 本轮计划（Plan）
+
+1. 将沙箱内出站转发从 Xray 改为 hev-socks5-tunnel：新增固定版本构建阶段与 `sandbox/network/{tun-setup.sh,render-hev-config.sh}`，默认使用 SOCKS5 原生 UDP 与 Mapped DNS，保留 TCP UDP 模式与 system DNS 作为可配置回退。
+2. 删除随项目内置的 `xray-egress`：移除 `infra/xray/`、Compose 服务、Guest Xray 二进制与 `guest-xray-tun.json`、`SANDBOX_HOST_XRAY_*`、`XRAY_SOCKS_PORT`、`XRAY_HTTP_PORT`、`XRAY_API_PORT`。
+3. 保留可选的外部 Xray API 集成：`adapter/xray`、`audit-sink` 的 StatsService 审计采集与 RoutingService 动态黑名单同步继续存在，`XRAY_API_ADDR` 改由部署者配置并默认关闭。
+4. 后端新增 `SANDBOX_EGRESS_SOCKS5_*` 与 `SANDBOX_EGRESS_DNS_MODE` 配置，创建沙箱时经 CubeSandbox `envVars` 注入；更新 SELinux、`.env.example`、Compose 注释、README、Phase 2 设计与部署避坑文档。
+5. 验证：`go -C backend build/vet/test -race`、`bash -n`、Compose YAML 解析、hev 配置渲染样例校验；如本机具备 Docker/CubeSandbox，再执行真实模板与出网冒烟。
+
+#### 本轮改动
+
+1. **沙箱出站切换**：`sandbox/images/base/Dockerfile` 固定 hev-socks5-tunnel `2.20.0` 源码构建阶段并替换 Guest Xray；新增 `sandbox/network/render-hev-config.sh`，重写 `tun-setup.sh` 与 `entrypoint.sh`，默认使用 SOCKS5 原生 UDP、Mapped DNS 与 fail-closed iptables 出网策略；`guest-xray-tun.json` 与 `infra/xray/` 全部删除。
+2. **后端配置**：`app/config.go` 新增 `SANDBOX_EGRESS_SOCKS5_ADDR/PORT/USERNAME/PASSWORD/UDP_ADDR/UDP_MODE` 与 `SANDBOX_EGRESS_DNS_MODE`，校验 IPv4 字面量、端口、UDP/DNS 模式与认证组合；`XRAY_API_ADDR` 默认改为空。`core/sandbox` 新增 `EgressConfig`，创建沙箱时把非空配置写入 CubeSandbox `envVars`。`wire_api` / `wire_worker` 接通配置。
+3. **保留可选 Xray API**：`adapter/xray`、`audit-sink` 的 `StatsService` 采集与 `RoutingService` 动态黑名单同步保留，仅在部署方配置 `XRAY_API_ADDR` 时启用；相关注释与文档改为“外部 Xray”。
+4. **基础设施与文档**：Compose 删除 `xray-egress` 服务；`.env.example`/`.env` 替换 `XRAY_*` 与 `SANDBOX_HOST_XRAY_*`；SELinux 文件上下文和 `yuki_tun_t` 更新为 hev 并补充 `net_admin/net_raw`；两个 README、Phase 2 设计与部署避坑文档同步。
+5. **验证**：`go -C backend build ./...`、`go -C backend vet ./...`、`go -C backend test -race -count=1 ./...` 全部通过；`bash -n` / `sh -n` 通过；渲染样例通过 PyYAML 解析，并用本地构建的 hev-socks5-tunnel 2.20.0 验证配置可解析；`docker compose config --quiet` 通过。Docker/Podman 镜像构建在本机因 Docker socket 权限与构建网络代理不可用未执行，hev 源码本地构建与二进制启动验证通过。
+
+#### 距离架构设计提案的差距
+
+- 未在真实 CubeSandbox microVM、Guest SELinux Enforcing 内核与真实上游 SOCKS5 上完成端到端冒烟；沙箱内 `iptables`、TUN、UDP relay 与 `mapdns` 仍需要在目标模板验证。
+- 已有沙箱与旧快照继续使用原 Xray 模板，必须显式重建或新建实例后才会走 hev-socks5-tunnel。
+- 上游 SOCKS5 只支持单个 IPv4 字面量；不支持域名、多地址轮换或 IPv6 上游。UDP relay 地址与入口不一致时需要手工配置 `SANDBOX_EGRESS_SOCKS5_UDP_ADDR`。
+- `mapdns` 模式下沙箱看不到真实 IP，域名解析到私网地址时的 SSRF 防护依赖上游代理；沙箱内只保留 IP 字面量与静态私网/保留地址拦截。
+- RustFS 导入/导出现在与普通公网流量一样经上游 SOCKS5，代理必须能解析并访问 `RUSTFS_PUBLIC_ENDPOINT`。
+- 沙箱创建后不会热更新 SOCKS5 配置；修改 `.env` 只影响新建或重建的沙箱。
+- hev-socks5-tunnel 作为后台子进程启动，当前只在启动阶段检查存活，运行期异常退出没有自动重启或快速失败上报。
+- 外部 Xray API 的入站/出站 tag 仍固定为 `sandbox-socks-in`、`sandbox-http-in` 与 `block`；部署方的 Xray 配置必须匹配。
+- 上游代理用户名/密码经 CubeSandbox `envVars` 下发，Cube 控制面可见；生产环境建议使用仅允许沙箱出口的专用代理账号。
+- 原 `infra/xray/sandbox-egress.json` 的 geosite/geoip/恶意域名/IP/RustFS 定向放行基线已移除，需由部署方在上游代理重建；沙箱内只保留静态私网/保留地址与高危端口拦截。
+- 管理端「内部文件存储放行地址」不再有内置 Xray 静态配置承接；RustFS 定向放行需要在上游代理配置，动态黑名单字段仍通过外部 Xray API 生效。

@@ -6,7 +6,7 @@ This directory contains the SELinux Type Enforcement (`yuki_sandbox.te`) and Fil
 | :--- | :---: | :--- | :--- |
 | `yuki_sandboxd_t` | `999` (`sandboxd`) | Go Guest Agent (`:49990`) managing PTY shells & files | `/workspace`, `/tmp/yuki-sandboxd` |
 | `yuki_workspace_t` | `1000` (`workspace`) | Unprivileged AI user shell & Python/Node/Git runtime | `/workspace`, `/tmp` only (no root, no sudo, no `/etc` or TUN access) |
-| `yuki_tun_t` | `998` (`yukitun`) | Guest Xray TUN forwarder to host Xray blacklist proxy | `tun0` char device only |
+| `yuki_tun_t` | `998` (`yukitun`) | hev-socks5-tunnel forwarder to the configured upstream SOCKS5 | `tun0` char device only |
 
 ## Compiling & Installing Inside a SELinux-Enabled Guest Kernel (e.g. OpenCloudOS / RHEL / Debian SELinux)
 
@@ -22,7 +22,7 @@ semanage port -a -t yuki_sandboxd_port_t -p tcp 49990 || \
 semanage port -m -t yuki_sandboxd_port_t -p tcp 49990
 
 # 4. Restore file labels across the rootfs before snapshotting CubeSandbox template
-restorecon -RFv /usr/local/bin/yuki-sandboxd /usr/local/bin/xray /etc/yuki-sandbox /workspace
+restorecon -RFv /usr/local/bin/yuki-sandboxd /usr/local/bin/hev-socks5-tunnel /etc/yuki-sandbox /workspace
 ```
 
 Verify enforcement inside the booted microVM:

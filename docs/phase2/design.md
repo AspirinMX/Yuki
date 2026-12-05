@@ -65,7 +65,7 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
 
 ---
 
-## 第二部分：云端沙箱子系统（KVM/PVM + CubeSandbox + `yuki-sandboxd` + Xray/TUN + SELinux）
+## 第二部分：云端沙箱子系统（KVM/PVM + CubeSandbox + `yuki-sandboxd` + hev-socks5-tunnel/TUN + SELinux）
 
 ### 2.1 总体架构与安全隔离
 
@@ -95,22 +95,20 @@ await screenshot(page);
 **模板发布**
 
 1. 从仓库根目录构建 `podman build -f sandbox/images/base/Dockerfile -t <registry>/yuki-sandbox:<tag> .`，发布到 CubeMaster 可访问的 OCI registry。
-2. 创建模板时声明 `--expose-port 49990`，并以独立低权限身份启动 envd，清除其环境里的 `SANDBOX_AUTH_TOKEN`。可信启动阶段运行 `yuki-tun-setup`，随后启动 Xray（UID 998）及 `yuki-sandboxd --browser-worker /opt/yuki-browser/worker.mjs`（UID 999、GID 1000）。验收二进制文件能力 `cap_setuid,cap_setgid,cap_kill=ep`、工作区共享组、Chromium 用户命名空间和 Guest SELinux 策略。出站规则生效后应存在只读的 `/run/yuki-tun/ready`。 [CubeSandbox 模板文档](https://docs.cubesandbox.com/guide/tutorials/template-from-image.html)
+2. 创建模板时声明 `--expose-port 49990`，并以独立低权限身份启动 envd，清除其环境里的 `SANDBOX_AUTH_TOKEN`。可信启动阶段运行 `yuki-tun-setup`，随后启动 hev-socks5-tunnel（UID 998）及 `yuki-sandboxd --browser-worker /opt/yuki-browser/worker.mjs`（UID 999、GID 1000）。验收二进制文件能力 `cap_setuid,cap_setgid,cap_kill=ep`、工作区共享组、Chromium 用户命名空间和 Guest SELinux 策略。出站规则生效后应存在只读的 `/run/yuki-tun/ready`。 [CubeSandbox 模板文档](https://docs.cubesandbox.com/guide/tutorials/template-from-image.html)
 3. 配置 API 和 Worker 的 `CUBESANDBOX_TEMPLATE_ID`。验证 `CUBESANDBOX_PROXY_URL` 能到达 `/sandbox/<id>/49990/v1/browser`，再用新助手执行测试脚本、导出截图并在 App 内预览。已有沙箱继续使用其原模板，切换模板前按需导出工作区文件。
 
-### 2.2 网络出站治理（沙箱内 TUN + 宿主机 Xray 黑名单）
+### 2.2 网络出站治理（沙箱内 hev-socks5-tunnel + 外部 SOCKS5）
 
-- **策略目标**：放行正常公网（`pip`/`npm`/`git` 等），**彻底拦截一切内网、云元数据、有害域名、有害 IP 以及 BT/P2P/垃圾邮件等高危协议**，同时定向放行 RustFS 预签名服务端点供 `yuki-sandboxd` 导入/导出文件。
-- **沙箱内 TUN 配置**（`sandbox/network/tun-setup.sh` + `sandbox/network/guest-xray-tun.json`）：
-  - 沙箱内通过受限域 `yuki_tun_t` 拉起轻量 TUN 设备（`tun0`）与策略路由，将所有非本地/非 `CubeProxy` 控制面的出站 TCP/UDP 流量透明封装转发至宿主机 Xray 代理入口（`HOST_XRAY_ADDR`），确保沙箱内任何进程无法绕过黑名单直连内网。
-- **宿主机 Xray 黑名单配置**（`infra/xray/sandbox-egress.json`）：
-  - 开启 `sniffing`（`http`、`tls`、`quic`、`fakedns` + `bittorrent`）；
-  - 路由按优先级匹配：
-    1. **显式放行 RustFS 预签名目标**（如配置变量替换后的 RustFS host:port）→ `direct-rustfs`；
-    2. **拦截内网与云元数据**（`geoip:private`、`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`127.0.0.0/8`、`169.254.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10`）→ `blackhole`；
-    3. **拦截有害协议与滥用端口**（`protocol: ["bittorrent"]`、P2P/DHT/常见矿池端口与 SMTP `25/465/587`）→ `blackhole`；
-    4. **拦截有害域名与有害 IP**（`geosite:category-malware`、`geosite:category-cryptominers`、`ext:yuki_blacklist.dat:blocked-domains` + 自定义恶意域名/IP 列表）→ `blackhole`；
-    5. **放行其余正常公网流量** → `freedom`。
+- **策略目标**：放行正常公网（`pip`/`npm`/`git` 等），在沙箱内静态拦截内网、云元数据与高危端口/BT 端口；域名/IP/端口/BT 的动态黑名单继续通过外部 Xray `RoutingService` API 下发。
+- **沙箱内 TUN 配置**（`sandbox/network/tun-setup.sh` + `sandbox/network/render-hev-config.sh`）：
+  - 沙箱内通过受限域 `yuki_tun_t` 拉起 `tun0` 与策略路由，由 `hev-socks5-tunnel` 将非本地/非 `CubeProxy` 控制面的出站 TCP/UDP 流量转发至 `SANDBOX_EGRESS_SOCKS5_ADDR` 指定的上游 SOCKS5。
+  - 默认启用 SOCKS5 原生 UDP 与 Mapped DNS：应用拿到 Fake IP，域名原样交给上游代理，便于代理侧按域名分流/封锁且避免 DNS 泄露；可切换 `tcp` UDP 模式与 `system` DNS。
+  - 沙箱内 iptables 继续 fail-closed：仅放行 `tun0`、回环、已建立的 CubeProxy 控制面连接和上游 SOCKS5；在进入 `tun0` 前静态丢弃私网、链路本地、云元数据、保留地址及 SMTP/P2P/BT 端口。
+- **上游 SOCKS5 与可选 Xray**：
+  - 地址、端口、认证、UDP 模式与 DNS 模式由后端 `.env`（`SANDBOX_EGRESS_*`）配置，创建沙箱时经 CubeSandbox `envVars` 注入；镜像构建参数只提供默认值。
+  - 项目不再内置 `xray-egress` 容器，也不再携带原 `sandbox-egress.json` 的 geosite/geoip/恶意域名/RustFS 静态路由基线；这些规则由部署方在上游代理配置。
+  - 若上游是带 gRPC API 的 Xray，部署者配置 `XRAY_API_ADDR` 后，`audit-sink` 继续采集 `StatsService` 并同步动态黑名单到 `RoutingService`；普通 SOCKS5 代理留空即可。
 
 ### 2.3 Go Guest Agent（`yuki-sandboxd`）能力规范
 
@@ -164,9 +162,8 @@ await screenshot(page);
   - `docker-compose.yaml`（PG 开启 `wal_level=logical` + `max_slot_wal_keep_size`；新增 Elasticsearch + IK Dockerfile、Kafka KRaft、Debezium Connect）
   - `infra/elasticsearch/{Dockerfile,mappings/episodic.json,mappings/archive.json}`
   - `infra/debezium/register-memory-outbox.json`
-  - `infra/xray/sandbox-egress.json`
   - `sandbox/images/base/Dockerfile`
-  - `sandbox/network/{tun-setup.sh,guest-xray-tun.json}`
+  - `sandbox/network/{tun-setup.sh,render-hev-config.sh}`
   - `sandbox/selinux/{yuki_sandbox.te,yuki_sandbox.fc,README.md}`
 
 ---
@@ -187,9 +184,9 @@ await screenshot(page);
 
 1. **模型原始请求/响应 JSON（`llm_raw_request`，Claim-Check 模式）**：
    - 在 `adapter/openai` 捕获发往 `/v1/responses` 的原始请求 JSON 与响应摘要，**入库前强制剥离所有内联 `data:<mime>;base64,...`**（替换为轻量摘要 `[base64_redacted mime=... sha256=... bytes=...]`，避免巨型图片/PDF 重复膨胀与突破 Kafka 1MB 上限），脱敏凭证后 gzip 存入 RustFS（`audit/llm-raw/...json.gz`），仅将指针 `payload_rustfs_key` 与 Token/耗时元数据经 Outbox/Kafka 写入 ClickHouse `llm_request_logs`。
-2. **Xray API 出站统计与拦截审计（`xray_egress`）**：
-   - 宿主机 `infra/xray/sandbox-egress.json` 开启内置 gRPC API（`127.0.0.1:10085`，含 `StatsService`、`RoutingService`、`HandlerService`）与 `stats` 计数器；
-   - `adapter/xray` 通过轻量 gRPC 客户端定时拉取 Xray `StatsService/QueryStats` 出站与 `block` 命中指标写入 `yuki.audit.events.v1`。
+2. **Xray API 出站统计与拦截审计（`xray_egress`，可选）**：
+   - 部署方提供的上游 Xray 开启 gRPC API（含 `StatsService`、`RoutingService`、`HandlerService`）与 `stats` 计数器，并在 `.env` 配置 `XRAY_API_ADDR`；
+   - `adapter/xray` 通过轻量 gRPC 客户端定时拉取 `StatsService/QueryStats` 出站与 `block` 命中指标写入 `yuki.audit.events.v1`；未配置 API 时该采集自动关闭。
 3. **沙箱调用审计（`sandbox_call`）**：
    - 每次 `sandbox_shell_*` / `sandbox_file_*` / `import` / `export` 记录结构化审计事件入 Outbox/Kafka。
 4. **SELinux AVC 审计（`selinux_avc`）**：
@@ -201,7 +198,7 @@ await screenshot(page);
 
 - Redis Pub/Sub 仅保留给瞬态在线客户端 WebSocket 推送；风控策略下发严格走 **PG `risk_policies` + `audit_outbox_events` → Debezium → Kafka `yuki.risk.policy.v1`（单分区 compacted Topic）**：
   - `api` / `worker` 启动时读取 PG 权威活跃策略快照，随后独立订阅 `yuki.risk.policy.v1`，按 `version > localVersion` 幂等热更新内存策略，断线重连自动追平不丢单；
-  - `cmd/audit-sink` 内独立消费组 `yuki-risk-xray-sync` 订阅 `yuki.risk.policy.v1`，将 `sandbox_egress` 黑名单规则幂等推送至宿主机 Xray `RoutingService` gRPC API。
+  - `cmd/audit-sink` 内独立消费组 `yuki-risk-xray-sync` 订阅 `yuki.risk.policy.v1`，将 `sandbox_egress` 黑名单规则幂等推送至外部 Xray `RoutingService` gRPC API；`XRAY_API_ADDR` 为空时跳过。
 - 管理后台新增接口（同步更新 `docs/api/openapi.yaml`）：
   - `GET /api/v1/admin/audit-logs`（仅查 PG 低频控制面安全审计）
   - `GET /api/v1/admin/risk-policies`（查当前生效策略与版本历史）

@@ -518,3 +518,32 @@ func TestDeletedAssistantRetiresWorkspaceAndCannotStartAgain(t *testing.T) {
 	require.Equal(t, old.ID, repo.retired[0].ID)
 	require.Equal(t, "snap_1", repo.retired[0].SnapshotID)
 }
+
+func TestEgressConfigEnvVars(t *testing.T) {
+	require.Nil(t, (sandbox.EgressConfig{}).EnvVars())
+
+	env := sandbox.EgressConfig{
+		Socks5Addr:     "203.0.113.10",
+		Socks5Port:     1081,
+		Socks5Username: "user",
+		Socks5Password: "pass",
+		Socks5UDPAddr:  "203.0.113.11",
+		Socks5UDPMode:  "udp",
+		DNSMode:        "mapdns",
+	}.EnvVars()
+	require.Equal(t, "203.0.113.10", env["SANDBOX_EGRESS_SOCKS5_ADDR"])
+	require.Equal(t, "1081", env["SANDBOX_EGRESS_SOCKS5_PORT"])
+	require.Equal(t, "user", env["SANDBOX_EGRESS_SOCKS5_USERNAME"])
+	require.Equal(t, "pass", env["SANDBOX_EGRESS_SOCKS5_PASSWORD"])
+	require.Equal(t, "203.0.113.11", env["SANDBOX_EGRESS_SOCKS5_UDP_ADDR"])
+	require.Equal(t, "udp", env["SANDBOX_EGRESS_SOCKS5_UDP_MODE"])
+	require.Equal(t, "mapdns", env["SANDBOX_EGRESS_DNS_MODE"])
+
+	minimal := sandbox.EgressConfig{Socks5Addr: "203.0.113.10"}.EnvVars()
+	require.Equal(t, "1080", minimal["SANDBOX_EGRESS_SOCKS5_PORT"])
+	require.Equal(t, "udp", minimal["SANDBOX_EGRESS_SOCKS5_UDP_MODE"])
+	require.Equal(t, "mapdns", minimal["SANDBOX_EGRESS_DNS_MODE"])
+	require.NotContains(t, minimal, "SANDBOX_EGRESS_SOCKS5_USERNAME")
+	require.NotContains(t, minimal, "SANDBOX_EGRESS_SOCKS5_PASSWORD")
+	require.NotContains(t, minimal, "SANDBOX_EGRESS_SOCKS5_UDP_ADDR")
+}

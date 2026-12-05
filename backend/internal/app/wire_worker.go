@@ -163,6 +163,15 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		TemplateID:     cfg.CubeSandboxTemplateID,
 		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
 		EncryptionKey:  cfg.EncryptionKey,
+		Egress: sandbox.EgressConfig{
+			Socks5Addr:     cfg.SandboxEgressSocks5Addr,
+			Socks5Port:     cfg.SandboxEgressSocks5Port,
+			Socks5Username: cfg.SandboxEgressSocks5Username,
+			Socks5Password: cfg.SandboxEgressSocks5Password,
+			Socks5UDPAddr:  cfg.SandboxEgressSocks5UDPAddr,
+			Socks5UDPMode:  cfg.SandboxEgressSocks5UDPMode,
+			DNSMode:        cfg.SandboxEgressDNSMode,
+		},
 	}).WithAuditAndRisk(auditSvc, riskSvc)
 
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)

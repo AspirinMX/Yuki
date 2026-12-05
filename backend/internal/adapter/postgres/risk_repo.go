@@ -82,7 +82,7 @@ func (r *RiskRepository) ListPolicies(ctx context.Context, limit int) ([]risk.Po
 
 // DispatchPolicy atomically allocates the next monotonic risk_policies version, marks it active,
 // appends a hash-chained control-plane audit_events record, and emits BOTH Debezium outbox events:
-//   - yuki.risk.policy.v1 (compacted Kafka topic for real-time api/worker/Xray propagation)
+//   - yuki.risk.policy.v1 (compacted Kafka topic for real-time api/worker/external Xray propagation)
 //   - yuki.audit.events.v1 (high-volume ClickHouse/RustFS audit mirror)
 func (r *RiskRepository) DispatchPolicy(
 	ctx context.Context,

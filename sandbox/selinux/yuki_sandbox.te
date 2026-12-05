@@ -100,7 +100,11 @@ allow yuki_workspace_t tmp_t:file { append create execute execute_no_trans getat
 allow yuki_workspace_t yuki_sandboxd_tmp_t:dir search;
 allow yuki_workspace_t yuki_sandboxd_tmp_t:file { getattr open read };
 
-# ===== 3. yuki_tun_t (In-Sandbox Xray TUN Forwarder, UID 998) =====
+# ===== 3. yuki_tun_t (In-Sandbox hev-socks5-tunnel Forwarder, UID 998) =====
+# CAP_NET_ADMIN is required to configure tun0 and set the SO_MARK that keeps the
+# tunnel's own SOCKS5 connections out of the tunnel. CAP_NET_RAW is retained for
+# parity with the previous forwarder.
+allow yuki_tun_t self:capability { net_admin net_raw };
 allow yuki_tun_t self:process { fork sigchld signal };
 allow yuki_tun_t self:tcp_socket { connect create getattr getopt read setopt shutdown write };
 allow yuki_tun_t self:udp_socket { connect create getattr getopt read setopt write };

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"mime"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,11 +39,60 @@ const (
 	maxTransferBytes      = 100 * 1024 * 1024
 )
 
+// EgressConfig describes the upstream SOCKS5 proxy injected into each microVM.
+type EgressConfig struct {
+	Socks5Addr     string
+	Socks5Port     int
+	Socks5Username string
+	Socks5Password string
+	Socks5UDPAddr  string
+	Socks5UDPMode  string
+	DNSMode        string
+}
+
+// EnvVars returns the CubeSandbox create-time environment for the egress tunnel.
+// Credentials and optional fields are omitted when empty so the image defaults
+// remain in effect.
+func (e EgressConfig) EnvVars() map[string]string {
+	if strings.TrimSpace(e.Socks5Addr) == "" {
+		return nil
+	}
+	port := e.Socks5Port
+	if port <= 0 {
+		port = 1080
+	}
+	udpMode := e.Socks5UDPMode
+	if udpMode == "" {
+		udpMode = "udp"
+	}
+	dnsMode := e.DNSMode
+	if dnsMode == "" {
+		dnsMode = "mapdns"
+	}
+	env := map[string]string{
+		"SANDBOX_EGRESS_SOCKS5_ADDR":     e.Socks5Addr,
+		"SANDBOX_EGRESS_SOCKS5_PORT":     strconv.Itoa(port),
+		"SANDBOX_EGRESS_SOCKS5_UDP_MODE": udpMode,
+		"SANDBOX_EGRESS_DNS_MODE":        dnsMode,
+	}
+	if e.Socks5Username != "" {
+		env["SANDBOX_EGRESS_SOCKS5_USERNAME"] = e.Socks5Username
+	}
+	if e.Socks5Password != "" {
+		env["SANDBOX_EGRESS_SOCKS5_PASSWORD"] = e.Socks5Password
+	}
+	if e.Socks5UDPAddr != "" {
+		env["SANDBOX_EGRESS_SOCKS5_UDP_ADDR"] = e.Socks5UDPAddr
+	}
+	return env
+}
+
 // Config configures the sandbox lifecycle service.
 type Config struct {
 	TemplateID     string
 	IdleTimeoutSec int
 	EncryptionKey  string
+	Egress         EgressConfig
 }
 
 // Service manages per-assistant 3-state sandbox lifecycle (cold -> running <-> paused)
@@ -282,13 +332,17 @@ func (s *Service) createSandbox(ctx context.Context, store LifecycleStore, userI
 	if err != nil {
 		return Instance{}, "", fmt.Errorf("encrypt sandbox auth token: %w", err)
 	}
+	envVars := map[string]string{"SANDBOX_AUTH_TOKEN": rawToken}
+	for k, v := range s.cfg.Egress.EnvVars() {
+		envVars[k] = v
+	}
 	extID, err := s.provider.CreateSandbox(ctx, CreateVMRequest{
 		TemplateID: s.cfg.TemplateID,
 		Metadata: map[string]string{
 			"user_id":      userID.String(),
 			"assistant_id": assistantID.String(),
 		},
-		EnvVars:        map[string]string{"SANDBOX_AUTH_TOKEN": rawToken},
+		EnvVars:        envVars,
 		IdleTimeoutSec: s.providerTimeoutSec(),
 	})
 	if err != nil {

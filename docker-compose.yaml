@@ -163,25 +163,6 @@ services:
     volumes:
       - ./infra/debezium:/etc/yuki-debezium:ro,z
 
-  xray-egress:
-    image: yuki-xray-egress:latest
-    profiles: ["sandbox"]
-    build:
-      context: ./infra/xray
-      dockerfile: Dockerfile
-      network: host
-    container_name: yuki-xray-egress
-    restart: unless-stopped
-    environment:
-      XRAY_LOCATION_ASSET: /usr/local/share/xray
-    command: ["run", "-c", "/etc/xray/config.json"]
-    ports:
-      - "${XRAY_SOCKS_PORT:-10808}:10808"
-      - "${XRAY_HTTP_PORT:-10809}:10809"
-      - "127.0.0.1:${XRAY_API_PORT:-10085}:10085"
-    volumes:
-      - ./infra/xray/sandbox-egress.json:/etc/xray/config.json:ro,z
-
   clickhouse:
     image: clickhouse/clickhouse-server:24.8-alpine
     container_name: yuki-clickhouse
@@ -220,7 +201,7 @@ services:
 
   # ===== Yuki application (backend images + admin console) =====
   # Host networking keeps the localhost URLs in .env working and lets the
-  # services reach CubeSandbox / Xray running on the host. The whole
+  # services reach CubeSandbox / the upstream SOCKS5 proxy. The whole
   # application is opt-in via the "app" profile.
   yuki-migrate:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-migrate:${YUKI_IMAGE_TAG:-latest}

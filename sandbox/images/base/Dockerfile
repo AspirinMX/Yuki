@@ -14,18 +14,37 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
 # this base image. Pin the exact base the template was validated against.
 FROM ghcr.io/tencentcloud/cubesandbox-base@sha256:127ca10b571c9790f8f08794fa91196edca86baba69acc86ff9995589bda68aa AS envd-src
 
-# ===== Stage 3: Hardened non-root OCI Sandbox Base Image =====
+# ===== Stage 3: Build hev-socks5-tunnel from a pinned source tag =====
+FROM debian:bookworm-slim AS hev-builder
+
+ARG HEV_SOCKS5_TUNNEL_VERSION=2.20.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        git \
+        linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && git clone --recursive --branch "${HEV_SOCKS5_TUNNEL_VERSION}" \
+        https://github.com/heiher/hev-socks5-tunnel.git /src \
+    && make -C /src \
+    && test -x /src/bin/hev-socks5-tunnel
+
+# ===== Stage 4: Hardened non-root OCI Sandbox Base Image =====
 FROM debian:bookworm-slim
 
-# Host Xray / SOCKS gateway the guest tunnel forwards to. Override at build time
-# for local deployments, e.g. --build-arg SANDBOX_HOST_XRAY_IP=10.0.2.2
-# --build-arg SANDBOX_HOST_XRAY_PORT=7897.
-ARG SANDBOX_HOST_XRAY_IP=169.254.1.1
-ARG SANDBOX_HOST_XRAY_PORT=10808
+# Upstream SOCKS5 used by the sandbox egress tunnel. These are deployment
+# defaults; the backend overrides them per sandbox through CubeSandbox envVars.
+ARG SANDBOX_EGRESS_SOCKS5_ADDR=
+ARG SANDBOX_EGRESS_SOCKS5_PORT=1080
+ARG SANDBOX_EGRESS_SOCKS5_UDP_MODE=udp
+ARG SANDBOX_EGRESS_DNS_MODE=mapdns
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    SANDBOX_HOST_XRAY_IP=${SANDBOX_HOST_XRAY_IP} \
-    SANDBOX_HOST_XRAY_PORT=${SANDBOX_HOST_XRAY_PORT} \
+    SANDBOX_EGRESS_SOCKS5_ADDR=${SANDBOX_EGRESS_SOCKS5_ADDR} \
+    SANDBOX_EGRESS_SOCKS5_PORT=${SANDBOX_EGRESS_SOCKS5_PORT} \
+    SANDBOX_EGRESS_SOCKS5_UDP_MODE=${SANDBOX_EGRESS_SOCKS5_UDP_MODE} \
+    SANDBOX_EGRESS_DNS_MODE=${SANDBOX_EGRESS_DNS_MODE} \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     NODE_MAJOR=22 \
@@ -71,16 +90,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # Strip all SUID/SGID bits to eliminate privilege escalation vectors
     && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 
-# 2. Install Xray Core binary + bundled geoip.dat/geosite.dat for guest TUN transparent forwarding.
-ARG XRAY_VERSION=v26.11.9
-ENV XRAY_LOCATION_ASSET=/usr/local/share/xray
-RUN mkdir -p /usr/local/share/xray \
-    && curl -fsSL "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-64.zip" -o /tmp/xray.zip \
-    && unzip -q /tmp/xray.zip xray -d /usr/local/bin \
-    && unzip -q /tmp/xray.zip geoip.dat geosite.dat -d /usr/local/share/xray \
-    && chmod 0755 /usr/local/bin/xray \
-    && chmod 0644 /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat \
-    && rm -f /tmp/xray.zip
+# 2. Copy the hev-socks5-tunnel forwarder built in the pinned source stage.
+COPY --from=hev-builder /src/bin/hev-socks5-tunnel /usr/local/bin/hev-socks5-tunnel
+RUN chmod 0755 /usr/local/bin/hev-socks5-tunnel
 
 # 3. Create separated non-root accounts:
 #    - sandboxd (UID 999): owns yuki-sandboxd control process & auth token
@@ -103,28 +115,24 @@ RUN pnpm --dir /opt/yuki-browser install --prod --frozen-lockfile --ignore-scrip
     && pnpm --dir /opt/yuki-browser exec playwright install --with-deps --only-shell chromium \
     && apt-get install -y --no-install-recommends fonts-noto-cjk fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
-# 4. Copy static yuki-sandboxd, TUN network config, and SELinux policy sources.
+# 4. Copy static yuki-sandboxd, TUN network setup, and SELinux policy sources.
 COPY --from=builder /out/yuki-sandboxd /usr/local/bin/yuki-sandboxd
-COPY sandbox/network/guest-xray-tun.json /etc/yuki-sandbox/guest-xray-tun.json
 COPY sandbox/network/tun-setup.sh /usr/local/bin/yuki-tun-setup
+COPY sandbox/network/render-hev-config.sh /usr/local/bin/yuki-render-hev-config
 COPY sandbox/selinux/yuki_sandbox.te /etc/yuki-sandbox/selinux/yuki_sandbox.te
 COPY sandbox/selinux/yuki_sandbox.fc /etc/yuki-sandbox/selinux/yuki_sandbox.fc
 RUN chown 999:root /usr/local/bin/yuki-sandboxd \
     && chmod 0500 /usr/local/bin/yuki-sandboxd \
     && /sbin/setcap cap_setgid,cap_setuid,cap_kill=ep /usr/local/bin/yuki-sandboxd \
-    && chmod 0755 /usr/local/bin/yuki-tun-setup \
-    && chmod 0440 /etc/yuki-sandbox/guest-xray-tun.json \
-    && chgrp 998 /etc/yuki-sandbox/guest-xray-tun.json \
-    && sed -e 's/__HOST_XRAY_IP__/169.254.1.1/g' -e 's/__HOST_XRAY_PORT__/10808/g' /etc/yuki-sandbox/guest-xray-tun.json > /tmp/yuki-xray-test.json \
-    && xray run -test -config /tmp/yuki-xray-test.json \
-    && rm /tmp/yuki-xray-test.json
+    && chmod 0755 /usr/local/bin/yuki-tun-setup /usr/local/bin/yuki-render-hev-config
 
 COPY sandbox/browser/worker.mjs /opt/yuki-browser/worker.mjs
 
 # 5. Bake CubeSandbox envd and the root boot entrypoint. The entrypoint starts
-#    envd as UID 997, reads the per-sandbox token from envd /init, installs the
-#    egress kill-switch, starts guest Xray as UID 998, then drops to sandboxd
-#    (UID 999/GID 1000). tini reaps orphaned envd/Xray children as PID 1.
+#    envd as UID 997, reads the per-sandbox token and SOCKS5 configuration from
+#    envd /init, installs the egress kill-switch, starts hev-socks5-tunnel as
+#    UID 998, then drops to sandboxd (UID 999/GID 1000). tini reaps orphaned
+#    envd/tunnel children as PID 1.
 COPY --from=envd-src /usr/bin/envd /usr/bin/envd
 COPY sandbox/images/base/entrypoint.sh /usr/local/bin/yuki-entrypoint
 RUN export PATH="/usr/sbin:/sbin:$PATH" \
@@ -132,7 +140,7 @@ RUN export PATH="/usr/sbin:/sbin:$PATH" \
     && groupadd -g 997 envd \
     && useradd -u 997 -g 997 -M -d /tmp -s /usr/sbin/nologin envd \
     && install -o 997 -g 997 -m 0640 /dev/null /var/log/envd.log \
-    && install -o 998 -g 998 -m 0640 /dev/null /var/log/xray.log \
+    && install -o 998 -g 998 -m 0640 /dev/null /var/log/hev-socks5-tunnel.log \
     && apt-get update \
     && apt-get install -y --no-install-recommends tini \
     && rm -rf /var/lib/apt/lists/*

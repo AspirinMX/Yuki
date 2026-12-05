@@ -99,7 +99,7 @@ LLM (OpenAI-compatible) and web search (Tavily) keys are optional in `.env`—yo
 docker compose --profile app up -d
 ```
 
-This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and invite code and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working and CubeSandbox / Xray on the host stay reachable.
+This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and invite code and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working and CubeSandbox / the upstream SOCKS5 proxy stay reachable.
 
 To build the images from source instead of pulling them:
 
@@ -176,12 +176,12 @@ The general requirements are root access, 8 GB+ RAM, and an XFS filesystem mount
 
 #### 5.2 Build and Register the Yuki Template
 
-The base image bundles `yuki-sandboxd` (`:49990`) and CubeSandbox's `envd` (`:49983`). Build it from the repository root, pointing it at the host Xray / SOCKS gateway the sandboxes will egress through:
+The base image bundles `yuki-sandboxd` (`:49990`), CubeSandbox's `envd` (`:49983`), and `hev-socks5-tunnel`. Build it from the repository root with the default upstream SOCKS5 proxy:
 
 ```bash
 docker build -f sandbox/images/base/Dockerfile \
-  --build-arg SANDBOX_HOST_XRAY_IP=<host-xray-ip> \
-  --build-arg SANDBOX_HOST_XRAY_PORT=10808 \
+  --build-arg SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip> \
+  --build-arg SANDBOX_EGRESS_SOCKS5_PORT=1080 \
   -t <registry>/yuki-sandbox-base:v1 .
 docker push <registry>/yuki-sandbox-base:v1
 
@@ -192,29 +192,44 @@ cubemastercli tpl create-from-image \
   --expose-port 49990 \
   --probe 49983 \
   --probe-path /health \
-  --allow-out-cidr <host-xray-ip>/32
+  --allow-out-cidr <socks5-ip>/32
 ```
 
-The `--allow-out-cidr` entry is required when the host Xray address falls inside a private range, because CubeVS denies private CIDRs by default. Record the returned `template_id` for the next step.
+The build arguments are only defaults: the backend injects `SANDBOX_EGRESS_SOCKS5_*` into every sandbox at creation time, so changing the proxy does not require rebuilding the template. The `--allow-out-cidr` entry is required when the SOCKS5 address falls inside a private range, because CubeVS denies private CIDRs by default. Record the returned `template_id` for the next step.
 
-#### 5.3 Configure Backend and Start the Egress Proxy
+#### 5.3 Configure Backend and Sandbox Egress
 
 ```env
 CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
 CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
 CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
 CUBESANDBOX_TEMPLATE_ID=<template-id>
-SANDBOX_HOST_XRAY_ADDR=<host-xray-ip>:10808
+
+# Upstream SOCKS5 used by hev-socks5-tunnel. The address must be an IPv4 literal.
+SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip>
+SANDBOX_EGRESS_SOCKS5_PORT=1080
+SANDBOX_EGRESS_SOCKS5_USERNAME=
+SANDBOX_EGRESS_SOCKS5_PASSWORD=
+SANDBOX_EGRESS_SOCKS5_UDP_MODE=udp
+SANDBOX_EGRESS_DNS_MODE=mapdns
+
+# Optional: external Xray gRPC API for egress traffic audit and dynamic
+# blacklist synchronization. Leave empty for a plain SOCKS5 proxy.
+XRAY_API_ADDR=<xray-api-ip>:10085
 ```
+
+`hev-socks5-tunnel` uses native SOCKS5 UDP by default; set `SANDBOX_EGRESS_SOCKS5_UDP_MODE=tcp` when the proxy does not support UDP ASSOCIATE. `mapdns` passes original domain names to the upstream proxy so domain-based routing and blocking keep working; use `SANDBOX_EGRESS_DNS_MODE=system` when the sandbox must resolve real IPs itself.
+
+To keep egress audit and dynamic blacklist rules, point `XRAY_API_ADDR` at the Xray instance that also serves the SOCKS5 upstream, enable its gRPC API and the SOCKS inbound's UDP support, and tag the inbound `sandbox-socks-in` (or `sandbox-http-in`) with a `block` outbound. Do not block `198.18.0.0/15` on the upstream proxy: it is the sandbox TUN address and mapped-DNS fake-IP range. The bundled `xray-egress` container has been removed; the proxy and its rules are deployment-managed. Yuki no longer ships the old static geosite/geoip/malware/RustFS routing baseline, so configure equivalent rules on the upstream proxy if needed. The sandbox still blocks private/metadata/reserved destinations and SMTP/BT ports locally.
 
 > [!WARNING]
-> `xray-egress` forwards sandbox traffic through Xray-core. Some cloud providers prohibit proxy, relay, or circumvention traffic in their acceptable-use policies, and local law may restrict it. Review your provider's terms of service and your jurisdiction before enabling this container.
+> Sandbox traffic is forwarded through the SOCKS5 proxy you configure. Some cloud providers prohibit proxy, relay, or circumvention traffic in their acceptable-use policies, and local law may restrict it. Review your provider's terms of service and your jurisdiction before enabling sandbox egress.
 
 ```bash
-docker compose --profile app --profile sandbox up -d
+docker compose --profile app up -d
 ```
 
-The `sandbox` profile adds `xray-egress` on top of the core stack. Restart `api` and `worker`, then manage sandbox egress allow/block rules in the Admin Console under **Risk Policies**.
+Restart `api` and `worker`, then manage sandbox egress allow/block rules in the Admin Console under **Risk Policies**.
 
 ---
 

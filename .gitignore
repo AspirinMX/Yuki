@@ -41,7 +41,6 @@ tmp/
 .tmp/
 docker-compose.override.yaml
 docker-compose.override.yml
-infra/xray/geodata/
 
 # ===== OS & Editors =====
 .DS_Store

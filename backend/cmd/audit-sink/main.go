@@ -83,7 +83,7 @@ func main() {
 	}
 	defer auditConsumer.Close()
 
-	// 2. Connect to host Xray-core gRPC API for StatsService collection & RoutingService policy sync.
+	// 2. Connect to external Xray gRPC API for StatsService collection & RoutingService policy sync.
 	var xrayClient *xray.Client
 	if cfg.XrayAPIAddr != "" {
 		xc, err := xray.Dial(cfg.XrayAPIAddr)
@@ -103,7 +103,7 @@ func main() {
 				if err := xrayClient.ApplyEgressPolicy(ctx, activePol.Spec.SandboxEgress); err != nil {
 					logger.Warn("initial xray egress policy sync failed", "version", activePol.Version, "error", err)
 				} else {
-					logger.Info("synced initial risk policy to host xray", "version", activePol.Version)
+					logger.Info("synced initial risk policy to external xray", "version", activePol.Version)
 				}
 			}
 			db.Close()
@@ -179,7 +179,7 @@ func main() {
 						return err
 					}
 					lastSyncedVer = pol.Version
-					logger.Info("applied dynamic sandbox egress policy to host xray",
+					logger.Info("applied dynamic sandbox egress policy to external xray",
 						"version", pol.Version,
 						"blocked_domains", len(pol.Spec.SandboxEgress.BlockedDomains),
 						"blocked_ips", len(pol.Spec.SandboxEgress.BlockedIPs))

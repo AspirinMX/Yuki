@@ -42,7 +42,7 @@ type ToolAVCConfig struct {
 	BlockedArgPatterns  []string `json:"blocked_arg_patterns"`
 }
 
-// SandboxEgressConfig defines dynamic host Xray blacklist rules synced via Xray RoutingService gRPC API.
+// SandboxEgressConfig defines dynamic egress blacklist rules synced to the external Xray RoutingService gRPC API.
 type SandboxEgressConfig struct {
 	BlockedDomains     []string `json:"blocked_domains"`
 	BlockedIPs         []string `json:"blocked_ips"`

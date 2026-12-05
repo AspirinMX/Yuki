@@ -59,7 +59,7 @@ type StatCounter struct {
 	Value int64  `json:"value"`
 }
 
-// Client communicates directly with host Xray-core gRPC API (StatsService & RoutingService)
+// Client communicates directly with an external Xray gRPC API (StatsService & RoutingService)
 // using standard google.golang.org/grpc and protobuf wire encoding without importing xray-core.
 type Client struct {
 	addr string
@@ -94,7 +94,7 @@ func (rawCodec) Name() string {
 	return "proto"
 }
 
-// Dial connects to the host Xray-core gRPC API endpoint (default localhost:10085).
+// Dial connects to the external Xray gRPC API endpoint configured by XRAY_API_ADDR.
 func Dial(addr string) (*Client, error) {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {
@@ -186,7 +186,7 @@ func (c *Client) ListRules(ctx context.Context) ([]RuleSummary, error) {
 	return decodeListRuleResponse(resp.data)
 }
 
-// ApplyEgressPolicy synchronizes a centrally-dispatched SandboxEgressConfig into host Xray
+// ApplyEgressPolicy synchronizes a centrally-dispatched SandboxEgressConfig into the external Xray
 // via RoutingService/RemoveRule (clearing prior managed dynamic blacklist tags) followed by
 // RoutingService/AddRule with shouldAppend=true so static rules (xray-api, direct-rustfs,
 // geosite/geoip baselines) are preserved intact.

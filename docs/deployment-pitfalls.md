@@ -175,17 +175,18 @@ journalctl -u cube-sandbox-<unit> -n 50 --no-pager
 
 ## 3. 沙箱出网与模板
 
-### 3.1 网关地址不可达
+### 3.1 上游 SOCKS5 不可达
 
-**现象**：沙箱内 `curl https://example.com` 超时；`169.254.1.1:10808`、`169.254.68.5:10808`、`192.168.0.1:10808` 均连接失败。
+**现象**：沙箱内 `curl https://example.com` 超时；`/var/log/hev-socks5-tunnel.log` 显示连接上游失败或反复重连。
 
 **原因**：
 
-- `169.254.1.1` 在当前 CubeSandbox 版本中不是有效宿主地址。
-- `169.254.68.5` 是沙箱网关，但宿主机没有该地址，宿主服务收不到包。
-- `192.168.0.1` 是 cube-dev 的宿主 IP；CubeVS 只把发往网关的流量转给宿主，普通私有地址仍按策略处理。
+- `SANDBOX_EGRESS_SOCKS5_ADDR` 填错，或代理只监听了 `127.0.0.1`。
+- 代理端口不是 `SANDBOX_EGRESS_SOCKS5_PORT` 配置的端口。
+- 代理位于私有网段，但模板没有 `--allow-out-cidr` 放行。
+- 代理不支持 UDP，但 `SANDBOX_EGRESS_SOCKS5_UDP_MODE=udp`。
 
-**处理**：模板使用宿主机节点 IP，并放行该 CIDR：
+**处理**：模板与后端都使用 IPv4 字面量和真实监听端口。手工创建模板时可覆盖镜像默认值：
 
 ```bash
 cubemastercli tpl create-from-image \
@@ -195,36 +196,43 @@ cubemastercli tpl create-from-image \
   --expose-port 49990 \
   --probe 49983 \
   --probe-path /health \
-  --allow-out-cidr <node-public-ip>/32 \
-  --env SANDBOX_HOST_XRAY_IP=<node-public-ip>
+  --allow-out-cidr <socks5-ip>/32 \
+  --env SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip> \
+  --env SANDBOX_EGRESS_SOCKS5_PORT=1080
 ```
 
-`--env` 覆盖镜像 ENV，无需为此重建镜像。沙箱内确认：
+`--env` 覆盖镜像 ENV，无需重建镜像；后端创建沙箱时也会注入同样的变量。沙箱内确认：
 
 ```bash
 cat /var/log/tun-setup.log
-# [yuki-sandbox] TUN egress kill-switch active -> <node-public-ip>:10808
+# [yuki-tun-setup] egress kill-switch active -> <socks5-ip>:1080 (udp=udp)
+cat /var/log/hev-socks5-tunnel.log
 ```
 
-### 3.2 ufw 拦截沙箱到宿主
+上游不支持 UDP 时，把 `SANDBOX_EGRESS_SOCKS5_UDP_MODE` 改为 `tcp`。
 
-**现象**：模板与策略已配置，沙箱连接宿主 `:10808` 超时。
+### 3.2 ufw 拦截沙箱到 SOCKS5
+
+**现象**：模板与策略已配置，沙箱连接上游 `:<port>` 超时。
 
 **原因**：ufw 默认 deny incoming，sandbox bridge 的流量被丢弃。
 
-**处理**：
+**处理**（把 `1080` 换成实际端口；使用 UDP 模式时同时放行 UDP）：
 
 ```bash
-ufw allow in on cube-dev to any port 10808 proto tcp
-ufw allow from 192.168.0.0/18 to any port 10808 proto tcp
-ufw allow from 169.254.68.0/24 to any port 10808 proto tcp
+ufw allow in on cube-dev to any port 1080 proto tcp
+ufw allow from 192.168.0.0/18 to any port 1080 proto tcp
+ufw allow from 169.254.68.0/24 to any port 1080 proto tcp
+ufw allow in on cube-dev to any port 1080 proto udp
 ```
 
-不要使用 `ufw allow 10808/tcp` 对公网开放 SOCKS 端口。
+不要使用 `ufw allow 1080/tcp` 对公网开放 SOCKS 端口。
 
 ### 3.3 CubeVS 默认拒绝私有 CIDR
 
 `10.0.0.0/8`、`169.254.0.0/16`、`172.16.0.0/12`、`192.168.0.0/16` 默认拒绝。`--allow-out-cidr` 添加的 CIDR 必须与实际访问地址完全一致；使用 `/32` 时不要写成网段。
+
+另外，不要在上游 Xray/代理上拦截 `198.18.0.0/15`：它承载沙箱 `tun0` 地址与 Mapped DNS 的 Fake IP 段。
 
 ## 4. 现有栈
 
@@ -240,29 +248,21 @@ ufw allow from 169.254.68.0/24 to any port 10808 proto tcp
 
 `yuki-elasticsearch` 在 compose 中有 `build:`，没有远端镜像，`pull` 报 `pull access denied`。直接执行 `docker compose up -d` 由 Compose 本地构建。
 
-### 4.3 `infra/xray/Dockerfile` 构建失败
+### 4.3 外部 Xray 动态黑名单不生效
 
-**现象**：
+**现象**：管理后台已发布新的沙箱出网策略，但沙箱仍能访问被拦截的域名/IP，`audit-sink` 也没有 `xray_egress` 审计记录。
 
-```
-open /etc/xray/config.json: permission denied
-```
+**原因**：
 
-**原因**：`ghcr.io/xtls/xray-core` 以非 root 运行，构建阶段的 `xray -test` 无法读取 COPY 进镜像的配置。
+- `XRAY_API_ADDR` 为空或指向了错误的 Xray API。
+- 上游 Xray 没有开启 gRPC API（`StatsService` / `RoutingService`）。
+- 动态规则只作用于 `sandbox-socks-in` / `sandbox-http-in` 入站，但实际 SOCKS 入站的 tag 不同。
+- 路由规则的目标出站 tag 不存在；默认要求上游有名为 `block` 的出站。
 
-**处理**：先构建 geodata 阶段，再用官方镜像挂载配置和数据集运行：
+**处理**：在 `.env` 配置 `XRAY_API_ADDR=<xray-api-ip>:10085`，在上游 Xray 开启 gRPC API 与 SOCKS 入站的 UDP 支持，并把提供沙箱 SOCKS5 的入站标记为 `sandbox-socks-in`（或 `sandbox-http-in`），同时提供 `block` 出站。重启 `api`、`worker` 与 `audit-sink` 后检查日志：
 
 ```bash
-cd infra/xray
-docker build --target geodata -t yuki-xray-geodata .
-mkdir -p /opt/yuki-xray-assets
-cid=$(docker create yuki-xray-geodata)
-docker cp $cid:/assets/. /opt/yuki-xray-assets/
-docker rm $cid
-
-docker run -d --name yuki-xray-egress --restart unless-stopped --network host --user 0:0 \
-  -e XRAY_LOCATION_ASSET=/usr/local/share/xray \
-  -v /opt/yuki-xray-assets:/usr/local/share/xray:ro \
-  -v /opt/yuki/infra/xray/sandbox-egress.json:/etc/xray/config.json:ro \
-  --entrypoint /usr/local/bin/xray ghcr.io/xtls/xray-core:latest run -c /etc/xray/config.json
+docker logs yuki-audit-sink 2>&1 | grep -i xray
 ```
+
+使用普通 SOCKS5 代理时留空 `XRAY_API_ADDR`，此时动态黑名单和 `xray_egress` 审计按设计关闭。
