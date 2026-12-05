@@ -73,7 +73,7 @@ type Policy struct {
 	QuietEndHour           int           // Local hour when quiet hours end (default 8)
 	MinIdleSinceLastMsg    time.Duration // Minimum silence across user's chats before proactive outreach (default 1h)
 	MaxDailyProactive      int           // Max total proactive outreaches per user per local day (default 4)
-	MaxUnansweredAssistant int           // Exclude an assistant if its last N messages have no user reply (default 2)
+	MaxUnansweredAssistant int           // Exclude an assistant after N trailing messages without a user reply; 0 disables
 	ChatCooldown           time.Duration // Min interval between spontaneous chat check-ins (default 2h)
 	NewsCooldown           time.Duration // Min interval between NewsNow interest shares (default 3h)
 	ChatProbability        float64       // Roll probability per eligible tick for spontaneous chat (default 0.35)
@@ -90,7 +90,7 @@ func DefaultPolicy() Policy {
 		QuietEndHour:           8,
 		MinIdleSinceLastMsg:    time.Hour,
 		MaxDailyProactive:      4,
-		MaxUnansweredAssistant: 2,
+		MaxUnansweredAssistant: 0,
 		ChatCooldown:           2 * time.Hour,
 		NewsCooldown:           3 * time.Hour,
 		ChatProbability:        0.35,

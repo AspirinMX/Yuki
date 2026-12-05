@@ -33,7 +33,7 @@ func NewService(dir UserDirectory, news NewsFetcher, state StateStore, signaler 
 	if policy.MaxDailyProactive <= 0 {
 		policy.MaxDailyProactive = def.MaxDailyProactive
 	}
-	if policy.MaxUnansweredAssistant <= 0 {
+	if policy.MaxUnansweredAssistant < 0 {
 		policy.MaxUnansweredAssistant = def.MaxUnansweredAssistant
 	}
 	if policy.MinIdleSinceLastMsg <= 0 {
@@ -173,12 +173,14 @@ func (s *Service) evaluateUser(ctx context.Context, user UserCandidate) (Kind, e
 		if a.Busy {
 			continue
 		}
-		recent, err := s.dir.ListRecentMessages(ctx, user.ID, a.ID, s.policy.MaxUnansweredAssistant+1)
-		if err != nil {
-			continue
-		}
-		if countTrailingAssistantMessages(recent) >= s.policy.MaxUnansweredAssistant {
-			continue
+		if s.policy.MaxUnansweredAssistant > 0 {
+			recent, err := s.dir.ListRecentMessages(ctx, user.ID, a.ID, s.policy.MaxUnansweredAssistant+1)
+			if err != nil {
+				continue
+			}
+			if countTrailingAssistantMessages(recent) >= s.policy.MaxUnansweredAssistant {
+				continue
+			}
 		}
 		eligible = append(eligible, a)
 	}

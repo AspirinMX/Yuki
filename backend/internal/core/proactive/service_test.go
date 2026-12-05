@@ -180,8 +180,11 @@ func TestProactiveExcludesUnansweredAssistantAndSendsEmptyPayloadSpontaneousChat
 		},
 	}
 	sig := &stubSignaler{}
+	// Keep the unanswered-assistant gate enabled for this test only.
+	pol := proactive.DefaultPolicy()
+	pol.MaxUnansweredAssistant = 2
 	// 06:00 UTC = 14:00 Asia/Shanghai (daytime active window).
-	svc := proactive.NewService(dir, nil, newStubStateStore(), sig, proactive.DefaultPolicy()).
+	svc := proactive.NewService(dir, nil, newStubStateStore(), sig, pol).
 		WithClockAndRandom(
 			func() time.Time { return time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC) },
 			func() float64 { return 0.1 },
