@@ -244,9 +244,31 @@ ufw allow in on cube-dev to any port 1080 proto udp
 
 **处理**：healthcheck 改为 `http://127.0.0.1:8123/ping`。
 
-### 4.2 `docker compose pull` 对本地构建服务失败
+### 4.2 Elasticsearch IK 初始化失败
 
-`yuki-elasticsearch` 在 compose 中有 `build:`，没有远端镜像，`pull` 报 `pull access denied`。直接执行 `docker compose up -d` 由 Compose 本地构建。
+**现象**：`yuki-elasticsearch-plugins` 退出非 0，或 Elasticsearch 启动时报 `analysis-ik` 缺失/无法加载。
+
+**原因**：
+
+- 初始化容器无法访问 `release.infinilabs.com` 下载插件。
+- 当前 `ELASTICSEARCH_IMAGE` 对应的 8.19.x 补丁还没有匹配的 IK 插件包；初始化脚本会从镜像自身推导 `ES_VERSION`，因此两者不会错配，但插件发布可能晚于 ES 补丁。
+- 共享插件/配置卷权限异常。
+
+**处理**：先查看初始化日志：
+
+```bash
+docker logs yuki-elasticsearch-plugins
+```
+
+日志会打印实际使用的 ES 版本与插件 URL；确认该 patch 的 IK 包已发布。如卷内容损坏，可删除两个初始化卷后重试（不会影响 `elasticsearch-data`）：
+
+```bash
+docker compose rm -f elasticsearch-plugins
+docker volume rm yuki_elasticsearch-plugins yuki_elasticsearch-ik-config
+docker compose up -d elasticsearch
+```
+
+如无法访问 Elastic Registry，可在 `.env` 中把 `ELASTICSEARCH_IMAGE` 改成镜像加速地址或私有镜像。若该 8.19.x 补丁尚无匹配的 IK 包，请改用已发布 IK 包的补丁。首次把既有 8.17.x 数据卷切到 8.19.26 时，Elasticsearch 会升级集群元数据；升级前备份 `elasticsearch-data` 卷，升级后的数据卷不能直接回退到旧版本。
 
 ### 4.3 外部 Xray 动态黑名单不生效
 

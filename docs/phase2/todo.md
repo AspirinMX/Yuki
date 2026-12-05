@@ -700,3 +700,29 @@
 - 上游代理用户名/密码经 CubeSandbox `envVars` 下发，Cube 控制面可见；生产环境建议使用仅允许沙箱出口的专用代理账号。
 - 原 `infra/xray/sandbox-egress.json` 的 geosite/geoip/恶意域名/IP/RustFS 定向放行基线已移除，需由部署方在上游代理重建；沙箱内只保留静态私网/保留地址与高危端口拦截。
 - 管理端「内部文件存储放行地址」不再有内置 Xray 静态配置承接；RustFS 定向放行需要在上游代理配置，动态黑名单字段仍通过外部 Xray API 生效。
+
+---
+
+### Round 19（Elasticsearch 改用官方镜像 + IK 插件初始化）— 2026-12-05
+
+#### 本轮计划（Plan）
+
+1. Elasticsearch 服务改用官方 `docker.elastic.co/elasticsearch/elasticsearch:8.19.26`（当前最新 8.19.x 维护补丁，不锁 digest），删除自建 `yuki-elasticsearch` 镜像、`infra/elasticsearch/Dockerfile` 与 `infra-images` CI。
+2. 新增一次性 `elasticsearch-plugins` 初始化服务：使用同一官方镜像，从镜像自身的 `lib/elasticsearch-*.jar` 推导版本，安装匹配版本的 InfiniLabs `analysis-ik` 到共享插件卷与 `config/analysis-ik` 卷，并 chown 给 UID 1000；Elasticsearch 启动前等待其成功完成。
+3. 更新 `.env.example`/`.env` 的 `ELASTICSEARCH_IMAGE` 覆盖项、README、Phase 2 设计、部署避坑文档与 round 记录。
+4. 说明首次从 8.17.x 数据卷升级到 8.19.26 前必须备份 `elasticsearch-data`，升级后不能直接回退；后续评估 9.x 迁移。
+5. 验证：`docker compose config --quiet`、官方镜像 tag/plugin 包检查、初始化脚本在官方镜像中的实际安装、后端构建与测试；如环境允许，再启动 Elasticsearch 验证 `ik_smart`/`ik_max_word` 与索引映射。
+
+#### 本轮改动
+
+1. **官方镜像**：Compose 的 `elasticsearch` 与一次性的 `elasticsearch-plugins` 均改为 `${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.19.26}`；不再使用 digest 锁定旧补丁。删除 `infra/elasticsearch/Dockerfile` 与 `.github/workflows/infra-images.yml`。
+2. **IK 初始化**：新增 `infra/elasticsearch/install-ik.sh`，从官方镜像的 `lib/elasticsearch-*.jar` 推导 ES 版本，安装匹配的 InfiniLabs `analysis-ik` 到 `elasticsearch-plugins` 与 `elasticsearch-ik-config` 两个共享卷，chown 给 UID 1000；Compose 用 `service_completed_successfully` 等待初始化完成。支持 `ELASTICSEARCH_IMAGE` 覆盖。
+3. **文档**：README/README_zh-CN、Phase 2 设计、部署避坑文档同步更新官方镜像、插件初始化与 8.17 -> 8.19 数据卷升级注意事项。
+4. **验证**：`docker compose config --quiet` 通过；官方 8.19.26 tag 与 `analysis-ik-8.19.26.zip` 均确认存在；`install-ik.sh` 在官方 Elasticsearch 8.19.23 镜像中实际执行成功，完成插件下载、安装、配置目录生成与 UID 1000 授权；后端构建与测试不受影响。
+
+#### 距离架构设计提案的差距
+
+- 未在真实 Docker 环境中启动完整 Elasticsearch 并使用共享卷验证 `ik_smart`/`ik_max_word`、`int8_hnsw` 查询与索引写入；初始化脚本本身已在官方镜像中实测通过。
+- ES 8.17.x 数据卷首次升级到 8.19.26 的集群元数据迁移未实测；升级前必须备份 `elasticsearch-data`，升级后的数据卷不能直接回退。
+- 没有自动依赖更新；后续需要评估 9.x 兼容性迁移，并在 Elastic 发布新的 8.19.x 补丁时更新 Compose 中的官方 tag。
+- 若指定的 8.19.x 补丁尚无匹配的 IK 插件包，初始化会失败；需要选择已发布 IK 包的补丁。

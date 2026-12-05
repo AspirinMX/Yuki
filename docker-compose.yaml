@@ -93,10 +93,27 @@ services:
     ports:
       - "${TEMPORAL_UI_PORT:-8233}:8080"
 
+  # One-shot initializer that installs InfiniLabs analysis-ik into the official
+  # Elasticsearch image at runtime. The plugin version is derived from the
+  # Elasticsearch image, so ELASTICSEARCH_IMAGE and the plugin always match.
+  elasticsearch-plugins:
+    image: ${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.19.26}
+    container_name: yuki-elasticsearch-plugins
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/usr/local/bin/install-ik.sh"]
+    volumes:
+      - elasticsearch-plugins:/usr/share/elasticsearch/plugins
+      - elasticsearch-ik-config:/usr/share/elasticsearch/config/analysis-ik
+      - ./infra/elasticsearch/install-ik.sh:/usr/local/bin/install-ik.sh:ro,z
+
   elasticsearch:
-    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-elasticsearch:${YUKI_IMAGE_TAG:-latest}
+    image: ${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.19.26}
     container_name: yuki-elasticsearch
     restart: unless-stopped
+    depends_on:
+      elasticsearch-plugins:
+        condition: service_completed_successfully
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -105,6 +122,8 @@ services:
       - "${ELASTICSEARCH_PORT:-9200}:9200"
     volumes:
       - elasticsearch-data:/usr/share/elasticsearch/data
+      - elasticsearch-plugins:/usr/share/elasticsearch/plugins
+      - elasticsearch-ik-config:/usr/share/elasticsearch/config/analysis-ik
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health >/dev/null || exit 1"]
       interval: 10s
@@ -301,6 +320,8 @@ volumes:
   redis-data:
   rustfs-data:
   elasticsearch-data:
+  elasticsearch-plugins:
+  elasticsearch-ik-config:
   kafka-data:
   clickhouse-data:
   newsnow-data:

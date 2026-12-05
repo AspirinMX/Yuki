@@ -159,8 +159,8 @@ await screenshot(page);
   - `backend/cmd/indexer/`（Kafka → OpenAI Embed → ES 批处理索引器与 `--reindex` 回填入口）
   - `backend/internal/delivery/httpapi/{memory,sandbox}.go`（REST 观测/管理端点）
 - **新增基础设施与安全配置**：
-  - `docker-compose.yaml`（PG 开启 `wal_level=logical` + `max_slot_wal_keep_size`；新增 Elasticsearch + IK Dockerfile、Kafka KRaft、Debezium Connect）
-  - `infra/elasticsearch/{Dockerfile,mappings/episodic.json,mappings/archive.json}`
+  - `docker-compose.yaml`（PG 开启 `wal_level=logical` + `max_slot_wal_keep_size`；Elasticsearch 使用官方 8.19.26 镜像 + 一次性 `elasticsearch-plugins` 容器安装 IK，外加 Kafka KRaft、Debezium Connect）
+  - `infra/elasticsearch/mappings/{episodic,archive}.json`
   - `infra/debezium/register-memory-outbox.json`
   - `sandbox/images/base/Dockerfile`
   - `sandbox/network/{tun-setup.sh,render-hev-config.sh}`
