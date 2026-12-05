@@ -35,6 +35,20 @@ install -d -o "$ENVD_UID" -g "$ENVD_UID" -m 0755 /run/e2b
 install -d -o "$BROWSER_UID" -g "$BROWSER_GID" -m 0755 /run/yuki-browser
 install -d -o "$BROWSER_UID" -g "$BROWSER_GID" -m 0700 /run/yuki-browser/tmp
 
+# Obscura publishes its CDP address with mode 0600 as the browser UID, while
+# sandboxd runs as a different UID. Keep the ready file readable so browser
+# startup can complete without weakening the browser process itself.
+(
+  while :; do
+    for f in /run/yuki-browser/cdp-*.addr; do
+      [ -f "$f" ] || continue
+      chmod 0644 "$f" 2>/dev/null || true
+    done
+    sleep 0.05
+  done
+) &
+log "browser ready-file permission guard started"
+
 # 1. envd runs as its own unprivileged identity so it can never share the
 #    sandboxd control account or the workspace credentials.
 if [ -x "$ENVD_BIN" ]; then

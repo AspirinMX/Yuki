@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
 
@@ -139,10 +140,14 @@ func (m *BrowserManager) Run(ctx context.Context, req sandbox.BrowserRequest) (s
 		return sandbox.BrowserResult{}, errors.New("browser is not running")
 	}
 
-	reqCtx, cancelRequest := chromedp.NewContext(browserCtx, chromedp.WithNewBrowserContext())
-	defer cancelRequest()
-	reqCtx, cancelTimeout := context.WithTimeout(reqCtx, browserTimeout)
+	// Keep one persistent target/page across tool calls. Creating a fresh
+	// chromedp browser context per call discarded the page after a successful
+	// navigate, so the next evaluate/screenshot saw about:blank.
+	reqCtx, cancelTimeout := context.WithTimeout(browserCtx, browserTimeout)
 	defer cancelTimeout()
+	if _, err := chromedp.Run(reqCtx, chromedp.EmulateViewport(1280, 720)); err != nil {
+		return sandbox.BrowserResult{}, fmt.Errorf("browser viewport: %w", err)
+	}
 
 	out := sandbox.BrowserResult{}
 	prefix := "browser-" + randomHex(16)
@@ -342,8 +347,52 @@ func (m *BrowserManager) checkNetworkReady() error {
 func (m *BrowserManager) runAction(ctx context.Context, action sandbox.BrowserAction) (string, []byte, error) {
 	switch action.Type {
 	case "navigate":
-		_, err := chromedp.Run(ctx, chromedp.Navigate(action.URL))
-		return "", nil, err
+		// Do not wait for Page.loadEventFired: heavy sites frequently keep a
+		// third-party request open and never let chromedp's Navigate return.
+		// Commit the navigation, then wait briefly for the document to leave
+		// the initial loading state.
+		if _, err := chromedp.Run(ctx, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+			result, err := cdp.Call(ctx, target, page.Navigate, page.NavigateParams{URL: action.URL})
+			if err != nil {
+				return err
+			}
+			if result.ErrorText != "" {
+				return errors.New(result.ErrorText)
+			}
+			return nil
+		})); err != nil {
+			return "", nil, err
+		}
+		waitCtx, cancelWait := context.WithTimeout(ctx, 15*time.Second)
+		defer cancelWait()
+		current := ""
+		for waitCtx.Err() == nil {
+			if href, err := chromedp.Run(waitCtx, chromedp.Evaluate[string](`String(location.href)`)); err == nil {
+				current = href
+				if href != "" && href != "about:blank" {
+					break
+				}
+			}
+			select {
+			case <-waitCtx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if current == "" || current == "about:blank" {
+			return "", nil, fmt.Errorf("navigation did not commit (still %q)", current)
+		}
+		readyCtx, cancelReady := context.WithTimeout(ctx, 8*time.Second)
+		defer cancelReady()
+		for readyCtx.Err() == nil {
+			if ready, err := chromedp.Run(readyCtx, chromedp.Evaluate[bool](`document.readyState !== "loading"`)); err == nil && ready {
+				break
+			}
+			select {
+			case <-readyCtx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		return "", nil, nil
 	case "wait":
 		return "", nil, m.waitForSelector(ctx, action.Selector)
 	case "click":
