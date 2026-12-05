@@ -280,6 +280,17 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 
 ---
 
+## Star 趋势
+
+<a href="https://www.star-history.com/?repos=AspirinMX%2FYuki&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=AspirinMX/Yuki&amp;type=Date&amp;theme=dark" />
+    <img src="https://api.star-history.com/svg?repos=AspirinMX/Yuki&amp;type=Date" alt="Yuki 的 GitHub Star 趋势图" />
+  </picture>
+</a>
+
+---
+
 ## 开源许可
 
 本项目采用 [MIT License](LICENSE) 开源 © 2026 **AspirinMX**。

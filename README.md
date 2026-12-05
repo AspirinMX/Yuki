@@ -280,6 +280,17 @@ For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo te
 
 ---
 
+## Star History
+
+<a href="https://www.star-history.com/?repos=AspirinMX%2FYuki&amp;type=date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=AspirinMX/Yuki&amp;type=Date&amp;theme=dark" />
+    <img src="https://api.star-history.com/svg?repos=AspirinMX/Yuki&amp;type=Date" alt="Yuki GitHub star history chart" />
+  </picture>
+</a>
+
+---
+
 ## License
 
 MIT License © 2026 **AspirinMX**. See [LICENSE](LICENSE) for details.
