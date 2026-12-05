@@ -378,7 +378,7 @@ func (m *fakeMediaPort) PrepareSandboxExport(_ context.Context, uid uuid.UUID, f
 	return media.Asset{ID: m.exportedAssetID, UserID: uid, Filename: filename, MimeType: mimeType}, "http://rustfs.internal:9000/presigned-put?sig=2", nil
 }
 
-func (m *fakeMediaPort) CompletePresignedUpload(_ context.Context, uid, assetID uuid.UUID) (media.Asset, error) {
+func (m *fakeMediaPort) CompleteSandboxExport(_ context.Context, uid, assetID uuid.UUID) (media.Asset, error) {
 	m.verified = true
 	return media.Asset{ID: assetID, UserID: uid, Filename: "chart.png", UploadStatus: media.UploadStatusUploaded}, nil
 }

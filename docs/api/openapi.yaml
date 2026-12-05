@@ -14,7 +14,25 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    MediaAssetID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   schemas:
+    MediaAsset:
+      type: object
+      required: [id, user_id, filename, mime_type, size_bytes, upload_status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        filename: { type: string }
+        mime_type: { type: string }
+        size_bytes: { type: integer, format: int64 }
+        upload_status: { type: string, enum: [pending, uploaded, failed] }
+        created_at: { type: string, format: date-time }
+        sha256: { type: string, description: "Historical SHA-256 or internal asset identifier when a whole-file digest is unavailable" }
     ReasoningEffort:
       type: string
       enum: [none, low, medium, high, xhigh, max]
@@ -143,7 +161,7 @@ paths:
       responses: { "200": { description: Message list } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Append an idempotent user message and signal the assistant loop
+      summary: Append an idempotent user message with any finalized attachments and signal the assistant loop
       responses: { "201": { description: Message persisted } }
   /api/v1/assistants/{id}/read:
     post:
@@ -231,26 +249,90 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Delete a proactive schedule
       responses: { "204": { description: Deleted } }
-  /api/v1/media/upload:
-    post:
-      security: [{ bearerAuth: [] }]
-      summary: Direct multipart upload to RustFS (per-user SHA-256 dedup & image thumbnails)
-      responses: { "201": { description: Uploaded media asset } }
   /api/v1/media/uploads/init:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Initialize 3-step presigned RustFS PUT upload for large files
-      responses: { "201": { description: Presigned upload target } }
-  /api/v1/media/uploads/{id}/complete:
+      summary: Open a RustFS multipart session for an attachment of up to 2 GiB
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, size_bytes]
+              properties:
+                filename: { type: string, minLength: 1 }
+                mime_type: { type: string, default: application/octet-stream }
+                size_bytes: { type: integer, format: int64, minimum: 1, maximum: 2147483648 }
+      responses:
+        "201":
+          description: Upload session valid for 24 hours
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset, part_bytes, expires_at]
+                properties:
+                  asset: { $ref: "#/components/schemas/MediaAsset" }
+                  part_bytes: { type: integer, description: "Bytes per part except for the final part", example: 16777216 }
+                  expires_at: { type: string, format: date-time }
+        "400": { description: Invalid attachment metadata or size }
+  /api/v1/media/uploads/{id}/parts/{number}:
+    parameters:
+      - $ref: "#/components/parameters/MediaAssetID"
+      - name: number
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1, maximum: 128 }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Verify completed RustFS presigned upload and finalize asset
-      responses: { "200": { description: Finalized media asset } }
+      summary: Sign a short-lived direct PUT to RustFS for one part
+      responses:
+        "200":
+          description: Send exactly the expected bytes with PUT and the returned headers. Sign each retry as needed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, headers]
+                properties:
+                  url: { type: string, format: uri }
+                  headers: { type: object, additionalProperties: { type: string } }
+        "400": { description: Invalid part number or inactive upload session }
+        "404": { description: Asset not found for this user }
+  /api/v1/media/uploads/{id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/MediaAssetID"
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Verify the part manifest in RustFS and finalize the attachment
+      responses:
+        "200":
+          description: Uploaded media asset ready for chat and sandbox import. Safe to call again after success.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MediaAsset" }
+        "400": { description: Upload inactive or parts incomplete or invalid }
+        "404": { description: Asset not found for this user }
+  /api/v1/media/uploads/{id}:
+    parameters:
+      - $ref: "#/components/parameters/MediaAssetID"
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Cancel a pending multipart session
+      responses:
+        "204": { description: No pending multipart session for this asset }
+        "404": { description: Asset not found for this user }
   /api/v1/media/{id}/url:
+    parameters:
+      - $ref: "#/components/parameters/MediaAssetID"
     get:
       security: [{ bearerAuth: [] }]
-      summary: Issue short-lived presigned RustFS GET URL for client display (never sent to OpenAI)
-      responses: { "200": { description: Download and thumbnail URLs } }
+      summary: Get a short-lived RustFS download URL for an uploaded asset
+      responses:
+        "200": { description: Original download URL and an optional image thumbnail URL }
+        "400": { description: Asset has not been uploaded }
+        "404": { description: Asset not found for this user }
   /api/v1/tools:
     get:
       security: [{ bearerAuth: [] }]
@@ -389,7 +471,7 @@ paths:
       responses: { "200": { description: Archive document list } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Ingest text/note/file content or a RustFS image/PDF asset_id into L3 archive
+      summary: Ingest text/note/file content or a RustFS image asset_id into L3 archive
       responses: { "201": { description: Ingested archive document } }
   /api/v1/assistants/{id}/archive/documents/{doc_id}:
     delete:

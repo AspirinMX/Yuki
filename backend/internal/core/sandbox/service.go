@@ -17,6 +17,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/pkg/crypto"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -645,15 +646,18 @@ func (s *Service) EditFile(ctx context.Context, userID, assistantID uuid.UUID, p
 	return res, err
 }
 
-// ImportAssetToSandbox verifies user ownership of assetID, signs a 3m Presigned GET URL,
+// ImportAssetToSandbox verifies user ownership of assetID, signs a short-lived Presigned GET URL,
 // and instructs yuki-sandboxd to stream-verify and save the file into /workspace.
 func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID, assetID uuid.UUID, targetPath string) (FileImportResult, error) {
 	if s.media == nil {
 		return FileImportResult{}, domain.ValidationError("media service is not configured")
 	}
-	downloadURL, expectedSHA, filename, _, err := s.media.PrepareSandboxImport(ctx, userID, assetID)
+	downloadURL, expectedSHA, filename, expectedSize, err := s.media.PrepareSandboxImport(ctx, userID, assetID)
 	if err != nil {
 		return FileImportResult{}, err
+	}
+	if expectedSize < 0 || expectedSize > media.MaxUploadBytes {
+		return FileImportResult{}, domain.ValidationError("asset exceeds sandbox import size limit")
 	}
 	if strings.TrimSpace(targetPath) == "" {
 		targetPath = filepath.Join("imports", filename)
@@ -663,7 +667,10 @@ func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID,
 		return FileImportResult{}, err
 	}
 	defer release()
-	sz, sha, resolved, err := s.guest.ImportFile(ctx, target, downloadURL, targetPath, expectedSHA, maxTransferBytes)
+	sz, sha, resolved, err := s.guest.ImportFile(ctx, target, downloadURL, targetPath, expectedSHA, expectedSize)
+	if err == nil && sz != expectedSize {
+		err = fmt.Errorf("imported file size %d differs from asset size %d", sz, expectedSize)
+	}
 	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.file.import", err, map[string]any{
 		"asset_id":   assetID.String(),
 		"path":       resolved,
@@ -722,7 +729,7 @@ func (s *Service) exportFile(ctx context.Context, userID, assistantID uuid.UUID,
 		return FileExportResult{}, err
 	}
 
-	completed, err := s.media.CompletePresignedUpload(ctx, userID, pendingAsset.ID)
+	completed, err := s.media.CompleteSandboxExport(ctx, userID, pendingAsset.ID)
 	if err != nil {
 		return FileExportResult{}, fmt.Errorf("verify exported asset in rustfs: %w", err)
 	}

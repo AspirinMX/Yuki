@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { File as ExpoFile, UploadType } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { translateClientError, type BackendErrorBody } from '@/lib/api/error-map';
@@ -12,31 +11,6 @@ const KEY_DEVICE = 'yuki_client_device_id';
 const KEY_API_BASE_URL = 'yuki_client_api_base_url';
 
 export const DEFAULT_API_BASE_URL = 'https://yuki-api.pagefault.app';
-export const MAX_DIRECT_UPLOAD_BYTES = 20 * 1024 * 1024;
-export const MAX_DIRECT_UPLOAD_MB = 20;
-
-export function getLocalFileSize(uri: string): number | null {
-  if (Platform.OS === 'web') return null;
-  try {
-    const normalizedUri = uri.includes('://') ? uri : `file://${uri}`;
-    const localFile = new ExpoFile(normalizedUri);
-    if (!localFile.exists) return null;
-    return typeof localFile.size === 'number' ? localFile.size : null;
-  } catch {
-    return null;
-  }
-}
-
-export function validateUploadFileSize(sizeBytes?: number | null): string | null {
-  if (typeof sizeBytes !== 'number' || Number.isNaN(sizeBytes)) return null;
-  if (sizeBytes <= 0) {
-    return '所选文件为空，无法上传';
-  }
-  if (sizeBytes > MAX_DIRECT_UPLOAD_BYTES) {
-    return `文件大小不能超过 ${MAX_DIRECT_UPLOAD_MB} MB，请选择较小的文件`;
-  }
-  return null;
-}
 
 export class ApiError extends Error {
   status: number;
@@ -371,130 +345,5 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(res.status, translateClientError(res.status, parsed as BackendErrorBody | null));
   }
 
-  return parsed as T;
-}
-
-function parseJsonSafe(raw: string): unknown {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-export async function apiUploadMultipart<T>(
-  path: string,
-  file: { uri: string; name: string; mimeType: string },
-): Promise<T> {
-  const url = buildUrl(path);
-  const mimeType = file.mimeType?.trim() || 'application/octet-stream';
-
-  if (Platform.OS === 'web') {
-    const localResp = await fetch(file.uri).catch(() => null);
-    if (!localResp) {
-      throw new ApiError(0, '读取本地文件失败，请重试');
-    }
-    const blob = await localResp.blob();
-    const sizeErr = validateUploadFileSize(blob.size);
-    if (sizeErr) {
-      throw new ApiError(413, sizeErr);
-    }
-
-    const runWebUpload = async (token: string | null) => {
-      const formData = new FormData();
-      formData.append('file', blob, file.name);
-      return fetch(url, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        body: formData,
-      });
-    };
-
-    let token = accessTokenMem ?? (await secureGet(KEY_ACCESS));
-    let res: Response;
-    try {
-      res = await runWebUpload(token);
-    } catch {
-      throw new ApiError(0, '文件上传失败，请检查网络连接');
-    }
-
-    if (res.status === 401) {
-      const rotated = await rotateRefreshToken();
-      if (rotated) {
-        token = rotated.access_token;
-        try {
-          res = await runWebUpload(token);
-        } catch {
-          throw new ApiError(0, '文件上传失败，请检查网络连接');
-        }
-      }
-    }
-
-    const parsed = (await res.json().catch(() => null)) as BackendErrorBody | T | null;
-    if (!res.ok) {
-      if (res.status === 401) {
-        await clearAuthSession();
-        onSessionExpired?.();
-      }
-      throw new ApiError(
-        res.status,
-        translateClientError(res.status, parsed as BackendErrorBody | null),
-      );
-    }
-    return parsed as T;
-  }
-
-  // 原生端（Android / iOS）：Expo SDK 58 全局 WinterCG fetch 拒绝 RN 旧式 { uri, name, type }
-  // FormData，统一使用 expo-file-system 原生流式 Multipart 上传（支持 file:// 与 Android content://）。
-  const normalizedUri = file.uri.includes('://') ? file.uri : `file://${file.uri}`;
-  const nativeSize = getLocalFileSize(normalizedUri);
-  const nativeSizeErr = validateUploadFileSize(nativeSize);
-  if (nativeSizeErr) {
-    throw new ApiError(413, nativeSizeErr);
-  }
-
-  const runNativeUpload = async (token: string | null) => {
-    const localFile = new ExpoFile(normalizedUri);
-    return localFile.upload(url, {
-      httpMethod: 'POST',
-      uploadType: UploadType.MULTIPART,
-      fieldName: 'file',
-      mimeType,
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
-  };
-
-  let token = accessTokenMem ?? (await secureGet(KEY_ACCESS));
-  let res: { status: number; body: string };
-  try {
-    res = await runNativeUpload(token);
-  } catch {
-    throw new ApiError(0, '文件上传失败，请检查网络连接');
-  }
-
-  if (res.status === 401) {
-    const rotated = await rotateRefreshToken();
-    if (rotated) {
-      token = rotated.access_token;
-      try {
-        res = await runNativeUpload(token);
-      } catch {
-        throw new ApiError(0, '文件上传失败，请检查网络连接');
-      }
-    }
-  }
-
-  const parsed = parseJsonSafe(res.body) as BackendErrorBody | T | null;
-  if (res.status < 200 || res.status >= 300) {
-    if (res.status === 401) {
-      await clearAuthSession();
-      onSessionExpired?.();
-    }
-    throw new ApiError(
-      res.status,
-      translateClientError(res.status, parsed as BackendErrorBody | null),
-    );
-  }
   return parsed as T;
 }

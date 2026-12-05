@@ -13,6 +13,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
@@ -188,6 +189,10 @@ func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval t
 
 func (d *Dispatcher) EnsureSandboxSweepSchedule(ctx context.Context) error {
 	return d.ensurePeriodicSchedule(ctx, "yuki-sandbox-sweep", "sandbox-sweep", sandbox.SweepWorkflowName, 30*time.Second, 0)
+}
+
+func (d *Dispatcher) EnsureMediaUploadSweepSchedule(ctx context.Context) error {
+	return d.ensurePeriodicSchedule(ctx, "yuki-media-upload-sweep", "media-upload-sweep", media.SweepWorkflowName, 15*time.Minute, 0)
 }
 
 func (d *Dispatcher) ensurePeriodicSchedule(ctx context.Context, scheduleID, workflowID, workflowName string, interval, jitter time.Duration) error {

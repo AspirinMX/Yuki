@@ -18,6 +18,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
 	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
 	"github.com/AspirinMX/yuki/internal/adapter/temporal"
+	"github.com/AspirinMX/yuki/internal/adapter/visionimage"
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
@@ -156,10 +157,10 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	workingSvc := working.NewService(workingRepo, rdb)
-	mediaSvc := media.NewService(mediaRepo, rfs, rdb)
+	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc).
-		WithDefaultModelResolver(runtimeSettings.DefaultModel)
+		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)

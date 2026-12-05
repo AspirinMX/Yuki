@@ -51,7 +51,7 @@ type TimelineReader interface {
 	ListTimelineTurns(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]search.TimelineTurn, error)
 }
 
-// VisualDocumentExtractor extracts searchable text & OCR from images and PDFs stored in RustFS
+// VisualDocumentExtractor extracts searchable text & OCR from images stored in RustFS
 // using OpenAI Responses API Base64 Data URI input. Audio/video are intentionally excluded in Phase 2.
 type VisualDocumentExtractor interface {
 	ExtractVisualDocument(ctx context.Context, userID, assetID uuid.UUID) (extractedText, filename, mimeType string, err error)

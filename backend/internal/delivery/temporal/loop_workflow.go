@@ -8,6 +8,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
@@ -30,6 +31,17 @@ func Register(w worker.Worker, acts *Activities) {
 	w.RegisterActivity(acts.SignalScheduleDueActivity)
 	w.RegisterActivity(acts.RunProactiveTickActivity)
 	w.RegisterActivity(acts.SweepSandboxesActivity)
+	w.RegisterWorkflowWithOptions(MediaUploadSweepWorkflow, workflow.RegisterOptions{Name: media.SweepWorkflowName})
+	w.RegisterActivity(acts.SweepMediaUploadsActivity)
+}
+
+func MediaUploadSweepWorkflow(ctx workflow.Context) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 5 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 1},
+	})
+	var acts *Activities
+	return workflow.ExecuteActivity(ctx, acts.SweepMediaUploadsActivity).Get(ctx, nil)
 }
 
 func SandboxSweepWorkflow(ctx workflow.Context) error {

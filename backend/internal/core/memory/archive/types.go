@@ -13,7 +13,7 @@ const (
 
 	SourceTimelineSegment = "timeline_segment"
 	SourceUploadedFile    = "uploaded_file"
-	SourceVisualDocument  = "visual_document" // Unified Image + PDF derived text (audio/video deferred)
+	SourceVisualDocument  = "visual_document" // Image-derived text
 	SourceWebSnapshot     = "web_snapshot"
 	SourceNote            = "note"
 
@@ -71,7 +71,7 @@ type IngestTextInput struct {
 	Content     string
 }
 
-// IngestVisualInput ingests an image or PDF stored in RustFS via the unified Responses API extractor.
+// IngestVisualInput ingests an image stored in RustFS via the unified Responses API extractor.
 type IngestVisualInput struct {
 	UserID      uuid.UUID
 	AssistantID uuid.UUID

@@ -62,7 +62,7 @@ type GuestClient interface {
 	ListFiles(ctx context.Context, target GuestTarget, path, glob string, maxEntries int) (FileListResult, error)
 	WriteFile(ctx context.Context, target GuestTarget, path, content string) (FileWriteResult, error)
 	EditFile(ctx context.Context, target GuestTarget, path string, edits []TextEdit, expectedSHA256 string) (FileEditResult, error)
-	ImportFile(ctx context.Context, target GuestTarget, downloadURL, targetPath, expectedSHA256 string, maxBytes int64) (sizeBytes int64, sha256 string, resolvedPath string, err error)
+	ImportFile(ctx context.Context, target GuestTarget, downloadURL, targetPath, expectedSHA256 string, expectedSize int64) (sizeBytes int64, sha256 string, resolvedPath string, err error)
 	ExportFile(ctx context.Context, target GuestTarget, sourcePath, uploadURL, contentType string, maxBytes int64) (sizeBytes int64, sha256 string, detectedCT string, err error)
 }
 
@@ -70,5 +70,5 @@ type GuestClient interface {
 type MediaPort interface {
 	PrepareSandboxImport(ctx context.Context, userID, assetID uuid.UUID) (downloadURL, expectedSHA256, filename string, sizeBytes int64, err error)
 	PrepareSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string) (media.Asset, string, error)
-	CompletePresignedUpload(ctx context.Context, userID, assetID uuid.UUID) (media.Asset, error)
+	CompleteSandboxExport(ctx context.Context, userID, assetID uuid.UUID) (media.Asset, error)
 }

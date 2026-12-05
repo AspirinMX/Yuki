@@ -113,11 +113,11 @@ func (s *stubSandboxSvc) ExportFileFromSandbox(_ context.Context, _, _ uuid.UUID
 	return sandbox.FileExportResult{AssetID: id.New(), Filename: fn, SourcePath: src}, nil
 }
 
-func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) {
+func TestMediaInspectHydratesImageToBase64OnNextStepAndRejectsAudio(t *testing.T) {
 	ctx := context.Background()
 	userID := id.New()
 	asstID := id.New()
-	pdfID := id.New()
+	imageID := id.New()
 	audioID := id.New()
 
 	hydrator := &fakeHydrator{
@@ -126,13 +126,13 @@ func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) 
 			filename string
 			dataURI  string
 		}{
-			pdfID: {mime: "application/pdf", filename: "contract.pdf", dataURI: "data:application/pdf;base64,JVBERi0xLjU="},
+			imageID: {mime: "image/png", filename: "chart.png", dataURI: "data:image/png;base64,iVBORw0KGgo="},
 		},
 	}
 	reader := &stubAssetReader{
 		assets: map[uuid.UUID]media.Asset{
-			pdfID:   {ID: pdfID, UserID: userID, MimeType: "application/pdf", Filename: "contract.pdf"},
-			audioID: {ID: audioID, UserID: userID, MimeType: "audio/mpeg", Filename: "voice.mp3"},
+			imageID: {ID: imageID, UserID: userID, MimeType: "image/png", Filename: "chart.png", UploadStatus: media.UploadStatusUploaded},
+			audioID: {ID: audioID, UserID: userID, MimeType: "audio/mpeg", Filename: "voice.mp3", UploadStatus: media.UploadStatusUploaded},
 		},
 	}
 
@@ -148,22 +148,22 @@ func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) 
 			LastSeq:      1,
 		},
 		messages: []chat.Message{
-			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 1, Role: chat.RoleUser, ContentText: "Inspect contract PDF"},
+			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 1, Role: chat.RoleUser, ContentText: "Inspect the chart"},
 		},
 	}
 	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
 	sbx := &stubSandboxSvc{}
 
-	var step2SawBase64PDF bool
+	var step2SawBase64Image bool
 	var step2SawAudioRejected bool
 	llm := &scriptedLLM{
 		handler: func(callIdx int, req agent.LLMRequest, onItemDone func(agent.LLMInputItem)) (agent.LLMResponse, error) {
 			if callIdx == 0 {
 				fc1 := agent.LLMInputItem{
 					Type:      "function_call",
-					CallID:    "call_pdf",
+					CallID:    "call_image",
 					Name:      "media_inspect",
-					Arguments: `{"asset_id":"` + pdfID.String() + `"}`,
+					Arguments: `{"asset_id":"` + imageID.String() + `"}`,
 				}
 				fc2 := agent.LLMInputItem{
 					Type:      "function_call",
@@ -184,15 +184,15 @@ func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) 
 				}
 				return agent.LLMResponse{ID: "r1", OutputItems: []agent.LLMInputItem{fc1, fc2, fc3}}, nil
 			}
-			// Step 2: verify PDF was hydrated into Base64 input_file (never URL) and audio was cleanly rejected.
+			// Step 2: verify image was hydrated into Base64 input_image (never URL) and audio was cleanly rejected.
 			for _, it := range req.Input {
-				if it.Type == "function_call_output" && it.CallID == "call_audio" && strings.Contains(it.Output, "only images and PDFs") {
+				if it.Type == "function_call_output" && it.CallID == "call_audio" && strings.Contains(it.Output, "only images") {
 					step2SawAudioRejected = true
 				}
 				if it.Type == "message" && it.Role == "user" {
 					for _, p := range it.Content {
-						if p.Type == "input_file" && p.FileData == "data:application/pdf;base64,JVBERi0xLjU=" && p.Filename == "contract.pdf" {
-							step2SawBase64PDF = true
+						if p.Type == "input_image" && p.ImageURL == "data:image/png;base64,iVBORw0KGgo=" {
+							step2SawBase64Image = true
 						}
 					}
 				}
@@ -218,12 +218,12 @@ func TestMediaInspectHydratesPDFToBase64OnNextStepAndRejectsAudio(t *testing.T) 
 	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-p2", "user_message", agent.StepInbox{NewUserMsgSeqs: []int64{1}}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "completed", run.Status)
-	require.True(t, step2SawBase64PDF, "media_inspect must hydrate PDF to Base64 Data URI on next Step 1")
+	require.True(t, step2SawBase64Image, "media_inspect must hydrate image to Base64 Data URI on next Step 1")
 	require.True(t, step2SawAudioRejected, "media_inspect must reject unsupported audio MIME")
 	require.Equal(t, int32(1), sbx.execCalls.Load())
-	// Confirm persisted context_items never stored raw Base64 payload for the inspected PDF.
+	// Confirm persisted context_items never stored raw Base64 payload for the inspected image.
 	for _, ci := range store.items {
-		require.NotContains(t, string(ci.Payload), "JVBERi0xLjU=")
+		require.NotContains(t, string(ci.Payload), "iVBORw0KGgo=")
 	}
 }
 

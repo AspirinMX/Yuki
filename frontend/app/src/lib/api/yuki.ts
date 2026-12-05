@@ -2,9 +2,9 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import {
   apiRequest,
-  apiUploadMultipart,
   getOrCreateDeviceId,
 } from '@/lib/api/client';
+import { uploadMedia } from '@/lib/api/media-upload';
 import type {
   Assistant,
   AssistantDelta,
@@ -14,7 +14,6 @@ import type {
   BootstrapPayload,
   InterestTopic,
   MCPServer,
-  MediaAsset,
   MediaDownloadURLs,
   Message,
   MessagePart,
@@ -207,8 +206,7 @@ export const yukiApi = {
     }),
 
   // 媒体上传与展示地址
-  uploadMediaDirect: (file: { uri: string; name: string; mimeType: string }) =>
-    apiUploadMultipart<MediaAsset>('/media/upload', file),
+  uploadMedia,
 
   getMediaUrl: (assetId: string) => apiRequest<MediaDownloadURLs>(`/media/${assetId}/url`),
 

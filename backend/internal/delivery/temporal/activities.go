@@ -39,6 +39,7 @@ type Activities struct {
 	Signaler  LoopSignaler
 	Proactive ProactiveRunner
 	Sandbox   SandboxMaintenance
+	Uploads   interface{ SweepExpiredUploads(context.Context) error }
 }
 
 func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
@@ -58,14 +59,36 @@ func (a *Activities) StartRunActivity(ctx context.Context, in StartRunActivityIn
 	return a.Engine.StartRun(ctx, in.UserID, in.AssistantID, in.WorkflowID, in.TriggerType)
 }
 
+func (a *Activities) SweepMediaUploadsActivity(ctx context.Context) error {
+	return a.Uploads.SweepExpiredUploads(ctx)
+}
+
 func (a *Activities) ExecuteStepActivity(ctx context.Context, in agent.StepInput) (agent.StepResult, error) {
-	return a.Engine.ExecuteStep(ctx, in, func() {
+	beat := func() {
 		activity.RecordHeartbeat(ctx, map[string]any{
 			"run_id":  in.RunID.String(),
 			"step_no": in.StepNo,
 			"ts":      time.Now().UTC(),
 		})
-	})
+	}
+	beat()
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				beat()
+			}
+		}
+	}()
+	return a.Engine.ExecuteStep(ctx, in, beat)
 }
 
 type FinishRunActivityInput struct {

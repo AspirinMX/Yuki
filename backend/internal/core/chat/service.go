@@ -23,6 +23,7 @@ type Service struct {
 	dispatcher           LoopDispatcher
 	schedules            ScheduleManager
 	memInit              WorkingMemoryInitializer
+	mediaReader          MediaReader
 	defaultModelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
 
@@ -30,6 +31,12 @@ type Service struct {
 // from Admin-configured system_settings / provider_models when users create new assistants.
 func (s *Service) WithDefaultModelResolver(fn func(ctx context.Context) (string, domain.ReasoningEffort)) *Service {
 	s.defaultModelResolver = fn
+	return s
+}
+
+// WithMediaReader validates attachment ownership and stores authoritative metadata.
+func (s *Service) WithMediaReader(reader MediaReader) *Service {
+	s.mediaReader = reader
 	return s
 }
 
@@ -280,7 +287,31 @@ func (s *Service) SendUserMessage(ctx context.Context, userID, assistantID uuid.
 	if text == "" && len(in.Parts) == 0 {
 		return Message{}, domain.ValidationError("content_text or parts is required")
 	}
-	parts := in.Parts
+	parts := append([]MessagePart(nil), in.Parts...)
+	for i := range parts {
+		p := &parts[i]
+		switch p.Type {
+		case "image", "file", "audio":
+			if p.AssetID == nil || s.mediaReader == nil {
+				return Message{}, domain.ValidationError("uploaded asset_id is required for attachments")
+			}
+			asset, err := s.mediaReader.GetUploadedAsset(ctx, userID, *p.AssetID)
+			if err != nil {
+				return Message{}, err
+			}
+			p.MimeType = asset.MimeType
+			p.Filename = asset.Filename
+			if strings.HasPrefix(strings.ToLower(asset.MimeType), "image/") {
+				p.Type = "image"
+			} else if p.Type == "image" {
+				p.Type = "file"
+			}
+		default:
+			if p.AssetID != nil {
+				return Message{}, domain.ValidationError("asset_id requires an attachment part")
+			}
+		}
+	}
 	if len(parts) == 0 {
 		parts = []MessagePart{{Type: "text", Text: text}}
 	}

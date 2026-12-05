@@ -202,10 +202,8 @@ func renderItemsForCompaction(prev *ContextCheckpoint, items []ContextItem) stri
 				switch p.Type {
 				case "input_text", "output_text":
 					sb.WriteString(p.Text)
-				case "input_image":
-					sb.WriteString("[image attachment]")
-				case "input_file":
-					sb.WriteString(fmt.Sprintf("[file: %s]", p.Filename))
+				case "input_image", "input_file":
+					sb.WriteString("\n" + attachmentReference(p) + "\n")
 				}
 			}
 			sb.WriteString("\n")

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/google/uuid"
 )
 
 // TimelineReadTool lets the agent inspect historical user/assistant messages by seq range
@@ -23,7 +24,7 @@ func (t *TimelineReadTool) Spec() agent.ToolSpec {
 		Name:        "timeline_read",
 		Risk:        agent.RiskSafe,
 		Source:      "builtin",
-		Description: "Read historical chat messages from this assistant's continuous timeline by inclusive sequence range [from_seq, to_seq].",
+		Description: "Read historical chat messages from this assistant's continuous timeline by inclusive sequence range [from_seq, to_seq], with attachment IDs for sandbox_file_import.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -56,19 +57,32 @@ func (t *TimelineReadTool) Execute(ctx context.Context, execCtx agent.ToolExecCo
 	if err != nil {
 		return agent.ToolResult{}, err
 	}
+	type attachment struct {
+		AssetID  uuid.UUID `json:"asset_id"`
+		Filename string    `json:"filename,omitempty"`
+		MimeType string    `json:"mime_type,omitempty"`
+	}
 	type item struct {
-		Seq       int64  `json:"seq"`
-		Role      string `json:"role"`
-		Content   string `json:"content"`
-		CreatedAt string `json:"created_at"`
+		Attachments []attachment `json:"attachments,omitempty"`
+		Seq         int64        `json:"seq"`
+		Role        string       `json:"role"`
+		Content     string       `json:"content"`
+		CreatedAt   string       `json:"created_at"`
 	}
 	out := make([]item, 0, len(msgs))
 	for _, m := range msgs {
+		var attachments []attachment
+		for _, p := range m.Parts {
+			if p.AssetID != nil {
+				attachments = append(attachments, attachment{*p.AssetID, p.Filename, p.MimeType})
+			}
+		}
 		out = append(out, item{
-			Seq:       m.Seq,
-			Role:      m.Role,
-			Content:   m.ContentText,
-			CreatedAt: m.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+			Attachments: attachments,
+			Seq:         m.Seq,
+			Role:        m.Role,
+			Content:     m.ContentText,
+			CreatedAt:   m.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		})
 	}
 	b, _ := json.Marshal(map[string]any{"messages": out})

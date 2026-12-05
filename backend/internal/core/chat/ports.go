@@ -6,7 +6,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
 )
+
+// MediaReader resolves finalized user-owned attachments for the timeline.
+type MediaReader interface {
+	GetUploadedAsset(ctx context.Context, userID, assetID uuid.UUID) (media.Asset, error)
+}
 
 // Repository abstracts PostgreSQL persistence for assistants, templates, messages, and schedules.
 type Repository interface {

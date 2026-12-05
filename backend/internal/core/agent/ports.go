@@ -179,7 +179,7 @@ type ToolExecContext struct {
 	Assistant   chat.Assistant
 }
 
-// InspectAssetRef queues an archived image or PDF asset_id returned by media_inspect
+// InspectAssetRef queues an uploaded image asset_id returned by media_inspect
 // for lightweight context_items persistence in Step 6 and Base64 hydration on the next Step 1.
 type InspectAssetRef struct {
 	AssetID  uuid.UUID

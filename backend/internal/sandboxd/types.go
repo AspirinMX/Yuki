@@ -138,6 +138,7 @@ type ImportFileRequest struct {
 	TargetPath     string `json:"target_path"`
 	ExpectedSHA256 string `json:"expected_sha256,omitempty"`
 	MaxBytes       int64  `json:"max_bytes,omitempty"`
+	ExpectedSize   *int64 `json:"expected_size,omitempty"`
 }
 
 // ImportFileResponse confirms imported workspace file metadata.

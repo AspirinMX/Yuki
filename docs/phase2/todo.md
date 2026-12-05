@@ -616,3 +616,28 @@
 - 测试用 CubeSandbox Guest 没有启用 SELinux，真实内核 AVC、审计日志权限及 Enforcing 下的重置链路仍需在相应 Guest 模板验收。Guest 接口逐批读取最近日志，尚未覆盖基于持久日志位点的无损回传和宿主机审计回传。
 - 已被 CubeSandbox 回收且没有可恢复快照的沙箱只能冷启动，原工作区与 PTY 会话无法恢复。跨 PostgreSQL 与 CubeSandbox 的远程调用仍有进程中途退出时遗留实例的可能，新实例会在 CubeSandbox 的超时暂停策略下释放运行资源。
 - Round 14 的网关、Xray 镜像、CubeSandbox WebUI 和 OpenResty 部署缺口继续见该轮记录。
+
+---
+
+### Round 16（2 GiB 附件分片直传、视觉副本与沙箱原件）— 2026-12-05
+
+#### 本轮计划
+
+1. 修改 `backend/internal/core/media`、`adapter/{rustfs,postgres}`、`delivery/httpapi` 和 OpenAPI，将附件入口切换为所有文件统一的 RustFS 预签名分片上传。加入上传会话迁移、服务端分片验收、失败重试、取消与过期清理。
+2. 修改 App 的 `src/lib/api/{client,yuki}` 和 `components/chat/glass-composer.tsx`，上传选择器提供的文件字节。原生端通过 FileHandle 有界读取，Web 通过 Blob 分片。入口按 2 GiB 校验。
+3. 在 Media 服务和图像适配器中为模型生成独立的压缩视觉副本，宽高分别限制在 4000 像素。Agent 上下文及历史工具同时向助手提供附件引用，非图像直接走引用。更新后端镜像及 API/Worker 装配。
+4. 修改 `core/sandbox`、`adapter/cubesandbox`、Guest 文件导入和 Temporal Activity 心跳，流式导入大小最多 2 GiB 的原始对象。实测对象存储分片、图片尺寸以及沙箱原件字节校验，完成构建、竞态、App 类型检查和 lint 后提交。
+
+#### 本轮改动
+
+- `core/media/{types,ports,service,uploads}.go`、RustFS 分片适配、`adapter/postgres/media_repo.go` 和迁移 `00007_media_multipart_uploads.sql` 实现全量预签名直传。分片签名绑定具体长度，完成接口比对 RustFS 清单并校验成品大小。数据库行锁串行处理完成和取消。对象先完成时，可通过重试恢复数据库状态。Temporal Worker 每 15 分钟清理已过期的 24 小时会话。
+- `delivery/httpapi/{media,routes}.go`、`docs/api/openapi.yaml` 和 `core/chat` 接通初始化、签名、完成、取消和聊天资产校验。客户端只能发送已完成且归当前用户的附件。移除旧的表单上传入口。`docker-compose.yaml` 与 `.env.example` 提供 RustFS 浏览器来源配置。
+- `core/media/vision.go`、`adapter/visionimage/processor.go`、API/Worker 装配和 Dockerfile 接通 libvips。图片按需生成最长边 4000 像素的 JPEG，独立保存在 RustFS 并短时缓存。Agent 新消息、上下文回放、Compact 和 `timeline_read` 携带附件引用。`media_inspect` 和 L3 视觉归档只向模型发送图片。图片处理失败时，助手仍能使用附件引用导入。
+- `core/sandbox`、CubeSandbox 客户端、Guest 导入协议及文件服务支持流式导入最多 2 GiB 的原件，校验长度和可用的原有 SHA-256。导入等待期间，Temporal Activity 持续上报心跳。
+- 后端全仓竞态测试、vet、构建及 App 类型检查和 ESLint 通过。OpenAPI 与 Compose YAML 通过解析。PostgreSQL 17 的迁移升级、回滚与重升通过。用真实 RustFS 和 Debian libvips 验证签名拒绝错误长度、不同用户隔离、过期和取消、横竖图尺寸和 PNG 原件一致性。实传 128 个 16 MiB 分片，Guest 导入后 SHA-256 与上传字节一致。RustFS 的 Web PUT 预检返回允许的测试来源。
+
+#### 距离架构设计提案的差距
+
+- 新直传资产以唯一 ID 入库，暂不计算全文件 SHA-256 或按内容去重。导入时验证对象长度，并计算并返回导入文件的 SHA-256。已知 SHA-256 的历史资产继续校验该摘要。
+- 在创建 RustFS 会话后、数据库持久化之前硬退出，可能遗留无数据库记录的 multipart 会话。常规取消和过期清理覆盖已记录会话。极大图像仍受服务器可用临时磁盘和解码时间约束。
+- 直传和沙箱原件集成测试使用本地 RustFS、PostgreSQL 和真实 Guest 文件服务。生产反向代理、真实微虚机网络、Android/iOS 真机与浏览器选取器尚未实测。部署需一起更新 API、Worker、Guest 和 App，并运行迁移。

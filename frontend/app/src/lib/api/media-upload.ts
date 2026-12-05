@@ -1,0 +1,121 @@
+import { File as ExpoFile, FileMode, type FileHandle } from 'expo-file-system';
+import { Platform } from 'react-native';
+import { ApiError, apiRequest } from '@/lib/api/client';
+import type { MediaAsset } from '@/lib/types/api';
+
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
+const UPLOAD_ATTEMPTS = 3;
+
+type UploadFile = {
+  uri: string;
+  name: string;
+  mimeType: string;
+  webFile?: File;
+};
+
+type UploadSession = {
+  asset: MediaAsset;
+  part_bytes: number;
+};
+
+type SignedPart = {
+  url: string;
+  headers: Record<string, string>;
+};
+
+async function readPart(handle: FileHandle, length: number): Promise<ArrayBuffer> {
+  const first = await handle.readBytes(length);
+  if (first.byteLength === length && first.byteOffset === 0 && first.buffer.byteLength === length) {
+    return first.buffer;
+  }
+  const bytes = new Uint8Array(length);
+  bytes.set(first);
+  let offset = first.byteLength;
+  while (offset < length) {
+    const chunk = await handle.readBytes(length - offset);
+    if (!chunk.byteLength) {
+      throw new ApiError(0, '本地文件读取不完整，请重新选择');
+    }
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes.buffer;
+}
+
+function retryable(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500;
+}
+
+async function retry<T>(run: () => Promise<T>, canRetry = retryable): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= UPLOAD_ATTEMPTS || !canRetry(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+    }
+  }
+}
+
+async function putPart(path: string, number: number, body: Blob | ArrayBuffer): Promise<void> {
+  await retry(async () => {
+    const signed = await apiRequest<SignedPart>(`${path}/parts/${number}`, { method: 'POST' });
+    const response = await fetch(signed.url, { method: 'PUT', headers: signed.headers, body, credentials: 'omit' });
+    if (!response.ok) {
+      throw new ApiError(response.status, '附件分片上传失败，请稍后重试');
+    }
+  }, (error) => retryable(error) || (error instanceof ApiError && error.status === 403));
+}
+
+export async function uploadMedia(file: UploadFile): Promise<MediaAsset> {
+  let blob: Blob | undefined;
+  let handle: FileHandle | undefined;
+  let path: string | undefined;
+
+  try {
+    if (Platform.OS === 'web') {
+      blob = file.webFile;
+      if (!blob) {
+        const response = await fetch(file.uri);
+        if (!response.ok) throw new ApiError(0, '无法读取所选文件');
+        blob = await response.blob();
+      }
+    } else {
+      const uri = file.uri.includes('://') ? file.uri : `file://${file.uri}`;
+      handle = new ExpoFile(uri).open(FileMode.ReadOnly);
+    }
+    const size = blob?.size ?? handle?.size;
+    if (size == null) throw new ApiError(0, '无法读取所选文件大小');
+    if (size <= 0) throw new ApiError(400, '所选文件为空，无法上传');
+    if (size > MAX_UPLOAD_BYTES) throw new ApiError(413, '单个附件大小不能超过 2 GiB');
+
+    const session = await apiRequest<UploadSession>('/media/uploads/init', {
+      method: 'POST',
+      body: {
+        filename: file.name,
+        mime_type: file.mimeType.trim() || 'application/octet-stream',
+        size_bytes: size,
+      },
+    });
+    path = `/media/uploads/${session.asset.id}`;
+    const partBytes = session.part_bytes;
+    if (!Number.isSafeInteger(partBytes) || partBytes <= 0 || partBytes > 16 * 1024 * 1024) {
+      throw new ApiError(0, '附件上传初始化失败，请稍后重试');
+    }
+    for (let offset = 0, number = 1; offset < size; offset += partBytes, number += 1) {
+      const end = Math.min(offset + partBytes, size);
+      const body = blob ? blob.slice(offset, end) : await readPart(handle!, end - offset);
+      await putPart(path, number, body);
+    }
+    const uploadPath = path;
+    return await retry(() => apiRequest<MediaAsset>(`${uploadPath}/complete`, { method: 'POST' }));
+  } catch (error) {
+    if (path) {
+      void apiRequest<void>(path, { method: 'DELETE' }).catch(() => undefined);
+    }
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(0, '附件上传失败，请检查网络连接后重试');
+  } finally {
+    handle?.close();
+  }
+}

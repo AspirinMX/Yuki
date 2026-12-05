@@ -118,7 +118,7 @@ func (s *Service) IngestTextDocument(ctx context.Context, in IngestTextInput) (D
 	return s.repo.CreateDocumentWithChunksAndOutbox(ctx, doc, chunks, events)
 }
 
-// IngestVisualAsset extracts searchable text from an image or PDF asset stored in RustFS via
+// IngestVisualAsset extracts searchable text from an image asset stored in RustFS via
 // the unified OpenAI Responses API Base64 pipeline and indexes the resulting chunks with asset_id link.
 func (s *Service) IngestVisualAsset(ctx context.Context, in IngestVisualInput) (Document, error) {
 	if s.extractor == nil {

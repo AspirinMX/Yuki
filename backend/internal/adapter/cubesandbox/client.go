@@ -358,13 +358,18 @@ func (c *Client) EditFile(ctx context.Context, target sandbox.GuestTarget, path 
 	}, err
 }
 
-func (c *Client) ImportFile(ctx context.Context, target sandbox.GuestTarget, downloadURL, targetPath, expectedSHA256 string, maxBytes int64) (int64, string, string, error) {
+func (c *Client) ImportFile(ctx context.Context, target sandbox.GuestTarget, downloadURL, targetPath, expectedSHA256 string, expectedSize int64) (int64, string, string, error) {
 	var out sandboxd.ImportFileResponse
-	err := c.doGuestJSON(ctx, target, "/v1/files/import", sandboxd.ImportFileRequest{
+	importClient := *c.httpClient
+	importClient.Timeout = sandboxd.ImportTimeout + 30*time.Second
+	guest := *c
+	guest.httpClient = &importClient
+	err := guest.doGuestJSON(ctx, target, "/v1/files/import", sandboxd.ImportFileRequest{
 		DownloadURL:    downloadURL,
 		TargetPath:     targetPath,
 		ExpectedSHA256: expectedSHA256,
-		MaxBytes:       maxBytes,
+		MaxBytes:       expectedSize,
+		ExpectedSize:   &expectedSize,
 	}, &out)
 	return out.SizeBytes, out.SHA256, out.Path, err
 }

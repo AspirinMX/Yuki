@@ -1,8 +1,8 @@
 package httpapi
 
 import (
-	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -12,38 +12,6 @@ import (
 
 type mediaHandler struct {
 	svc *media.Service
-}
-
-func (h *mediaHandler) uploadDirect(c *gin.Context) {
-	claims := mustClaims(c)
-	fileHeader, err := c.FormFile("file")
-	if err != nil {
-		writeError(c, domain.ValidationError("multipart field 'file' is required: %v", err))
-		return
-	}
-	f, err := fileHeader.Open()
-	if err != nil {
-		writeError(c, domain.ValidationError("open uploaded file: %v", err))
-		return
-	}
-	defer f.Close()
-
-	data, err := io.ReadAll(io.LimitReader(f, media.MaxDirectUploadBytes+1))
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	mimeType := fileHeader.Header.Get("Content-Type")
-	if mimeType == "" || mimeType == "application/octet-stream" {
-		mimeType = http.DetectContentType(data)
-	}
-
-	asset, err := h.svc.UploadDirect(c.Request.Context(), claims.UserID, fileHeader.Filename, mimeType, data)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, asset)
 }
 
 func (h *mediaHandler) initUpload(c *gin.Context) {
@@ -59,6 +27,38 @@ func (h *mediaHandler) initUpload(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, res)
+}
+
+func (h *mediaHandler) signUploadPart(c *gin.Context) {
+	claims := mustClaims(c)
+	aid, ok := parseUUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	number, err := strconv.Atoi(c.Param("number"))
+	if err != nil {
+		writeError(c, domain.ValidationError("invalid upload part number"))
+		return
+	}
+	part, err := h.svc.SignUploadPart(c.Request.Context(), claims.UserID, aid, number)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, part)
+}
+
+func (h *mediaHandler) abortUpload(c *gin.Context) {
+	claims := mustClaims(c)
+	aid, ok := parseUUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.AbortPresignedUpload(c.Request.Context(), claims.UserID, aid); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
 
 func (h *mediaHandler) completeUpload(c *gin.Context) {

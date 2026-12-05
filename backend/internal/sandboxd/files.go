@@ -18,8 +18,10 @@ import (
 
 const (
 	defaultReadMaxBytes   = 64 * 1024
-	maxWriteFileBytes     = 10 * 1024 * 1024  // 10 MB direct text write limit
-	defaultTransferMax    = 100 * 1024 * 1024 // 100 MB presigned import/export cap
+	maxWriteFileBytes     = 10 * 1024 * 1024 // 10 MB direct text write limit
+	defaultTransferMax    = 100 * 1024 * 1024
+	maxImportBytes        = 2 * 1024 * 1024 * 1024
+	ImportTimeout         = 12 * time.Minute
 	defaultListMaxEntries = 200
 )
 
@@ -238,12 +240,25 @@ func (f *FileManager) ImportFile(ctx context.Context, req ImportFileRequest) (Im
 	if maxBytes <= 0 {
 		maxBytes = defaultTransferMax
 	}
+	maxBytes = min(maxBytes, maxImportBytes)
+	if req.ExpectedSize != nil {
+		if *req.ExpectedSize < 0 || *req.ExpectedSize > maxImportBytes {
+			return ImportFileResponse{}, fmt.Errorf("expected_size exceeds import limits")
+		}
+		maxBytes = *req.ExpectedSize
+	}
 
+	ctx, cancel := context.WithTimeout(ctx, ImportTimeout)
+	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.DownloadURL, nil)
 	if err != nil {
 		return ImportFileResponse{}, fmt.Errorf("build import request: %w", err)
 	}
-	resp, err := f.httpClient.Do(httpReq)
+	// Preserve the stored bytes even when the object has a Content-Encoding header.
+	httpReq.Header.Set("Accept-Encoding", "identity")
+	importClient := *f.httpClient
+	importClient.Timeout = ImportTimeout
+	resp, err := importClient.Do(httpReq)
 	if err != nil {
 		return ImportFileResponse{}, fmt.Errorf("download from presigned url: %w", err)
 	}
@@ -252,6 +267,9 @@ func (f *FileManager) ImportFile(ctx context.Context, req ImportFileRequest) (Im
 		return ImportFileResponse{}, fmt.Errorf("presigned download failed with status %d", resp.StatusCode)
 	}
 
+	if resp.ContentLength > maxBytes || (req.ExpectedSize != nil && resp.ContentLength >= 0 && resp.ContentLength != *req.ExpectedSize) {
+		return ImportFileResponse{}, fmt.Errorf("presigned download size does not match import limits")
+	}
 	if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 		return ImportFileResponse{}, err
 	}
@@ -277,6 +295,10 @@ func (f *FileManager) ImportFile(ctx context.Context, req ImportFileRequest) (Im
 	if written > maxBytes {
 		_ = tmpFile.Close()
 		return ImportFileResponse{}, fmt.Errorf("imported file exceeds max_bytes limit (%d)", maxBytes)
+	}
+	if req.ExpectedSize != nil && written != *req.ExpectedSize {
+		_ = tmpFile.Close()
+		return ImportFileResponse{}, fmt.Errorf("imported file size differs from expected size")
 	}
 	if err := tmpFile.Sync(); err != nil {
 		_ = tmpFile.Close()

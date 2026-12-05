@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/pkg/id"
@@ -297,12 +298,12 @@ func (t *mediaInspectTool) Spec() agent.ToolSpec {
 		Name:   "media_inspect",
 		Risk:   agent.RiskSafe,
 		Source: "builtin",
-		Description: "Load an archived user image or PDF from RustFS by asset_id into the next step as a Base64 " +
-			"multimodal input so you can examine original pixels, charts, or PDF pages directly. Only images and PDFs are supported.",
+		Description: "Load a user image from RustFS by asset_id into the next step as a Base64 " +
+			"multimodal input so you can examine a backend-rendered visual preview. Use sandbox_file_import to open the original.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
-				"asset_id": {"type": "string", "description": "UUID of the image or PDF asset to inspect"}
+				"asset_id": {"type": "string", "description": "UUID of the image asset to inspect"}
 			},
 			"required": ["asset_id"],
 			"additionalProperties": false
@@ -325,18 +326,21 @@ func (t *mediaInspectTool) Execute(ctx context.Context, execCtx agent.ToolExecCo
 	if err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":%q}`, err.Error())}, nil
 	}
+	if asset.UploadStatus != media.UploadStatusUploaded {
+		return agent.ToolResult{IsError: true, Output: `{"error":"asset is not uploaded"}`}, nil
+	}
 	if !archive.IsSupportedVisualMIME(asset.MimeType) {
 		return agent.ToolResult{
 			IsError: true,
-			Output:  fmt.Sprintf(`{"error":"media_inspect supports only images and PDFs; asset mime_type %q is not supported"}`, asset.MimeType),
+			Output:  fmt.Sprintf(`{"error":"media_inspect supports only images; asset mime_type %q is not supported"}`, asset.MimeType),
 		}, nil
 	}
 	out, _ := json.Marshal(map[string]any{
-		"ok":                    true,
-		"asset_id":              asset.ID.String(),
-		"filename":              asset.Filename,
-		"mime_type":             asset.MimeType,
-		"queued_for_next_step":  true,
+		"ok":                   true,
+		"asset_id":             asset.ID.String(),
+		"filename":             asset.Filename,
+		"mime_type":            asset.MimeType,
+		"queued_for_next_step": true,
 	})
 	return agent.ToolResult{
 		Output: string(out),

@@ -141,9 +141,10 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		// RustFS Media upload / presign / download
 		if deps.Media != nil {
-			authed.POST("/media/upload", mh.uploadDirect)
 			authed.POST("/media/uploads/init", mh.initUpload)
+			authed.POST("/media/uploads/:id/parts/:number", mh.signUploadPart)
 			authed.POST("/media/uploads/:id/complete", mh.completeUpload)
+			authed.DELETE("/media/uploads/:id", mh.abortUpload)
 			authed.GET("/media/:id/url", mh.getURL)
 		}
 

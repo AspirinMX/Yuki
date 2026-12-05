@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/agent/tools"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/pkg/id"
@@ -30,7 +31,7 @@ func (f *fakeHydrator) HydrateBase64DataURI(ctx context.Context, userID, assetID
 	return a.mime, a.filename, a.dataURI, nil
 }
 
-func TestMultimodalImageAndFileHydratedToBase64NeverURL(t *testing.T) {
+func TestUserAttachmentsProvideOriginalIDsAndOnlyImagesReachModel(t *testing.T) {
 	ctx := context.Background()
 	userID := id.New()
 	asstID := id.New()
@@ -77,7 +78,8 @@ func TestMultimodalImageAndFileHydratedToBase64NeverURL(t *testing.T) {
 	}
 	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
 
-	var seenImageURI, seenFileData, seenFilename string
+	var seenImageURI string
+	var seenRefs []string
 	llm := &scriptedLLM{
 		handler: func(callIdx int, req agent.LLMRequest, onItemDone func(agent.LLMInputItem)) (agent.LLMResponse, error) {
 			for _, it := range req.Input {
@@ -86,9 +88,11 @@ func TestMultimodalImageAndFileHydratedToBase64NeverURL(t *testing.T) {
 						if p.Type == "input_image" {
 							seenImageURI = p.ImageURL
 						}
+						if p.Type == "input_text" && strings.HasPrefix(p.Text, "Attachment ") {
+							seenRefs = append(seenRefs, p.Text)
+						}
 						if p.Type == "input_file" {
-							seenFileData = p.FileData
-							seenFilename = p.Filename
+							t.Errorf("unexpected binary file input: %s", p.Filename)
 						}
 					}
 				}
@@ -115,8 +119,15 @@ func TestMultimodalImageAndFileHydratedToBase64NeverURL(t *testing.T) {
 
 	// Verify OpenAI received strict Base64 Data URIs (never URLs!).
 	require.Equal(t, "data:image/png;base64,iVBORw0KGgo=", seenImageURI)
-	require.Equal(t, "data:application/pdf;base64,JVBERi0xLjQ=", seenFileData)
-	require.Equal(t, "spec.pdf", seenFilename)
+	require.Contains(t, strings.Join(seenRefs, "\n"), imgAssetID.String())
+	require.Contains(t, strings.Join(seenRefs, "\n"), pdfAssetID.String())
+	require.Contains(t, strings.Join(seenRefs, "\n"), "spec.pdf")
+
+	history, err := tools.NewTimelineReadTool(chatStub).Execute(ctx,
+		agent.ToolExecContext{UserID: userID, AssistantID: asstID}, []byte(`{"from_seq":1,"to_seq":1}`))
+	require.NoError(t, err)
+	require.Contains(t, history.Output, imgAssetID.String())
+	require.Contains(t, history.Output, pdfAssetID.String())
 
 	// Verify PostgreSQL context_items kept ONLY lightweight asset_id refs (not giant Base64 payloads!).
 	require.NotEmpty(t, store.items)

@@ -23,6 +23,7 @@ const baseMessagingDirective = `
 4. If you were woken up by a scheduled check, spontaneous friend check-in, or news share and nothing feels natural or worth sending, finish silently without calling "send_message".
 5. When sharing a hot news item or link, attach its source via "send_message" web_sources so the user can tap straight through to read it.
 6. When you are completely finished with the current turn, stop calling tools and conclude internally.
+7. Attachment metadata includes asset_id for sandbox_file_import, which opens the original file. Use timeline_read to recover IDs from earlier messages. Images can also appear as visual previews.
 `
 
 // AssembledContext holds the complete Step 1 payload ready for Step 2 reminder injection and Step 3 compact check.
@@ -41,7 +42,7 @@ type AssembledContext struct {
 //   - Builds immutable instructions (persona + send_message multi-short-bubble directive)
 //   - Loads current epoch checkpoint (if any) and ordered context_items
 //   - Replays ALL reasoning items (including encrypted_content) verbatim even across model switches
-//   - Hydrates image/file media asset refs from RustFS into Base64 Data URIs (never URLs)
+//   - Hydrates images from RustFS into Base64 Data URIs and includes original attachment references
 func (e *Engine) AssembleContext(ctx context.Context, userID, assistantID uuid.UUID) (AssembledContext, error) {
 	asst, err := e.chat.GetAssistant(ctx, userID, assistantID)
 	if err != nil {
@@ -149,52 +150,54 @@ func (e *Engine) hydrateContentParts(ctx context.Context, userID uuid.UUID, part
 	out := make([]ContentPart, 0, len(parts))
 	extraTokens := 0
 	for _, p := range parts {
-		switch p.Type {
-		case "input_image":
-			if p.AssetID != nil {
-				if e.media == nil {
-					return nil, 0, fmt.Errorf("media hydrator is not configured for asset %s", p.AssetID.String())
-				}
-				_, _, dataURI, err := e.media.HydrateBase64DataURI(ctx, userID, *p.AssetID)
-				if err != nil {
-					return nil, 0, fmt.Errorf("hydrate image asset %s: %w", p.AssetID.String(), err)
-				}
-				p.ImageURL = dataURI
-				p.AssetID = nil
-				if p.Detail == "" {
-					p.Detail = "auto"
-				}
-				extraTokens += 1500
-			} else if !strings.HasPrefix(p.ImageURL, "data:") {
-				return nil, 0, fmt.Errorf("multimodal invariant violation: input_image must be Base64 data URI, got URL")
+		if (p.Type == "input_image" || p.Type == "input_file") && p.AssetID != nil {
+			// Keep the original asset available even if this format cannot be decoded for the model.
+			label := attachmentReference(p)
+			out = append(out, ContentPart{Type: "input_text", Text: label})
+			extraTokens += tokens.EstimateText(label)
+			isImage := strings.HasPrefix(strings.ToLower(p.MimeType), "image/") || p.Type == "input_image"
+			if !isImage || e.media == nil {
+				continue
 			}
-			out = append(out, p)
-
-		case "input_file":
-			if p.AssetID != nil {
-				if e.media == nil {
-					return nil, 0, fmt.Errorf("media hydrator is not configured for asset %s", p.AssetID.String())
-				}
-				_, filename, dataURI, err := e.media.HydrateBase64DataURI(ctx, userID, *p.AssetID)
-				if err != nil {
-					return nil, 0, fmt.Errorf("hydrate file asset %s: %w", p.AssetID.String(), err)
-				}
-				p.FileData = dataURI
-				if p.Filename == "" {
-					p.Filename = filename
-				}
-				p.AssetID = nil
-				extraTokens += max(500, len(dataURI)/8)
-			} else if !strings.HasPrefix(p.FileData, "data:") {
-				return nil, 0, fmt.Errorf("multimodal invariant violation: input_file must be Base64 data URI")
+			_, _, dataURI, err := e.media.HydrateBase64DataURI(ctx, userID, *p.AssetID)
+			if ctx.Err() != nil {
+				return nil, 0, ctx.Err()
 			}
-			out = append(out, p)
-
-		default:
-			out = append(out, p)
+			if err != nil || !strings.HasPrefix(dataURI, "data:image/") {
+				text := "Image preview unavailable. The original can be opened using sandbox_file_import."
+				out = append(out, ContentPart{Type: "input_text", Text: text})
+				extraTokens += tokens.EstimateText(text)
+				continue
+			}
+			detail := p.Detail
+			if detail == "" {
+				detail = "auto"
+			}
+			out = append(out, ContentPart{Type: "input_image", ImageURL: dataURI, Detail: detail})
+			extraTokens += 1500
+			continue
 		}
+		if p.Type == "input_file" {
+			text := "A file was previously attached. Look up the original attachment with timeline_read."
+			out = append(out, ContentPart{Type: "input_text", Text: text})
+			extraTokens += tokens.EstimateText(text)
+			continue
+		}
+		if p.Type == "input_image" && !strings.HasPrefix(p.ImageURL, "data:image/") {
+			return nil, 0, fmt.Errorf("multimodal invariant violation: input_image must be an image Base64 data URI")
+		}
+		out = append(out, p)
 	}
 	return out, extraTokens, nil
+}
+
+func attachmentReference(p ContentPart) string {
+	metadata, _ := json.Marshal(struct {
+		AssetID  *uuid.UUID `json:"asset_id,omitempty"`
+		Filename string     `json:"filename,omitempty"`
+		MimeType string     `json:"mime_type,omitempty"`
+	}{p.AssetID, p.Filename, p.MimeType})
+	return "Attachment " + string(metadata)
 }
 
 func estimateItemTokens(item LLMInputItem) int {

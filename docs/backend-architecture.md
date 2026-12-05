@@ -25,7 +25,7 @@
 | :--- | :--- | :--- |
 | **1** | **模型容量规格** | `gpt-6.2-astra` 最大输入 **272k tokens（272,000）**，最大输出 **128k tokens（128,000）**；默认 **80% Compact 阈值 = 217,600 tokens** |
 | **2** | **推理强度枚举** | OpenAI 全系列模型统一支持 6 档：`none` · `low` · `medium` · `high` · `xhigh` · `max` |
-| **3** | **多模态输入编码** | 图片（`input_image`）与文件（`input_file`）**严禁直接传 URL**；必须从 RustFS 读取原始字节转为 **Base64 Data URI**（`data:<mime>;base64,...`）送入上游 |
+| **3** | **多模态输入编码** | 从 RustFS 读取图片并生成视觉副本，以 **Base64 Data URI**（`data:image/jpeg;base64,...`）作为 `input_image` 送入上游。其他附件提供 `asset_id` 供沙箱导入原件 |
 | **4** | **禁止使用的上游特性** | **禁止调用** OpenAI 专有 `compact` 端点（Compact 由后端自主发普通 Responses 请求完成）；**禁止使用** 上游 WebSocket 模式（仅走标准 HTTP POST + SSE `stream: true`）；**禁止使用** `previous_response_id`（始终 `store: false` + 显式 `input` + `prompt_cache_key`） |
 | **5** | **加密思维链无条件回传** | 请求固定携带 `include: ["reasoning.encrypted_content"]`，完整落库 `reasoning` 项；回放上下文窗口时**无论是否切换过模型，均无条件原样回传所有加密思维链** |
 | **6** | **非流式原子 `send_message`** | 给用户发消息**必须通过 `send_message` 工具调用完成**（不做工具参数流式吐字，杜绝中途失败产生残缺气泡）；系统提示词引导模型像真人在 Telegram 聊天一样分多次发简短消息，原始 `output_text` 仅内部落库不推给用户 |
@@ -110,7 +110,7 @@ yuki/
         ├── core/                    # 【核心业务层 Domain & Application】
         │   ├── account/             # 用户、邀请码核销、多端会话/JWT/WS Ticket、RBAC、Expo Push Token、系统配置
         │   ├── chat/                # 助手实体、模板、类 Telegram 时间线（seq/幂等/分页/已读/同步）、定时任务管理
-        │   ├── media/               # 媒体资产、上传/预签名编排、单用户去重、缩略图、Base64 水合服务
+        │   ├── media/               # 媒体资产、预签名分片上传、视觉副本与 Base64 水合
         │   ├── memory/              # 记忆子系统（仅持久化记忆，上下文列表归属 agent）
         │   │   ├── working/         # 工作记忆（分段+条目、版本号变更日志、Delta 渲染）
         │   │   ├── episodic/        # [Phase 2 预留] 情景记忆（语义+关键词检索）
@@ -183,7 +183,7 @@ flowchart TD
    - 加载不可变 `instructions`（明确约束：① 仅通过 `send_message` 工具与用户通信，普通文本输出用户不可见；② 像真人在 Telegram 聊天一样**分多次发送简短自然的消息**，不要攒到最后一次输出长篇大论）。
    - 加载当前 `epoch` 的 `context_checkpoints` 与按 `id ASC` 排序的 `context_items`：
      - **加密思维链无条件回传**：所有 `item_type = 'reasoning'`（完整含 `encrypted_content`、`summary`、`id`）原样放回 `input`，**即便助手中途切换过模型也不得剥离**。
-     - **多模态 Base64 水合（禁传 URL）**：数据库仅存 `media_asset_id`、`mime_type`、`filename`，组装请求时经 `core/media` 从 RustFS 读取字节（辅以 Redis/本地短时字节热缓存）编码为 `data:<mime>;base64,...` 填入 `input_image` / `input_file`。
+     - **多模态 Base64 水合（禁传 URL）**：数据库仅存 `media_asset_id`、`mime_type`、`filename`，组装请求时提供附件编号、文件名和 MIME 类型。图片经 `core/media` 读取 RustFS 中的视觉副本（辅以 Redis 短时缓存），编码为 `data:image/jpeg;base64,...` 填入 `input_image`。
 2. **Step 2：注入提示词 `<system-reminder>` (`core/agent/reminder.go`)**
    - 按需汇总：当前时间与用户时区、到期定时任务、运行中新到用户消息、`memory/working` 未见增量变更（`rev > last_injected_working_rev` 且过滤本 Agent 上步自行写入防回声）、以及超过 **500 步**（可配置）时的策略切换/坦诚认输提醒。
 3. **Step 3：80% 阈值判定与自研同步 Compact (`core/agent/compact.go`)**
@@ -228,7 +228,8 @@ flowchart TD
 | `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话 |
 | **MCP 外部工具** | 写操作默认 `review_required` | 多用户隔离挂载外部 MCP Server，高风险写操作过 **Review Agent** |
 
-- **RustFS 多模态 (`adapter/rustfs` + `core/media`)**：`rustfs/rustfs:latest`（S3 API `:9000` / Console `:9001`，UID `10001`），`aws-sdk-go-v2/service/s3` Path-Style 访问，路径按 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}` 隔离，单用户 `(user_id, sha256)` 去重；支持小文件直传与大文件预签名直传，传给 OpenAI 前由后端读字节转 Base64 Data URI。
+- **RustFS 附件**（`adapter/rustfs`、`core/media`）：全量附件预签名分片直传，单文件最大 2 GiB，每个完整分片 16 MiB。原始对象存于 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}`。API 校验 RustFS 返回的分片序号、大小和 ETag 后组装对象，再校验对象总长度并标记上传完成。上传会话有效期为 24 小时，Worker 定期取消过期会话。
+- **图片和原件**：首次需要识图时，API 或 Worker 用 libvips 等比缩小并编码为独立 JPEG。宽和高均不超过 4000 像素。上下文与 `timeline_read` 都提供 `asset_id`。沙箱按该 ID 直接流式下载原始对象并校验长度。历史资产有 SHA-256 时也校验摘要。Web 直传需在 RustFS 的 `RUSTFS_CORS_ALLOWED_ORIGINS` 配置 App 的浏览器来源。公开的 RustFS 端点须保留预签名请求的 Host、路径及查询参数。
 
 ---
 
@@ -488,6 +489,8 @@ CREATE TABLE media_assets (
     thumbnail_key TEXT,
     meta          JSONB NOT NULL DEFAULT '{}',
     upload_status TEXT NOT NULL DEFAULT 'pending',   -- pending | uploaded | failed
+    multipart_id TEXT,
+    upload_expires_at TIMESTAMPTZ,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, sha256)
 );
@@ -530,7 +533,7 @@ CREATE TABLE assistant_schedules (
 | **消息时间线** | `GET/POST /assistants/{id}/messages` · `POST /assistants/{id}/read` | 双向游标分页；发送多模态消息（幂等）；上报已读水位 |
 | **运行与调试** | `GET /assistants/{id}/runs` · `GET /runs/{run_id}` · `GET /runs/{run_id}/trace` · `POST /runs/{run_id}/cancel` | 查看步数、完整 `tool_calls` 与 `system_reminders` 明细、审核记录；取消运行 |
 | **工作记忆** | `GET /assistants/{id}/working-memory` · `POST/PATCH/DELETE .../sections/{sid}` · `POST/PATCH/DELETE .../entries/{eid}` · `GET .../changelog` | 分段+条目树形读写与增量变更审计 |
-| **RustFS 媒体** | `POST /media/upload` · `POST /media/uploads/init` · `POST /media/uploads/{id}/complete` · `GET /media/{id}/url` | 小文件直传、大文件预签名直传与短效签名下载 URL |
+| **RustFS 媒体** | `POST /media/uploads/init` · `POST /media/uploads/{id}/parts/{number}` · `POST /media/uploads/{id}/complete` · `DELETE /media/uploads/{id}` · `GET /media/{id}/url` | 分片直传会话、短效签名与原件下载 |
 | **定时与工具** | `GET/POST/PATCH/DELETE /assistants/{id}/schedules` · `GET /tools` · `GET/POST/DELETE /mcp-servers` | 定时任务管理、工具目录与个人 MCP 配置 |
 
 ### 6.2 管理后台 REST API（`/api/v1/admin`，面向 `frontend/admin`）
@@ -574,7 +577,7 @@ CREATE TABLE assistant_schedules (
 - 实现 **Review Agent (`core/agent/reviewer.go`)** 并将评审结论持久化至 `tool_calls`。
 
 ### M3：RustFS 多模态（Base64 水合）+ 定时主动消息 + Expo Push（第 6–7 周）
-- 实现 `adapter/rustfs` + `core/media`（直传/预签名直传、单用户 SHA-256 去重、WebP 缩略图、Step 1 Base64 Data URI 水合与字节热缓存，严禁传 URL）。
+- 实现 `adapter/rustfs` + `core/media`（预签名分片上传、图片视觉副本、Step 1 Base64 Data URI 水合与字节热缓存）。
 - 实现 `assistant_schedules`（同步 Temporal Schedules）与内置定时工具；到点时空闲即唤醒、忙碌则下一 step 注入 `system-reminder`，支持静默检查零打扰与 `send_message` 触发 Expo Push。
 
 ### M4：MCP 扩展 + Admin 后台完备 + 自动化验证（第 8 周）

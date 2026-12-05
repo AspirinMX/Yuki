@@ -19,7 +19,7 @@ import {
   AppTextInput,
   type AppTextInputHandle,
 } from '@/components/ui/app-text';
-import { ApiError, getLocalFileSize, validateUploadFileSize } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject } from '@/lib/haptics';
@@ -72,7 +72,8 @@ export function GlassComposer({
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [activeUploads, setActiveUploads] = useState(0);
+  const uploading = activeUploads > 0;
   const [sending, setSending] = useState(false);
   const inputRef = useRef<AppTextInputHandle>(null);
 
@@ -89,20 +90,11 @@ export function GlassComposer({
     name: string,
     mimeType: string,
     kind: 'image' | 'file',
-    knownSize?: number | null,
+    webFile?: File,
   ) => {
-    const resolvedSize =
-      typeof knownSize === 'number' && knownSize >= 0 ? knownSize : getLocalFileSize(uri);
-    const sizeErr = validateUploadFileSize(resolvedSize);
-    if (sizeErr) {
-      hapticReject();
-      onError?.(sizeErr);
-      return;
-    }
-
-    setUploading(true);
+    setActiveUploads((count) => count + 1);
     try {
-      const asset = await yukiApi.uploadMediaDirect({ uri, name, mimeType });
+      const asset = await yukiApi.uploadMedia({ uri, name, mimeType, webFile });
       setAttachments((prev) => [
         ...prev,
         {
@@ -117,7 +109,7 @@ export function GlassComposer({
       hapticReject();
       onError?.(err instanceof ApiError ? err.message : '附件上传失败，请稍后重试');
     } finally {
-      setUploading(false);
+      setActiveUploads((count) => count - 1);
     }
   };
 
@@ -130,7 +122,7 @@ export function GlassComposer({
           onError?.('需要相机权限才能拍照');
           return;
         }
-        const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
+        const res = await ImagePicker.launchCameraAsync({ quality: 1 });
         if (res.canceled || !res.assets?.[0]) return;
         const asset = res.assets[0];
         await uploadFile(
@@ -138,12 +130,13 @@ export function GlassComposer({
           asset.fileName || `photo-${Date.now()}.jpg`,
           asset.mimeType || 'image/jpeg',
           'image',
-          asset.fileSize,
+          asset.file,
         );
       } else {
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.85,
+          quality: 1,
+          preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
         });
         if (res.canceled || !res.assets?.[0]) return;
         const asset = res.assets[0];
@@ -152,7 +145,7 @@ export function GlassComposer({
           asset.fileName || `image-${Date.now()}.jpg`,
           asset.mimeType || 'image/jpeg',
           'image',
-          asset.fileSize,
+          asset.file,
         );
       }
     } catch {
@@ -163,16 +156,22 @@ export function GlassComposer({
   const handlePickDocument = async () => {
     setMenuOpen(false);
     try {
-      const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      const res = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, base64: false });
       if (res.canceled || !res.assets?.[0]) return;
       const doc = res.assets[0];
-      await uploadFile(
-        doc.uri,
-        doc.name || `file-${Date.now()}`,
-        doc.mimeType || 'application/octet-stream',
-        'file',
-        doc.size,
-      );
+      try {
+        await uploadFile(
+          doc.uri,
+          doc.name || `file-${Date.now()}`,
+          doc.mimeType || 'application/octet-stream',
+          'file',
+          doc.file,
+        );
+      } finally {
+        if (Platform.OS === 'web' && doc.uri.startsWith('blob:')) {
+          URL.revokeObjectURL(doc.uri);
+        }
+      }
     } catch {
       onError?.('选择文件失败');
     }

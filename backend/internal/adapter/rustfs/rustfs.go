@@ -118,26 +118,6 @@ func (s *Store) PutObject(ctx context.Context, key, contentType string, data []b
 }
 
 // GetObject downloads the full object bytes from RustFS (used for Base64 hydration to OpenAI).
-func (s *Store) GetObject(ctx context.Context, key string) ([]byte, string, error) {
-	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(s.bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		return nil, "", fmt.Errorf("rustfs get %q: %w", key, err)
-	}
-	defer out.Body.Close()
-	data, err := io.ReadAll(out.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("read rustfs object %q: %w", key, err)
-	}
-	ct := ""
-	if out.ContentType != nil {
-		ct = *out.ContentType
-	}
-	return data, ct, nil
-}
-
 // HeadObject returns the stored byte size of an object in RustFS.
 func (s *Store) HeadObject(ctx context.Context, key string) (int64, string, error) {
 	out, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
@@ -145,7 +125,7 @@ func (s *Store) HeadObject(ctx context.Context, key string) (int64, string, erro
 		Key:    aws.String(key),
 	})
 	if err != nil {
-		return 0, "", fmt.Errorf("rustfs head %q: %w", key, err)
+		return 0, "", fmt.Errorf("rustfs head %q: %w", key, storageError(err))
 	}
 	var size int64
 	if out.ContentLength != nil {
@@ -156,6 +136,14 @@ func (s *Store) HeadObject(ctx context.Context, key string) (int64, string, erro
 		ct = *out.ContentType
 	}
 	return size, ct, nil
+}
+
+func (s *Store) OpenObject(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, fmt.Errorf("rustfs open %q: %w", key, storageError(err))
+	}
+	return out.Body, nil
 }
 
 // DeleteObject removes an object from RustFS.

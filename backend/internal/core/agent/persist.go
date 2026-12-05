@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -124,15 +123,11 @@ func (e *Engine) persistStep(
 	for _, ref := range execRes.InspectAssets {
 		aID := ref.AssetID
 		part := ContentPart{
+			Type:     "input_image",
+			Detail:   "auto",
 			AssetID:  &aID,
 			MimeType: ref.MimeType,
 			Filename: ref.Filename,
-		}
-		if strings.HasPrefix(strings.ToLower(ref.MimeType), "image/") {
-			part.Type = "input_image"
-			part.Detail = "auto"
-		} else {
-			part.Type = "input_file"
 		}
 		msgItem := LLMInputItem{
 			Type: "message",

@@ -173,20 +173,20 @@ func (f *fakeArchiveIndex) SearchArchive(_ context.Context, _ archive.SearchQuer
 	return f.bm25, f.vec, nil
 }
 
-func TestArchiveUnifiedVisualExtractorSupportsImageAndPDFRejectsAudio(t *testing.T) {
+func TestArchiveUnifiedVisualExtractorSupportsImageRejectsPDFAndAudio(t *testing.T) {
 	uid := id.New()
 	aid := id.New()
 	assetID := id.New()
 
-	// 1. PDF succeeds via unified extractor.
-	extPDF := archive.NewUnifiedVisualExtractor(
-		&fakeHydrator{mime: "application/pdf", filename: "spec.pdf", dataURI: "data:application/pdf;base64,JVBERi0="},
+	// An image succeeds via the visual extractor.
+	extImage := archive.NewUnifiedVisualExtractor(
+		&fakeHydrator{mime: "image/png", filename: "spec.png", dataURI: "data:image/png;base64,iVBORw0KGgo="},
 		&fakeVisualCaller{text: "Error code 4003 means invite exhausted."},
 		domain.DefaultModelName,
 		domain.ReasoningLow,
 	)
 	repo := newMemArchiveRepo()
-	svc := archive.NewService(repo, nil, nil, nil, extPDF)
+	svc := archive.NewService(repo, nil, nil, nil, extImage)
 	doc, err := svc.IngestVisualAsset(context.Background(), archive.IngestVisualInput{
 		UserID:      uid,
 		AssistantID: aid,
@@ -197,21 +197,16 @@ func TestArchiveUnifiedVisualExtractorSupportsImageAndPDFRejectsAudio(t *testing
 	require.Equal(t, &assetID, doc.AssetID)
 	require.Equal(t, 1, doc.ChunkCount)
 
-	// 2. Audio/video explicitly rejected (deferred out of Phase 2).
-	extAudio := archive.NewUnifiedVisualExtractor(
-		&fakeHydrator{mime: "audio/mpeg", filename: "voice.mp3", dataURI: "data:audio/mpeg;base64,SUQz"},
-		&fakeVisualCaller{text: "should not run"},
-		domain.DefaultModelName,
-		domain.ReasoningLow,
-	)
-	svcAudio := archive.NewService(repo, nil, nil, nil, extAudio)
-	_, err = svcAudio.IngestVisualAsset(context.Background(), archive.IngestVisualInput{
-		UserID:      uid,
-		AssistantID: aid,
-		AssetID:     id.New(),
-	})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "only images and PDFs")
+	for _, mimeType := range []string{"application/pdf", "audio/mpeg", "video/mp4"} {
+		rejected := archive.NewUnifiedVisualExtractor(
+			&fakeHydrator{mime: mimeType},
+			&fakeVisualCaller{text: "should not run"},
+			domain.DefaultModelName,
+			domain.ReasoningLow,
+		)
+		_, _, _, err := rejected.ExtractVisualDocument(t.Context(), uid, assetID)
+		require.ErrorContains(t, err, "only images")
+	}
 }
 
 func TestArchiveTimelineDedupAndNeighborExpansion(t *testing.T) {

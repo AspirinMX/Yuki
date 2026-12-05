@@ -21,6 +21,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/search"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/provider"
@@ -50,26 +51,16 @@ func (b chatTimelineBridge) ListTimelineTurns(ctx context.Context, userID, assis
 }
 
 // visualLLMBridge adapts agent.LLMClient (backed by official openai-go/v3) to archive.VisualLLMCaller
-// for unified Image + PDF Base64 extraction into L3 archive.
+// for Base64 image extraction into L3 archive.
 type visualLLMBridge struct {
 	llm agent.LLMClient
 }
 
 func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, userID uuid.UUID, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error) {
-	var mediaPart agent.ContentPart
-	if strings.HasPrefix(strings.ToLower(mimeType), "image/") {
-		mediaPart = agent.ContentPart{
-			Type:     "input_image",
-			ImageURL: dataURI,
-			Detail:   "high",
-		}
-	} else {
-		mediaPart = agent.ContentPart{
-			Type:     "input_file",
-			FileData: dataURI,
-			Filename: filename,
-		}
+	if !archive.IsSupportedVisualMIME(mimeType) || !strings.HasPrefix(dataURI, "data:image/") {
+		return "", domain.ValidationError("visual extraction requires an image data URI")
 	}
+	mediaPart := agent.ContentPart{Type: "input_image", ImageURL: dataURI, Detail: "high"}
 
 	resp, err := b.llm.StreamResponse(ctx, agent.LLMRequest{
 		Model: model,

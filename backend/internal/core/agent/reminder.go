@@ -269,6 +269,7 @@ func (e *Engine) buildUserMessageItems(
 					Type:     "input_image",
 					AssetID:  p.AssetID,
 					MimeType: p.MimeType,
+					Filename: p.Filename,
 					Detail:   "auto",
 				})
 			}
@@ -311,16 +312,16 @@ func (e *Engine) buildUserMessageItems(
 	mID := msg.ID
 	rID := runID
 	ci := ContextItem{
-		UserID:         userID,
-		AssistantID:    assistantID,
-		RunID:          &rID,
-		Epoch:          epoch,
-		StepNo:         stepNo,
-		ItemType:       "user_message",
-		RefMessageID:   &mID,
-		Payload:        payloadBytes,
-		TokenCount:     tokCount,
-		CreatedAt:      e.nowFunc().UTC(),
+		UserID:       userID,
+		AssistantID:  assistantID,
+		RunID:        &rID,
+		Epoch:        epoch,
+		StepNo:       stepNo,
+		ItemType:     "user_message",
+		RefMessageID: &mID,
+		Payload:      payloadBytes,
+		TokenCount:   tokCount,
+		CreatedAt:    e.nowFunc().UTC(),
 	}
 	return ci, hydratedLLM, tokCount, nil
 }

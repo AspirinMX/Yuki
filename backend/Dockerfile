@@ -20,10 +20,12 @@ RUN case "$SERVICE" in \
 
 # ===== Stage 2: Minimal runtime image =====
 FROM debian:bookworm-slim
+ARG SERVICE
 
 RUN export PATH="/usr/sbin:/sbin:$PATH" \
     && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata \
+    && case "$SERVICE" in api | worker) apt-get install -y --no-install-recommends libvips-tools ;; esac \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 65532 yuki \
     && useradd -u 65532 -g 65532 -M -s /usr/sbin/nologin yuki \

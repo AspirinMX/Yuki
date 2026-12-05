@@ -12,7 +12,7 @@
 - **上下文窗口（L0）** 归属 `core/agent`，**持久化记忆（`core/memory/`）** 分为三层：
   1. **`working`（L1 · 已落地）**：常驻活跃便签（20–50 条），通过 Step 2 `<system-reminder>` 仅推 `rev` 增量。
   2. **`episodic`（L2 · 情景/事实记忆）**：提炼后的极简原子事实与经历，支持双时间覆盖演化（`valid_from` / `valid_to` / `superseded_by`）。
-  3. **`archive`（L3 · 全量归档知识库）**：无损、只追加的原文与证据切片库（历史对话、上传文档、网页快照、图片/PDF 派生提取文本）。
+  3. **`archive`（L3 · 全量归档知识库）**：无损、只追加的原文与证据切片库（历史对话、上传文档、网页快照、图片派生提取文本）。
 - **严格工具按需检索原则**：**L2 与 L3 均绝不自动塞入上下文**（不启用 Step 2 自动预召回），全部由主 Agent 按需通过工具调用检索，最大化保护 OpenAI Prompt Prefix KV Cache 命中率。
 
 ### 1.2 10 万用户级存储与同步架构（PG17 + Outbox + Debezium + Kafka + ES）
@@ -51,17 +51,17 @@ PG17 事务 (写权威表 episodic_memories / archive_chunks + 写 memory_outbox
   - `source_run_id`, `source_seq_start`, `source_seq_end`（溯源对话）
 - **统一异步 Curator**：复用现有 `CurateWorkingMemoryActivity`，轮末检索 Top-5 相似活跃 L2 记忆 + Top-30 已有标签，协同维护 L1 `working` 与 L2 `episodic`（`add` / `supersede` / `invalidate`）。
 
-### 1.4 L3 归档知识库与 PDF/图片统一多模态管道（`core/memory/archive`）
+### 1.4 L3 归档知识库与 图片多模态管道（`core/memory/archive`）
 
 - **四类归档来源**（音视频媒体转写本阶段不做）：
   1. `timeline_segment`：轮末增量归档（推进 `assistants.archived_until_seq`）+ Step 3 80% Compact 前强制兜底归档，保留 `seq_start..seq_end`；
   2. `uploaded_file` / `note`：纯文本/Markdown/代码/CSV/JSON 结构感知分块（~600 tokens + 80 overlap）；
   3. `web_snapshot`：`web_extract(urls, save_to_archive=true)` 抓回正文按 URL + checksum 幂等入库；
-  4. `visual_document`（**图片 + PDF 统一处理**）：由于 OpenAI Responses API 原生同时支持图片（`input_image`）与 PDF（`input_file`）的 **Base64 Data URI** 输入，两者统一经 `MediaExtractor` 调用 `gpt-6.2-astra`（`reasoning_effort=low` + RustFS Base64 Data URI）提取结构化正文/OCR 摘要后分块入 L3，并保留 `asset_id` 关联。
-- **原件按需重读（`media_inspect` 工具）**：
-  - 主 Agent 在 L3 命中带 `asset_id` 的图片/PDF 切片后，可调用 `media_inspect(asset_id)`；
-  - 工具校验 `user_id` 归属及 MIME（仅允许 `image/*` 与 `application/pdf`），通过 `ToolResult.InspectAssets` 在 Step 6 写入一条仅含轻量 `asset_id` 的 `context_items`；
-  - 下一 Step 1 由现有 `hydrateContentParts` 自动从 RustFS（带 Redis 缓存）水合为严格 `data:<mime>;base64,...` 送入 OpenAI Responses API（严守平台红线 #3）。
+  4. `visual_document`：对 RustFS 图片的 JPEG 视觉副本调用 Responses API，提取结构化正文或 OCR 文本后分块，并保留 `asset_id`。
+- **按需识图（`media_inspect` 工具）**：
+  - 主 Agent 可对带 `asset_id` 的图片调用 `media_inspect(asset_id)`。
+  - 工具校验资产归属与 MIME。Step 6 只持久化附件引用，下一轮 Step 1 加入 JPEG Base64 Data URI。
+  - PDF、音视频及其他文件在消息上下文和 `timeline_read` 中提供附件引用。助手使用 `sandbox_file_import(asset_id)` 获取原件，单文件支持 2 GiB。
 
 ---
 
