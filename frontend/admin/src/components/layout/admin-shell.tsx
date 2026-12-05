@@ -203,7 +203,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
           <Menu
             selectedKeys={[activeNav.key]}
-            style={{ width: '100%', padding: '8px 0' }}
+            style={{
+              width: '100%',
+              padding: '8px 0',
+              margin: collapsed ? '0 auto' : undefined,
+            }}
             onClickMenuItem={(key) => {
               router.push(key);
             }}
