@@ -135,7 +135,9 @@ func TestProactiveQuietHoursAndDisabledUserSkip(t *testing.T) {
 	}
 	sig := &stubSignaler{}
 	// 16:00 UTC = 00:00 Asia/Shanghai (inside quiet hours 23:00-08:00).
-	svc := proactive.NewService(dir, nil, newStubStateStore(), sig, proactive.DefaultPolicy()).
+	pol := proactive.DefaultPolicy()
+	pol.QuietHoursEnabled = true
+	svc := proactive.NewService(dir, nil, newStubStateStore(), sig, pol).
 		WithClockAndRandom(
 			func() time.Time { return time.Date(2026, 12, 3, 16, 0, 0, 0, time.UTC) },
 			func() float64 { return 0.0 },

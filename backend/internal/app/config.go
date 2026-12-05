@@ -233,7 +233,7 @@ func LoadConfig() (Config, error) {
 		NewsNowBaseURL:        strings.TrimRight(envString("NEWSNOW_BASE_URL", "http://localhost:4444"), "/"),
 		NewsNowCacheTTL:       envDuration("NEWSNOW_CACHE_TTL", 20*time.Minute),
 		ProactiveEnabled:      envBool("PROACTIVE_ENABLED", true),
-		ProactiveScanInterval: envDuration("PROACTIVE_SCAN_INTERVAL", 30*time.Minute),
+		ProactiveScanInterval: envDuration("PROACTIVE_SCAN_INTERVAL", 10*time.Minute),
 
 		ExpoPushEndpoint:    envString("EXPO_PUSH_ENDPOINT", "https://exp.host/--/api/v2/push/send"),
 		ExpoPushAccessToken: envString("EXPO_PUSH_ACCESS_TOKEN", ""),

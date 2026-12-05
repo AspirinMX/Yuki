@@ -68,15 +68,16 @@ type ProactiveEvent struct {
 
 // Policy defines deterministic quiet-hours, anti-spam, and randomness guardrails.
 type Policy struct {
+	QuietHoursEnabled      bool          // When false, proactive messages may be sent at any local hour
 	QuietStartHour         int           // Local hour when quiet hours begin (default 23)
 	QuietEndHour           int           // Local hour when quiet hours end (default 8)
-	MinIdleSinceLastMsg    time.Duration // Minimum silence across user's chats before proactive outreach (default 3h)
-	MaxDailyProactive      int           // Max total proactive outreaches per user per local day (default 2)
+	MinIdleSinceLastMsg    time.Duration // Minimum silence across user's chats before proactive outreach (default 1h)
+	MaxDailyProactive      int           // Max total proactive outreaches per user per local day (default 4)
 	MaxUnansweredAssistant int           // Exclude an assistant if its last N messages have no user reply (default 2)
-	ChatCooldown           time.Duration // Min interval between spontaneous chat check-ins (default 5h)
-	NewsCooldown           time.Duration // Min interval between NewsNow interest shares (default 8h)
-	ChatProbability        float64       // Roll probability per eligible tick for spontaneous chat (default 0.25)
-	NewsProbability        float64       // Roll probability per eligible tick for interest news share (default 0.40)
+	ChatCooldown           time.Duration // Min interval between spontaneous chat check-ins (default 2h)
+	NewsCooldown           time.Duration // Min interval between NewsNow interest shares (default 3h)
+	ChatProbability        float64       // Roll probability per eligible tick for spontaneous chat (default 0.35)
+	NewsProbability        float64       // Roll probability per eligible tick for interest news share (default 0.55)
 	NewsCandidateLimit     int           // Number of fresh NewsNow candidates handed to the chosen friend (default 5)
 	NewsDedupTTL           time.Duration // How long a news URL/ID is suppressed from re-sharing (default 14 days)
 }
@@ -84,15 +85,16 @@ type Policy struct {
 // DefaultPolicy returns calm, WeChat-friend defaults that feel natural without spamming.
 func DefaultPolicy() Policy {
 	return Policy{
+		QuietHoursEnabled:      false,
 		QuietStartHour:         23,
 		QuietEndHour:           8,
-		MinIdleSinceLastMsg:    3 * time.Hour,
-		MaxDailyProactive:      2,
+		MinIdleSinceLastMsg:    time.Hour,
+		MaxDailyProactive:      4,
 		MaxUnansweredAssistant: 2,
-		ChatCooldown:           5 * time.Hour,
-		NewsCooldown:           8 * time.Hour,
-		ChatProbability:        0.25,
-		NewsProbability:        0.40,
+		ChatCooldown:           2 * time.Hour,
+		NewsCooldown:           3 * time.Hour,
+		ChatProbability:        0.35,
+		NewsProbability:        0.55,
 		NewsCandidateLimit:     5,
 		NewsDedupTTL:           14 * 24 * time.Hour,
 	}

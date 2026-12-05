@@ -136,8 +136,9 @@ func (s *Service) evaluateUser(ctx context.Context, user UserCandidate) (Kind, e
 	loc := loadTimezone(user.Timezone)
 	localNow := nowUTC.In(loc)
 
-	// Gate 1: Respect user's local quiet hours (zero token cost).
-	if isQuietHour(localNow.Hour(), s.policy.QuietStartHour, s.policy.QuietEndHour) {
+	// Gate 1: Optional quiet hours (disabled by default so the assistant can reach
+	// the user at any local hour).
+	if s.policy.QuietHoursEnabled && isQuietHour(localNow.Hour(), s.policy.QuietStartHour, s.policy.QuietEndHour) {
 		return "", nil
 	}
 

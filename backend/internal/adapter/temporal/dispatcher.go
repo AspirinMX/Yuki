@@ -208,34 +208,41 @@ func (d *Dispatcher) StopAssistantLoop(ctx context.Context, userID, assistantID 
 }
 
 func (d *Dispatcher) EnsureDeactivationSchedule(ctx context.Context) error {
-	return d.ensurePeriodicSchedule(ctx, "yuki-resource-deactivation", "resource-deactivation", chat.DeactivationWorkflowName, 15*time.Second, 0)
+	return d.ensurePeriodicSchedule(ctx, "yuki-resource-deactivation", "resource-deactivation", chat.DeactivationWorkflowName, 15*time.Second, 0, false)
 }
 
 // EnsureProactiveTickSchedule idempotently creates the cluster-unique Temporal Schedule
 // driving periodic WeChat-friend spontaneous chat & NewsNow interest share scans.
 func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval time.Duration) error {
 	if interval <= 0 {
-		interval = 30 * time.Minute
+		interval = 10 * time.Minute
 	}
-	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, 2*time.Minute)
+	// The scan interval is configuration-driven. Replace an existing schedule so
+	// changing PROACTIVE_SCAN_INTERVAL takes effect on the next worker restart.
+	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, 2*time.Minute, true)
 }
 
 func (d *Dispatcher) EnsureSandboxSweepSchedule(ctx context.Context) error {
-	return d.ensurePeriodicSchedule(ctx, "yuki-sandbox-sweep", "sandbox-sweep", sandbox.SweepWorkflowName, 30*time.Second, 0)
+	return d.ensurePeriodicSchedule(ctx, "yuki-sandbox-sweep", "sandbox-sweep", sandbox.SweepWorkflowName, 30*time.Second, 0, false)
 }
 
 func (d *Dispatcher) EnsureMediaUploadSweepSchedule(ctx context.Context) error {
-	return d.ensurePeriodicSchedule(ctx, "yuki-media-upload-sweep", "media-upload-sweep", media.SweepWorkflowName, 15*time.Minute, 0)
+	return d.ensurePeriodicSchedule(ctx, "yuki-media-upload-sweep", "media-upload-sweep", media.SweepWorkflowName, 15*time.Minute, 0, false)
 }
 
-func (d *Dispatcher) ensurePeriodicSchedule(ctx context.Context, scheduleID, workflowID, workflowName string, interval, jitter time.Duration) error {
+func (d *Dispatcher) ensurePeriodicSchedule(ctx context.Context, scheduleID, workflowID, workflowName string, interval, jitter time.Duration, replaceExisting bool) error {
 	if d == nil || d.client == nil || d.client.SDK == nil {
 		return nil
 	}
 	sc := d.client.SDK.ScheduleClient()
 	handle := sc.GetHandle(ctx, scheduleID)
 	if _, err := handle.Describe(ctx); err == nil {
-		return nil
+		if !replaceExisting {
+			return nil
+		}
+		if err := handle.Delete(ctx); err != nil {
+			return fmt.Errorf("replace schedule %s: %w", scheduleID, err)
+		}
 	}
 	_, err := sc.Create(ctx, client.ScheduleOptions{
 		ID: scheduleID,
