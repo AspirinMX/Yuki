@@ -230,6 +230,29 @@ docker compose --profile app up -d
 
 重启 `api` 与 `worker`，随后在管理后台「风控策略」中按需配置沙箱出网拦截规则。
 
+#### 5.4 可选的轻量 JavaScript 沙箱
+
+可选的 `yuki-js-worker` 在隔离的 Deno/V8 子进程中运行 JavaScript ES 模块。用 `export default` 返回 JSON 结果，用 `console.log` 记录日志。支持标准 `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder`，以及 `node:crypto`、`node:buffer`、`node:util`、`node:url` 和 `node:zlib`。
+
+镜像内置 `lodash`、`date-fns`、`decimal.js`、`fast-xml-parser`、`papaparse`、`semver`、`smol-toml`、`yaml` 和 `zod`，按包名导入即可。模块离线加载，脚本无法访问网络、宿主文件或环境变量，也无法启动子进程。
+
+```env
+JS_WORKER_ADDR=127.0.0.1:8090
+JS_WORKER_TOKEN=<共享随机 token>
+```
+
+```bash
+docker compose --profile js up -d yuki-js-worker
+```
+
+只有 `JS_WORKER_ADDR` 非空时才会注册 `run_code`。Worker 默认支持 4 个并发任务，每个任务限时 30 秒，代码上限 128 KiB，V8 堆上限 256 MiB。可用以下命令从源码构建镜像。
+
+```bash
+docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./backend
+```
+
+本地开发时，在 `backend/js-worker` 中依次运行 `npm ci --ignore-scripts`、`npm run build` 和 `cargo test --locked`。Rust 构建需要 CMake 和 libclang。
+
 ---
 
 ## 更多文档

@@ -98,6 +98,12 @@ type Config struct {
 	SandboxEgressDNSMode        string
 	XrayAPIAddr                 string
 
+	// Optional synchronous JavaScript sandbox worker (independent Rust service).
+	JSWorkerGRPCAddr     string
+	JSWorkerToken        string
+	JSWorkerTimeout      time.Duration
+	JSWorkerMaxCodeBytes int
+
 	// Phase 2 Round 2: Audit Data Lake (ClickHouse + RustFS) & Kafka Risk Policy
 	ClickHouseAddr          string
 	ClickHouseDB            string
@@ -212,6 +218,10 @@ func LoadConfig() (Config, error) {
 		SandboxEgressSocks5UDPMode:  envString("SANDBOX_EGRESS_SOCKS5_UDP_MODE", "udp"),
 		SandboxEgressDNSMode:        envString("SANDBOX_EGRESS_DNS_MODE", "mapdns"),
 		XrayAPIAddr:                 envString("XRAY_API_ADDR", ""),
+		JSWorkerGRPCAddr:            strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
+		JSWorkerToken:               envRaw("JS_WORKER_TOKEN", ""),
+		JSWorkerTimeout:             envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
+		JSWorkerMaxCodeBytes:        envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
 
 		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
 		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),
@@ -290,6 +300,17 @@ func (c Config) Validate() error {
 	}
 	if err := c.validateSandboxEgress(); err != nil {
 		return err
+	}
+	if c.JSWorkerGRPCAddr != "" {
+		if strings.TrimSpace(c.JSWorkerToken) == "" {
+			return fmt.Errorf("JS_WORKER_TOKEN is required when JS_WORKER_ADDR is set")
+		}
+		if c.JSWorkerTimeout < time.Second || c.JSWorkerTimeout > 30*time.Second {
+			return fmt.Errorf("JS_WORKER_TIMEOUT must be between 1s and 30s, got %s", c.JSWorkerTimeout)
+		}
+		if c.JSWorkerMaxCodeBytes < 1024 || c.JSWorkerMaxCodeBytes > 128*1024 {
+			return fmt.Errorf("JS_WORKER_MAX_CODE_BYTES must be between 1024 and 131072, got %d", c.JSWorkerMaxCodeBytes)
+		}
 	}
 	return nil
 }

@@ -230,6 +230,29 @@ docker compose --profile app up -d
 
 Restart `api` and `worker`, then manage sandbox egress allow/block rules in the Admin Console under **Risk Policies**.
 
+#### 5.4 Optional Lightweight JavaScript Sandbox
+
+The optional `yuki-js-worker` runs JavaScript ES modules in isolated Deno/V8 subprocesses. Use `export default` for the JSON result and `console.log` for logs. Standard `import`, `await`, `crypto.subtle`, `TextEncoder`, and `TextDecoder` are available, along with `node:crypto`, `node:buffer`, `node:util`, `node:url`, and `node:zlib`.
+
+The image bundles `lodash`, `date-fns`, `decimal.js`, `fast-xml-parser`, `papaparse`, `semver`, `smol-toml`, `yaml`, and `zod`. Import them by package name. Module loading is offline, and scripts have no access to the network, host files, environment, or subprocesses.
+
+```env
+JS_WORKER_ADDR=127.0.0.1:8090
+JS_WORKER_TOKEN=<shared-random-token>
+```
+
+```bash
+docker compose --profile js up -d yuki-js-worker
+```
+
+`run_code` is registered only when `JS_WORKER_ADDR` is non-empty. The worker defaults to four concurrent executions, a 30-second deadline, 128 KiB of code, and a 256 MiB V8 heap per execution. Build the worker image from source with:
+
+```bash
+docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./backend
+```
+
+For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo test --locked` in `backend/js-worker`. The Rust build requires CMake and libclang.
+
 ---
 
 ## Documentation

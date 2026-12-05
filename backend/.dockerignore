@@ -1,0 +1,10 @@
+js-worker/target
+**/target
+**/.git
+**/.next
+**/node_modules
+*.log
+*.pid
+.env
+.env.*
+!.env.example

@@ -22,6 +22,12 @@ coverage.html
 go.work
 go.work.sum
 
+# ===== Rust / JS Worker =====
+backend/js-worker/target/
+target/
+*.rs.bk
+*.profraw
+
 # ===== Node / Frontend =====
 node_modules/
 .next/

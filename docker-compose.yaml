@@ -301,6 +301,25 @@ services:
       clickhouse:
         condition: service_healthy
 
+  yuki-js-worker:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-js-worker:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-js-worker
+    profiles: ["js"]
+    env_file: .env
+    environment:
+      JS_WORKER_ADDR: 127.0.0.1:8090
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 2g
+    cpus: 2
+
   yuki-admin:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-admin:${YUKI_IMAGE_TAG:-latest}
     container_name: yuki-admin

@@ -96,6 +96,7 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'admin.provider.deleted': '删除上游服务商',
   'admin.model.created': '新增模型配置',
   'admin.model.updated': '修改模型配置',
+  'code.exec': '执行 JavaScript 代码',
   'admin.model.deleted': '删除模型配置',
 };
 
@@ -110,6 +111,7 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   agent_run: '对话运行',
   system_settings: '系统参数',
   risk_policy: '风控策略',
+  code_exec: 'JavaScript 执行',
   assistant_template: '助手模板',
   sandbox: '沙箱实例',
   provider: '上游服务商',
@@ -168,6 +170,7 @@ export const BUILTIN_TOOL_LABELS: Record<string, string> = {
   sandbox_file_import: '导入文件到沙箱',
   sandbox_file_export: '导出沙箱文件',
   sandbox_browser: '浏览器操作',
+  run_code: '执行 JavaScript',
 };
 
 export const TOOL_SELECT_OPTIONS = Object.entries(BUILTIN_TOOL_LABELS).map(([value, label]) => ({

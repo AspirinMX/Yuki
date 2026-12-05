@@ -13,6 +13,7 @@ const (
 	CategoryToolCallAVC   = "tool_call_avc"
 	CategorySandboxCall   = "sandbox_call"
 	CategoryXrayEgress    = "xray_egress"
+	CategoryCodeExec      = "code_exec"
 
 	SeverityInfo     = "info"
 	SeverityWarn     = "warn"

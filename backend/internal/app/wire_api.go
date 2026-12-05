@@ -10,6 +10,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
+	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
 	"github.com/AspirinMX/yuki/internal/adapter/newsnow"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
@@ -24,6 +25,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/codeexec"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
@@ -61,6 +63,7 @@ type APIApp struct {
 	Redis             *redis.Client
 	RustFS            *rustfs.Store
 	Temporal          *temporal.Client
+	JSWorker          *jsworker.Client
 	StopPolicyWatcher func()
 	StopTracer        func(context.Context) error
 }
@@ -197,6 +200,19 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		},
 	}).WithAudit(auditSvc)
 
+	var jsWorker *jsworker.Client
+	var codeExecSvc *codeexec.Service
+	if cfg.JSWorkerGRPCAddr != "" {
+		jsWorker, err = jsworker.NewClient(jsworker.Config{
+			Address: cfg.JSWorkerGRPCAddr,
+			Token:   cfg.JSWorkerToken,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("init JS worker client: %w", err)
+		}
+		codeExecSvc = codeexec.NewService(jsWorker).WithAudit(auditSvc).WithDefaultTimeout(cfg.JSWorkerTimeout).WithMaxCodeBytes(cfg.JSWorkerMaxCodeBytes)
+	}
+
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
 	newsClient := newsnow.NewClient(newsnow.Config{
 		BaseURL:  cfg.NewsNowBaseURL,
@@ -220,6 +236,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
 	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
+	if codeExecSvc != nil {
+		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
+	}
 	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
@@ -296,6 +315,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Redis:             rdb,
 		RustFS:            rfs,
 		Temporal:          tc,
+		JSWorker:          jsWorker,
 		StopPolicyWatcher: stopPolicyWatcher,
 		StopTracer:        stopTracer,
 	}, nil
@@ -308,6 +328,9 @@ func (a *APIApp) Close(ctx context.Context) {
 	}
 	if a.Temporal != nil {
 		a.Temporal.Close()
+	}
+	if a.JSWorker != nil {
+		_ = a.JSWorker.Close()
 	}
 	if a.Redis != nil {
 		_ = a.Redis.Close()

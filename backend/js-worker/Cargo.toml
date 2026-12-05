@@ -1,0 +1,28 @@
+[package]
+name = "yuki-js-worker"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+crossbeam-channel = "0.5"
+deno_ast = "=0.53.3"
+deno_core = "=0.413.0"
+deno_error = "=0.7.1"
+deno_resolver = "=0.91.0"
+deno_runtime = { version = "=0.268.0", features = ["transpile"] }
+prost = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+sys_traits = { version = "0.1.30", features = ["real"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+protoc-bin-vendored = "3"
+tonic-prost-build = "0.14"

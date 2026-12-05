@@ -224,6 +224,7 @@ flowchart TD
 | `web_search` / `web_extract` (Tavily) | `safe` | 实时联网搜索与正文提取，Redis 10m 结果缓存，结果裁剪并附来源引用 `web_sources` |
 | `schedule_create` / `list` / `delete` | `safe` | 助手自主管理 Cron / 固定间隔 / 一次性提醒（映射 Temporal Schedules） |
 | `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话 |
+| `run_code` | `safe` | 可选的 Deno/V8 Worker。离线加载内置库，每次调用在独立子进程中执行，使用 `export default` 返回 JSON |
 | **MCP 外部工具** | 写操作默认 `review_required` | 多用户隔离挂载外部 MCP Server，高风险写操作过 **Review Agent** |
 
 - **RustFS 附件**（`adapter/rustfs`、`core/media`）：全量附件预签名分片直传，单文件最大 2 GiB，每个完整分片 16 MiB。原始对象存于 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}`。API 校验 RustFS 返回的分片序号、大小和 ETag 后组装对象，再校验对象总长度并标记上传完成。上传会话有效期为 24 小时，Worker 定期取消过期会话。
