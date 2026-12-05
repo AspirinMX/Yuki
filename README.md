@@ -19,6 +19,9 @@
 
 **Yuki** is an open-source, self-hostable personal AI assistant. Unlike session-based chat products, each assistant is a long-lived contact rather than a chat you open: it keeps one continuous history, remembers your preferences and ongoing work, can start conversations on its own schedule, shares topics you follow, and uses tools, code execution, and schedules to act on your behalf. The key difference is initiative: the assistant does not wait for your next prompt.
 
+> [!NOTE]
+> The project is currently in an early stage of development and may contain a number of bugs. If you encounter any issues, please report them in issues, and I will do my best to fix them.
+
 ---
 
 ## Screenshots
