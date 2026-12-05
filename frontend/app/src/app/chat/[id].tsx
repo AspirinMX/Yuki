@@ -26,7 +26,11 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
 import { yukiApi } from '@/lib/api/yuki';
-import { formatAssistantLiveStatus } from '@/lib/formatters/chat';
+import {
+  formatAssistantLiveStatus,
+  formatChatTimestamp,
+  shouldShowChatTimestamp,
+} from '@/lib/formatters/chat';
 import { hapticSuccess } from '@/lib/haptics';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
@@ -452,6 +456,11 @@ export default function ChatScreen() {
               const quoted = item.reply_to_seq
                 ? (messageBySeq.get(Math.floor(item.reply_to_seq)) ?? null)
                 : null;
+              const timestampLabel =
+                item.role !== 'system_event' &&
+                shouldShowChatTimestamp(item.created_at, earlier?.created_at)
+                  ? formatChatTimestamp(item.created_at)
+                  : undefined;
 
               return (
                 <MessageBubble
@@ -460,6 +469,7 @@ export default function ChatScreen() {
                   replyToMessage={quoted}
                   prevSameSender={prevSameSender}
                   nextSameSender={nextSameSender}
+                  timestampLabel={timestampLabel}
                   onPreviewImage={(url) => setPreviewUrl(url)}
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined

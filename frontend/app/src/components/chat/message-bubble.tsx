@@ -10,7 +10,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
-import { formatClockTime, formatMessagePreview } from '@/lib/formatters/chat';
+import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -384,6 +384,7 @@ interface MessageBubbleProps {
   replyToMessage?: Message | null;
   prevSameSender: boolean;
   nextSameSender: boolean;
+  timestampLabel?: string;
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
   onOpenActions?: (message: Message) => void;
@@ -396,6 +397,7 @@ export const MessageBubble = memo(function MessageBubble({
   replyToMessage,
   prevSameSender,
   nextSameSender,
+  timestampLabel,
   onPreviewImage,
   onRetry,
   onOpenActions,
@@ -427,8 +429,9 @@ export const MessageBubble = memo(function MessageBubble({
 
   const textBody = message.content_text?.trim() ?? '';
   const hasImages = imageParts.length > 0;
+  const hasStatus = Boolean(message._failed || message._optimistic);
   const hasTextOrFiles =
-    Boolean(textBody) || fileParts.length > 0 || Boolean(replyToMessage) || !nextSameSender;
+    Boolean(textBody) || fileParts.length > 0 || Boolean(replyToMessage) || hasStatus;
 
   const cornerRadii = isMine
     ? {
@@ -521,20 +524,16 @@ export const MessageBubble = memo(function MessageBubble({
             )
           ) : null}
 
-          {!nextSameSender ? (
+          {hasStatus ? (
             <Text
               style={[
-                styles.timeText,
+                styles.statusText,
                 {
                   color: isMine ? 'rgba(255,255,255,0.74)' : palette.textTertiary,
                 },
               ]}
             >
-              {message._failed
-                ? '发送失败'
-                : message._optimistic
-                  ? '发送中…'
-                  : formatClockTime(message.created_at)}
+              {message._failed ? '发送失败' : '发送中…'}
             </Text>
           ) : null}
         </View>
@@ -548,9 +547,17 @@ export const MessageBubble = memo(function MessageBubble({
       style={[
         styles.row,
         isMine ? styles.rowRight : styles.rowLeft,
-        { marginTop: prevSameSender ? 3 : 10 },
+        { marginTop: timestampLabel ? 16 : prevSameSender ? 3 : 10 },
       ]}
     >
+      {timestampLabel ? (
+        <View style={styles.timestampRow}>
+          <Text style={[styles.timestampText, { color: palette.textTertiary }]}>
+            {timestampLabel}
+          </Text>
+        </View>
+      ) : null}
+
       <View style={[styles.bubbleCol, isMine ? styles.alignEnd : styles.alignStart]}>
         <View style={styles.bubbleLine}>
           {isMine && message._failed && onRetry ? (
@@ -682,10 +689,19 @@ const styles = StyleSheet.create({
   replyQuoteText: {
     fontSize: 12,
   },
-  timeText: {
+  statusText: {
     fontSize: 10.5,
     alignSelf: 'flex-end',
     marginTop: 1,
+    ...Typography.tabular,
+  },
+  timestampRow: {
+    alignSelf: 'center',
+    marginBottom: 4,
+  },
+  timestampText: {
+    fontSize: 11.5,
+    fontWeight: '500',
     ...Typography.tabular,
   },
   bubbleImage: {

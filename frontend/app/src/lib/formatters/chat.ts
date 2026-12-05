@@ -40,6 +40,57 @@ export function formatClockTime(iso?: string | null): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+const CHAT_TIMESTAMP_GAP_MS = 5 * 60 * 1000;
+
+export function formatChatTimestamp(iso?: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const clock = formatClockTime(iso);
+  const now = new Date();
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) return clock;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  if (isYesterday) return `昨天 ${clock}`;
+
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
+  }
+
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
+}
+
+export function shouldShowChatTimestamp(
+  currentIso?: string | null,
+  previousIso?: string | null,
+): boolean {
+  if (!currentIso) return false;
+  const current = new Date(currentIso);
+  if (Number.isNaN(current.getTime())) return false;
+
+  if (!previousIso) return true;
+  const previous = new Date(previousIso);
+  if (Number.isNaN(previous.getTime())) return true;
+
+  const sameDay =
+    current.getFullYear() === previous.getFullYear() &&
+    current.getMonth() === previous.getMonth() &&
+    current.getDate() === previous.getDate();
+  if (!sameDay) return true;
+
+  return current.getTime() - previous.getTime() >= CHAT_TIMESTAMP_GAP_MS;
+}
+
 export function formatAssistantLiveStatus(
   status?: AssistantStatus,
   activeToolName?: string | null,
