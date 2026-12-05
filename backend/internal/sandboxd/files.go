@@ -307,6 +307,11 @@ func (f *FileManager) ImportFile(ctx context.Context, req ImportFileRequest) (Im
 	if err := tmpFile.Close(); err != nil {
 		return ImportFileResponse{}, err
 	}
+	// os.CreateTemp creates 0600 files owned by sandboxd. The workspace shell runs
+	// as a different UID, so make imported assets readable after the atomic rename.
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		return ImportFileResponse{}, err
+	}
 
 	digest := hex.EncodeToString(hasher.Sum(nil))
 	if want := strings.ToLower(strings.TrimSpace(req.ExpectedSHA256)); want != "" && want != digest {

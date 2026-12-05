@@ -190,6 +190,9 @@ func TestFileManagerSafetyEditsAndPresignedRustFSTransfers(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(len("csv,header\n1,hello\n")), imp.SizeBytes)
+	importedInfo, err := os.Stat(filepath.Join(root, "data", "input.csv"))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o644), importedInfo.Mode().Perm())
 
 	exp, err := fm.ExportFile(context.Background(), sandboxd.ExportFileRequest{
 		SourcePath:  "src/app.py",

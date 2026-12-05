@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
@@ -247,6 +249,10 @@ func (t *sbxFileListTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 	return agent.ToolResult{Output: string(b)}, nil
 }
 
+func containsBinaryText(s string) bool {
+	return !utf8.ValidString(s) || strings.ContainsRune(s, '\x00')
+}
+
 type sbxFileWriteTool struct{ svc agent.SandboxService }
 
 func (t *sbxFileWriteTool) Spec() agent.ToolSpec {
@@ -275,6 +281,9 @@ func (t *sbxFileWriteTool) Execute(ctx context.Context, execCtx agent.ToolExecCo
 	}
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid args: %v"}`, err)}, nil
+	}
+	if containsBinaryText(args.Content) {
+		return agent.ToolResult{IsError: true, Output: `{"error":"sandbox_file_write accepts UTF-8 text only; use sandbox_file_import for binary files"}`}, nil
 	}
 	res, err := t.svc.WriteFile(ctx, execCtx.UserID, execCtx.AssistantID, args.Path, args.Content)
 	if err != nil {
@@ -326,6 +335,11 @@ func (t *sbxFileEditTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 	}
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid args: %v"}`, err)}, nil
+	}
+	for _, edit := range args.Edits {
+		if containsBinaryText(edit.OldText) || containsBinaryText(edit.NewText) {
+			return agent.ToolResult{IsError: true, Output: `{"error":"sandbox_file_edit accepts UTF-8 text only; use sandbox_file_import/export for binary files"}`}, nil
+		}
 	}
 	res, err := t.svc.EditFile(ctx, execCtx.UserID, execCtx.AssistantID, args.Path, args.Edits, args.ExpectedSHA256)
 	if err != nil {

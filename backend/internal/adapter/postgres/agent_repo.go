@@ -380,14 +380,11 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 		}
 
 		for _, tc := range batch.ToolCalls {
-			args := tc.Arguments
-			if len(args) == 0 {
-				args = json.RawMessage(`{}`)
-			}
+			args := sanitizeJSONB(tc.Arguments)
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO tool_calls (id, user_id, assistant_id, run_id, epoch, step_no, provider_call_id, tool_name, arguments, status, review_decision, review_reason, output_content, sent_message_id, duration_ms, started_at, finished_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15, $16, $17)
-			`, tc.ID, tc.UserID, tc.AssistantID, tc.RunID, tc.Epoch, tc.StepNo, tc.ProviderCallID, tc.ToolName, []byte(args), tc.Status, tc.ReviewDecision, tc.ReviewReason, tc.OutputContent, tc.SentMessageID, tc.DurationMS, tc.StartedAt, tc.FinishedAt); err != nil {
+			`, tc.ID, tc.UserID, tc.AssistantID, tc.RunID, tc.Epoch, tc.StepNo, tc.ProviderCallID, tc.ToolName, args, tc.Status, tc.ReviewDecision, sanitizeText(tc.ReviewReason), sanitizeText(tc.OutputContent), tc.SentMessageID, tc.DurationMS, tc.StartedAt, tc.FinishedAt); err != nil {
 				return fmt.Errorf("insert tool_call %s: %w", tc.ToolName, err)
 			}
 		}
@@ -396,7 +393,7 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, working_rev_injected, token_count, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
-			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, []byte(ci.Payload), ci.WorkingRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
+			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, sanitizeJSONB(ci.Payload), ci.WorkingRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
 				return fmt.Errorf("insert context_item (%s): %w", ci.ItemType, err)
 			}
 		}
