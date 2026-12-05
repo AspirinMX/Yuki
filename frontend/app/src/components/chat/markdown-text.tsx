@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
@@ -10,6 +10,8 @@ import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type AppPalette } from '@/theme/tokens';
 
 const CODE_BLOCK_RADIUS = concentric(Radii.bubble, 10);
+const MIN_CODE_BLOCK_WIDTH = 200;
+const CODE_BLOCK_HORIZONTAL_INSET = 40;
 const MONO_FONT = Platform.select({
   ios: 'Menlo',
   android: 'monospace',
@@ -478,6 +480,11 @@ function CodeBlockCard({
   onCopyCode?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const { width: windowWidth } = useWindowDimensions();
+  const codeBlockWidth = Math.max(
+    MIN_CODE_BLOCK_WIDTH,
+    Math.floor((windowWidth - 28) * 0.82) - CODE_BLOCK_HORIZONTAL_INSET,
+  );
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -501,7 +508,7 @@ function CodeBlockCard({
   const codeColor = palette.mode === 'dark' ? '#F2F2F7' : '#1C1C1E';
 
   return (
-    <View style={[styles.codeBlock, { backgroundColor: surfaceBg }]}>
+    <View style={[styles.codeBlock, { width: codeBlockWidth, backgroundColor: surfaceBg }]}>
       <View style={[styles.codeHeader, { backgroundColor: headerBg }]}>
         <Text numberOfLines={1} style={[styles.codeLang, { color: palette.textSecondary }]}>
           {lang || '代码'}
@@ -529,6 +536,7 @@ function CodeBlockCard({
         horizontal
         nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
+        style={styles.codeScroll}
         contentContainerStyle={styles.codeScrollContent}
       >
         <Text selectable style={[styles.codeText, { color: codeColor }]}>
@@ -738,7 +746,10 @@ const styles = StyleSheet.create({
     borderRadius: CODE_BLOCK_RADIUS,
     overflow: 'hidden',
     marginVertical: 2,
-    minWidth: 200,
+    minWidth: MIN_CODE_BLOCK_WIDTH,
+  },
+  codeScroll: {
+    width: '100%',
   },
   codeHeader: {
     flexDirection: 'row',
