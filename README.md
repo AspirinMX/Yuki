@@ -150,7 +150,7 @@ The app defaults to **`https://yuki-api.pagefault.app`**. For self-hosted instan
 
 #### Option B: Build a Custom APK Yourself
 - **Via GitHub Actions (Recommended)**: Fork the repository and run **Actions → Build Android APK → Run workflow**:
-  - Optionally customize `api_url`, `build_type` (`release` / `debug`), and target ABIs (all four ABIs `armeabi-v7a,arm64-v8a,x86,x86_64` are included by default).
+  - Optionally customize `api_url`, `build_type` (`release` / `debug`), and target ABIs (`arm64-v8a` by default; other ABIs can be set explicitly).
   - Optional repository secrets: `ANDROID_KEYSTORE_*` for custom release signing, and `GOOGLE_SERVICES_JSON_BASE64` + `EXPO_EAS_PROJECT_ID` to enable background Android push notifications via FCM / Expo Push.
 - **Locally**:
   ```bash

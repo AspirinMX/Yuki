@@ -150,7 +150,7 @@ App 默认连接的后端地址为 **`https://yuki-api.pagefault.app`**，自部
 
 #### 方式二：自行编译定制 APK
 - **GitHub Actions 云编译（推荐）**：Fork 仓库后进入 **Actions → Build Android APK → Run workflow**：
-  - 可直接填写自定义默认 `api_url`、`build_type`（`release` / `debug`）与架构（默认打包全部四类 ABI：`armeabi-v7a,arm64-v8a,x86,x86_64`）；
+  - 可直接填写自定义默认 `api_url`、`build_type`（`release` / `debug`）与架构（默认仅打包 `arm64-v8a`，也可显式指定其他 ABI）；
   - 可选配置仓库 Secrets：`ANDROID_KEYSTORE_*`（自定义正式签名）、`GOOGLE_SERVICES_JSON_BASE64` + `EXPO_EAS_PROJECT_ID`（开启 Android 离线 FCM 推送）。
 - **本地编译安装**：
   ```bash
