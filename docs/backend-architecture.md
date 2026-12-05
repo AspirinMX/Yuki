@@ -1,4 +1,4 @@
-# Yuki 后端架构设计、API 规范与开发计划（V4 定稿）
+# Yuki 后端架构与 API 规范
 
 > **仓库形态**：Monorepo（`backend/` Go 1.27.4 `github.com/AspirinMX/yuki` · `frontend/app/` Expo iOS/Android/Web · `frontend/admin/` Next.js 16 管理后台）  
 > **核心技术栈**：Go · PostgreSQL 17 · Redis 7 · Temporal · RustFS (S3) · OpenAI Responses API (`gpt-6.2-astra`) · Tavily Search  
@@ -12,12 +12,12 @@
 
 模型上下文（概念上的 L0）本质上就是**单次发给模型的有序消息/Item 列表**，直接由 `core/agent` 组装与压缩，不再强行套壳为记忆子包；`core/memory/` 仅承载真正的持久化记忆子系统：
 
-| 概念层级 | 工程职责与语义名 | Go 包路径 | 核心数据库表 | 首期状态 |
-| :--- | :--- | :--- | :--- | :--- |
-| **L0（模型上下文）** | **请求上下文列表**（归属 Agent Loop） | `internal/core/agent`（`context.go` / `compact.go`） | `context_items`、`context_checkpoints` | **V1 实现** |
-| **L1（工作记忆）** | **Working Memory**（分段+条目，变更经 reminder 广播） | `internal/core/memory/working` | `working_memory_sections`、`working_memory_entries`、`working_memory_changelog` | **V1 实现** |
-| **L2（情景记忆）** | **Episodic Memory**（提炼事实/事件，混合检索） | `internal/core/memory/episodic` | `episodic_memories` | Phase 2 预留 |
-| **L3（归档知识库）** | **Archival Knowledge**（全量历史/文档，混合检索） | `internal/core/memory/archive` | `archive_documents`、`archive_chunks` | Phase 2 预留 |
+| 概念层级 | 工程职责与语义名 | Go 包路径 | 核心数据库表 |
+| :--- | :--- | :--- | :--- |
+| **L0（模型上下文）** | **请求上下文列表**（归属 Agent Loop） | `internal/core/agent`（`context.go` / `compact.go`） | `context_items`、`context_checkpoints` |
+| **L1（工作记忆）** | **Working Memory**（分段+条目，变更经 reminder 广播） | `internal/core/memory/working` | `working_memory_sections`、`working_memory_entries`、`working_memory_changelog` |
+| **L2（情景记忆）** | **Episodic Memory**（提炼事实/事件，混合检索） | `internal/core/memory/episodic` | `episodic_memories` |
+| **L3（归档知识库）** | **Archival Knowledge**（历史与文档，混合检索） | `internal/core/memory/archive` | `archive_documents`、`archive_chunks` |
 
 ### 1.2 上游 OpenAI Responses API 与执行红线（Hard Invariants）
 
@@ -78,16 +78,13 @@ yuki/
 │   ├── postgres/init.sql            # 启用 pg_trgm（预留 vector）
 │   └── temporal/                    # Temporal 初始化配置
 ├── docs/
-│   ├── backend-architecture.md      # 后端架构设计提案（本文档）
-│   ├── api/                         # API 与事件契约（供 frontend/app 与 frontend/admin 生成类型）
+│   ├── backend-architecture.md      # 后端架构与 API 规范（本文档）
+│   ├── api/                         # REST API 与 WebSocket 事件契约
 │   │   ├── openapi.yaml             # User + Admin REST OpenAPI 契约
 │   │   └── ws-events.yaml           # Client WebSocket 事件协议
-│   ├── m0/todo.md                   # M0 阶段开发提案与每轮进度/差距追踪
-│   ├── m1/todo.md                   # M1 阶段开发提案与每轮进度/差距追踪
-│   ├── m2/todo.md                   # M2 阶段开发提案与每轮进度/差距追踪
-│   ├── m3/todo.md                   # M3 阶段开发提案与每轮进度/差距追踪
-│   ├── m4/todo.md                   # M4 阶段开发提案与每轮进度/差距追踪
-│   └── phase2/todo.md               # Phase 2（episodic / archive 混合检索）预留提案
+│   ├── admin/frontend-guidelines.md # 管理后台设计规范
+│   ├── app/design-and-guidelines.md # 客户端产品与设计规范
+│   └── deployment-pitfalls.md       # 部署避坑记录
 └── backend/
     ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/
@@ -113,8 +110,8 @@ yuki/
         │   ├── media/               # 媒体资产、预签名分片上传、视觉副本与 Base64 水合
         │   ├── memory/              # 记忆子系统（仅持久化记忆，上下文列表归属 agent）
         │   │   ├── working/         # 工作记忆（分段+条目、版本号变更日志、Delta 渲染）
-        │   │   ├── episodic/        # [Phase 2 预留] 情景记忆（语义+关键词检索）
-        │   │   └── archive/         # [Phase 2 预留] 归档知识库（语义+关键词检索）
+        │   │   ├── episodic/        # 情景记忆（语义与关键词检索）
+        │   │   └── archive/         # 归档知识库（语义与关键词检索）
         │   └── agent/               # Codex 风格 6 步 Agent Loop 核心引擎
         │       ├── loop.go          # 循环状态机、500 步软提醒与硬停兜底
         │       ├── context.go       # Step 1: 组装发给模型的上下文列表（含加密思维链全量回传 + Base64 水合）
@@ -196,7 +193,8 @@ flowchart TD
      - **`review_required` 高风险工具**（如外部写操作 MCP）：先经 **Review Agent (`reviewer.go`)** 判定 `{allow, reason}`，拦截则直接把拒绝原因作为 `function_call_output` 返给主 Agent 自主调整。
 5. **Step 6：全量持久化 (`core/agent/persist.go`)**
    - 单事务落库 `system_reminders`、`tool_calls`（含 Review 结论、耗时、关联 `sent_message_id`）、按序 `context_items`（含加密思维链）与最新 Token 计数。
-   - 若步数达硬停阈值（默认 `500 + 50 = 550`）则写入系统提示消息强制终止；若本步有工具调用或收件箱非空则进入下一轮 Step 1（按需触发 Temporal `ContinueAsNew`）；否则异步触发 **Memory Curator Agent (`curator.go`)** 整理工作记忆，主循环进入空闲等待（15m 休眠退出）。
+   - 单轮达到软提醒阈值后进入宽限期，宽限期耗尽时写入系统提示消息并强制终止。默认在第 500 步提醒，宽限 50 步。
+   - 若本步有工具调用或收件箱非空，则进入下一轮 Step 1（按需触发 Temporal `ContinueAsNew`）。否则异步触发 **Memory Curator Agent (`curator.go`)** 整理工作记忆，主循环进入空闲等待（15m 休眠退出）。
 
 ---
 
@@ -230,6 +228,12 @@ flowchart TD
 
 - **RustFS 附件**（`adapter/rustfs`、`core/media`）：全量附件预签名分片直传，单文件最大 2 GiB，每个完整分片 16 MiB。原始对象存于 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}`。API 校验 RustFS 返回的分片序号、大小和 ETag 后组装对象，再校验对象总长度并标记上传完成。上传会话有效期为 24 小时，Worker 定期取消过期会话。
 - **图片和原件**：首次需要识图时，API 或 Worker 用 libvips 等比缩小并编码为独立 JPEG。宽和高均不超过 4000 像素。上下文与 `timeline_read` 都提供 `asset_id`。沙箱按该 ID 直接流式下载原始对象并校验长度。历史资产有 SHA-256 时也校验摘要。Web 直传需在 RustFS 的 `RUSTFS_CORS_ALLOWED_ORIGINS` 配置 App 的浏览器来源。公开的 RustFS 端点须保留预签名请求的 Host、路径及查询参数。
+
+### 4.3 情景记忆与归档知识库
+
+- 情景记忆保留事实与事件，支持助手独享和同一用户跨助手共享。Agent 通过 `episodic_memory_search` 检索。
+- 归档知识库保存历史聊天和文档的切片。Agent 通过 `archive_search` 检索。
+- 原始记录存于 PostgreSQL，索引由 Debezium 和 Kafka 驱动写入 Elasticsearch。查询融合归一化后的 BM25 关键词分数与向量相似度分数。
 
 ---
 
@@ -529,6 +533,8 @@ CREATE TABLE assistant_schedules (
 
 ### 6.1 用户端 REST API（`/api/v1`，面向 `frontend/app`）
 
+V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
+
 | 领域 | Method & Path | 说明 |
 | :--- | :--- | :--- |
 | **认证与设备** | `POST /auth/register` · `/auth/login` · `/auth/refresh` · `/auth/logout` | 注册必填 `invite_code` 原子核销；JWT + Refresh 轮换 |
@@ -561,42 +567,3 @@ CREATE TABLE assistant_schedules (
   - **执行态流**：`run.started`、`run.step_started`、`run.compacted`、`run.completed`、`run.force_stopped`、`run.failed`、`run.cancelled`
   - **工具流**：`run.tool.started`、`run.tool.reviewed`、`run.tool.finished`
   - **记忆与状态**：`working_memory.changed`、`assistant.status`（`idle`/`typing`/`running_tool`/`compacting`）、`assistant.unread_updated`
-
----
-
-## 七、分阶段开发计划（V1：M0 → M4）
-
-### M0：基础设施与四层架构脚手架（第 1 周）
-- 编写根目录 `docker-compose.yaml`（PostgreSQL 17 `pgvector`、Redis 7、Temporal + UI、RustFS `:9000/:9001`）、`.env.example`、`infra/postgres/init.sql`。
-- 按 `app / delivery / core / adapter` 四层初始化 `backend/`（`cmd/api`、`cmd/worker`、`cmd/migrate`、`migrations/`），接入 `gin`、`pgx/v5` + `sqlc`、`goose`、`go-redis/v9`、`aws-sdk-go-v2/service/s3`、`temporal-sdk-go`、`slog` + OTel。
-- 落地全套 V1 迁移脚本（`users`、`invite_codes`、`assistants`、`messages`、`agent_runs`、`system_reminders`、`tool_calls`、`context_items`、`context_checkpoints`、`working_memory_*`、`media_assets`、`assistant_schedules`）与初始 Admin 引导。
-
-### M1：邀请码多用户 + 类 Telegram 实时通信 + Codex 6 步 Agent Loop（第 2–3 周）
-- 完成 `core/account`（邀请码核销注册、JWT+Refresh、WS Ticket、RBAC、Push Token）与 `/admin/invite-codes`、`/admin/users`。
-- 完成 `core/chat` + `delivery/ws` + `adapter/redis`（原子 `seq`、幂等、双向分页、已读水位、同步接口、Client WS 实时推完整消息与 `typing` 状态灯）。
-- 完成 `adapter/openai`（纯 HTTP POST SSE、`gpt-6.2-astra` 272k/128k、6 档推理强度、`store: false`、`include: ["reasoning.encrypted_content"]`、禁上游 WS/`previous_response_id`/compact 端点）与 `core/agent` 6 步循环 + 非流式原子 `send_message` + 自研 80%（217.6k）同步 Compact + 500 步软提醒/硬停 + `tool_calls`/`system_reminders`/`context_items` 全量入库。
-
-### M2：工作记忆（分段+条目）+ Curator Agent + Tavily Search + Review Agent（第 4–5 周）
-- 实现 `core/memory/working` 分段/条目 CRUD、版本号变更日志与 Step 2 仅 Delta 广播及前端管理 API。
-- 实现异步 **Memory Curator Agent** 与 `working_memory.changed` 实时推送。
-- 实现 `adapter/tavily` + `core/agent/tools/tavily.go`（`web_search` / `web_extract` + Redis 10m 缓存）验证流式并发工具执行。
-- 实现 **Review Agent (`core/agent/reviewer.go`)** 并将评审结论持久化至 `tool_calls`。
-
-### M3：RustFS 多模态（Base64 水合）+ 定时主动消息 + Expo Push（第 6–7 周）
-- 实现 `adapter/rustfs` + `core/media`（预签名分片上传、图片视觉副本、Step 1 Base64 Data URI 水合与字节热缓存）。
-- 实现 `assistant_schedules`（同步 Temporal Schedules）与内置定时工具；到点时空闲即唤醒、忙碌则下一 step 注入 `system-reminder`，支持静默检查零打扰与 `send_message` 触发 Expo Push。
-
-### M4：MCP 扩展 + Admin 后台完备 + 自动化验证（第 8 周）
-- 接入多用户 MCP Client（写操作默认经 Review Agent 审核）。
-- 补齐 `frontend/admin` 全部看板与审计 API（运行 trace、`tool_calls`、审核日志、`system_reminders`、助手模板、全局配置）。
-- 补齐单测与集成测试：借助 `core` 零外部依赖优势对 6 步循环/80% Compact/500 步策略/Delta 渲染做纯内存单测，叠加 Temporal `WorkflowReplayer`、跨模型 `encrypted_content` 回传与多用户隔离集成测试。
-
----
-
-## 八、后续演进预留设计（Phase 2：`memory/episodic` 与 `memory/archive`）
-
-> 概念对应原四层记忆中的 **L2 / L3**，V1 阶段暂不实施，Postgres 镜像（`pgvector/pgvector:pg17`）与 `internal/core/memory/` 目录已预留无缝扩展位。
-
-- **`core/memory/episodic`（情景记忆，表 `episodic_memories`）**：提炼高信噪比原子事实、用户偏好、关键决策与事件摘要；双时间有效态（`valid_from`/`valid_to`/`superseded_by`）解决冲突；支持 `assistant` 独享与单用户内 `global_personal` 跨助手共享。
-- **`core/memory/archive`（归档知识库，表 `archive_documents` & `archive_chunks`）**：归档历史对话原文切片、文档切片、媒体 OCR/转写与 Tavily `web_extract` 网页快照，支持邻居扩展与按 `seq` 回看。
-- **混合检索方案**：Embedding 全走 OpenAI Embeddings API（`text-embedding-3-small` 1536 维）；语义分支走 `pgvector` HNSW（`episodic` 用 `vector(1536)`、`archive` 用 `halfvec(1536)` + `iterative_scan`）；关键词分支走 Go `gse` 中英文分词 + `tsvector('simple')` GIN + `pg_trgm` GIN；通过 **RRF（$k=60$）** 融合重排，由 Agent 通过 `episodic_memory_search` / `archive_search` 工具按需调用。

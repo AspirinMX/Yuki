@@ -1,15 +1,14 @@
 # Contributing to Yuki
 
-欢迎参与 Yuki 开发。本仓库采用 **文档驱动 + 原子化提交** 的协作方式，参与贡献前请务必阅读以下规范。
+欢迎参与 Yuki 开发。请按改动范围查阅项目规范，并以原子提交交付改动。
 
 ## 1. 参与开发前必读
 
-在编写任何代码前，请先阅读 `docs/` 下的核心文档，确保理解系统边界与当前阶段目标：
+动手前请阅读与改动相关的文档。
 
-1. **架构总纲**：阅读 [docs/backend-architecture.md](docs/backend-architecture.md)，掌握仓库分层（`app` / `delivery` / `core` / `adapter`）、Codex 风格 6 步 Agent Loop、数据库 Schema 以及上游 OpenAI Responses API 强约束。
+1. **后端架构**：改动后端架构、模块边界、数据库、Agent Loop、工作记忆或模型接入时，阅读 [docs/backend-architecture.md](docs/backend-architecture.md)。
 2. **接口契约**：涉及接口变更时，先查阅并同步更新 `docs/api/` 下的 OpenAPI（`openapi.yaml`）与客户端 WebSocket 协议（`ws-events.yaml`）。
-3. **阶段提案与进度**：进入对应开发阶段前，阅读该阶段的 [docs/{phase}/todo.md](docs/m0/todo.md)（如 `docs/m0/todo.md` ~ `docs/m4/todo.md`），查看未完成项与上一轮记录的“距离架构提案差距”。
-4. **前端子项目规范**：修改前端时，分别阅读 [frontend/app/AGENTS.md](frontend/app/AGENTS.md)（Expo）或 [frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)（Next.js）。
+3. **前端子项目规范**：修改前端时，分别阅读 [frontend/app/AGENTS.md](frontend/app/AGENTS.md)（Expo）或 [frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)（Next.js）。
 
 ## 2. Git 提交规范（强制）
 
@@ -34,7 +33,7 @@
   - `feat`：新增功能或业务能力
   - `fix`：缺陷修复
   - `refactor`：不改变外部行为的结构重构
-  - `docs`：架构设计、API 契约、阶段 Todo 或说明文档变更
+  - `docs`：架构设计、API 契约或说明文档变更
   - `test`：补充或修复测试
   - `chore`：构建脚本、Docker、依赖或工程配置变更
   - `perf`：性能优化

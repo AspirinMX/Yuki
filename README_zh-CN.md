@@ -238,7 +238,7 @@ docker compose --profile app up -d
 - [移动端产品定位与设计规范](docs/app/design-and-guidelines.md)
 - [管理后台设计规范](docs/admin/frontend-guidelines.md)
 - [REST 接口规范](docs/api/openapi.yaml) · [WebSocket 事件协议](docs/api/ws-events.yaml)
-- [技术架构设计](docs/backend-architecture.md) · [Phase 2 扩展设计（混合记忆与 CubeSandbox）](docs/phase2/design.md)
+- [技术架构设计](docs/backend-architecture.md)
 - [部署避坑记录](docs/deployment-pitfalls.md)
 
 ---

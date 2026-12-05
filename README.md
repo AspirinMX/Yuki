@@ -238,7 +238,7 @@ Restart `api` and `worker`, then manage sandbox egress allow/block rules in the 
 - [Mobile App Product & Design Guidelines](docs/app/design-and-guidelines.md)
 - [Admin Console Guidelines](docs/admin/frontend-guidelines.md)
 - [REST API Spec](docs/api/openapi.yaml) · [WebSocket Event Protocol](docs/api/ws-events.yaml)
-- [Technical Architecture](docs/backend-architecture.md) · [Phase 2 Design (Hybrid Memory & CubeSandbox)](docs/phase2/design.md)
+- [Technical Architecture](docs/backend-architecture.md)
 - [Deployment Pitfalls](docs/deployment-pitfalls.md)
 
 ---
