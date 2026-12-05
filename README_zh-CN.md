@@ -73,7 +73,7 @@
 ## 自部署指南
 
 > [!NOTE]
-> 部署注意事项与已知问题见[部署避坑记录](docs/deployment-pitfalls.md)。
+> 服务器、PVM 内核、CubeSandbox、沙箱模板、反向代理与防火墙的完整配置见[沙箱部署说明](docs/sandbox-setup.md)。
 
 Yuki 有两种部署方式：核心版不需要任何沙箱基础设施，云端工作区按需开启。
 
@@ -169,6 +169,8 @@ App 默认连接的后端地址为 **`https://yuki-api.pagefault.app`**，自部
 
 #### 5.1 部署 CubeSandbox
 
+> 从裸机、PVM 内核、XFS、CubeSandbox 安装到模板注册、Nginx 和防火墙的完整步骤与注意事项，见 [沙箱部署说明](docs/sandbox-setup.md)。
+
 CubeSandbox 用硬件隔离的 microVM 运行每个沙箱，需要宿主机有 `/dev/kvm`，或在普通 x86_64 云服务器上安装 **PVM** 宿主内核（PVM 不支持 ARM64）。使用 PVM 时请参考腾讯云官方部署文档：
 
 - 简体中文：<https://cubesandbox.com/zh/guide/pvm-deploy.html>
@@ -252,7 +254,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [管理后台设计规范](docs/admin/frontend-guidelines.md)
 - [REST 接口规范](docs/api/openapi.yaml) · [WebSocket 事件协议](docs/api/ws-events.yaml)
 - [技术架构设计](docs/backend-architecture.md)
-- [部署避坑记录](docs/deployment-pitfalls.md)
+- [沙箱部署说明](docs/sandbox-setup.md)
 
 ---
 

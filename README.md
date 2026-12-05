@@ -73,7 +73,7 @@
 ## Self-Hosting Guide
 
 > [!NOTE]
-> Deployment notes and known issues: [Deployment Pitfalls](docs/deployment-pitfalls.md).
+> Full server, PVM kernel, CubeSandbox, template, reverse-proxy and firewall setup: [Sandbox setup](docs/sandbox-setup.md).
 
 Yuki has two deployment modes. The core deployment needs no sandbox infrastructure; cloud workspaces are optional.
 
@@ -169,6 +169,8 @@ Skip this section entirely for a core-only deployment. Without CubeSandbox, assi
 
 #### 5.1 Deploy CubeSandbox
 
+> See [Sandbox setup](docs/sandbox-setup.md) for the complete bare-metal-to-template walkthrough, including PVM, XFS, Nginx and firewall notes.
+
 CubeSandbox runs each sandbox in a hardware-isolated microVM and needs either a host with `/dev/kvm` or the **PVM** host kernel on an ordinary x86_64 cloud VM (PVM does not support ARM64). For the latter, follow the official Tencent Cloud PVM deployment guide:
 
 - English: <https://cubesandbox.com/guide/pvm-deploy.html>
@@ -252,7 +254,7 @@ For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo te
 - [Admin Console Guidelines](docs/admin/frontend-guidelines.md)
 - [REST API Spec](docs/api/openapi.yaml) · [WebSocket Event Protocol](docs/api/ws-events.yaml)
 - [Technical Architecture](docs/backend-architecture.md)
-- [Deployment Pitfalls](docs/deployment-pitfalls.md)
+- [Sandbox setup](docs/sandbox-setup.md)
 
 ---
 
