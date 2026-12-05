@@ -102,7 +102,7 @@ cp .env.example .env
 docker compose --profile app up -d
 ```
 
-一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员与邀请码后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改，也能直接访问宿主机上的 CubeSandbox / 上游 SOCKS5 代理。
+一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员与邀请码后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改，也能直接访问宿主机上的 CubeSandbox。
 
 如需从源码构建镜像：
 
@@ -178,26 +178,23 @@ CubeSandbox 用硬件隔离的 microVM 运行每个沙箱，需要宿主机有 `
 
 #### 5.2 构建并注册 Yuki 模板
 
-基础镜像内置 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）、`hev-socks5-tunnel` 与 Obscura 无头浏览器。在仓库根目录构建，并给出默认上游 SOCKS5 代理：
+基础镜像内置 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）和 Obscura 无头浏览器。在仓库根目录构建并注册模板。
 
 ```bash
 docker build -f sandbox/images/base/Dockerfile \
-  --build-arg SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip> \
-  --build-arg SANDBOX_EGRESS_SOCKS5_PORT=1080 \
-  -t <registry>/yuki-sandbox-base:v1 .
-docker push <registry>/yuki-sandbox-base:v1
+  -t <registry>/yuki-sandbox-base:v2 .
+docker push <registry>/yuki-sandbox-base:v2
 
 cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v1 \
+  --image <registry>/yuki-sandbox-base:v2 \
   --writable-layer-size 2G \
   --expose-port 49983 \
   --expose-port 49990 \
   --probe 49983 \
-  --probe-path /health \
-  --allow-out-cidr <socks5-ip>/32
+  --probe-path /health
 ```
 
-构建参数只是默认值：后端创建每个沙箱时会注入 `SANDBOX_EGRESS_SOCKS5_*`，更换代理地址无需重建模板。当 SOCKS5 地址位于私有网段时，`--allow-out-cidr` 必须显式放行，因为 CubeVS 默认拒绝私有 CIDR。记下命令返回的 `template_id` 供下一步使用。
+记下命令返回的 `template_id`。沙箱使用 CubeSandbox 提供的默认 IPv4 路由和 DNS。Guest 防火墙拦截私网、保留地址、云元数据和高风险端口。
 
 #### 5.3 配置后端与沙箱出网
 
@@ -206,32 +203,17 @@ CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
 CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
 CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
 CUBESANDBOX_TEMPLATE_ID=<template-id>
-
-# hev-socks5-tunnel 使用的上游 SOCKS5，地址必须是 IPv4 字面量。
-SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip>
-SANDBOX_EGRESS_SOCKS5_PORT=1080
-SANDBOX_EGRESS_SOCKS5_USERNAME=
-SANDBOX_EGRESS_SOCKS5_PASSWORD=
-SANDBOX_EGRESS_SOCKS5_UDP_MODE=udp
-SANDBOX_EGRESS_DNS_MODE=mapdns
-
-# 可选：外部 Xray gRPC API，用于出网流量审计与动态黑名单同步。
-# 使用普通 SOCKS5 代理时留空。
-XRAY_API_ADDR=<xray-api-ip>:10085
 ```
 
-`hev-socks5-tunnel` 默认使用 SOCKS5 原生 UDP；如果上游不支持 UDP ASSOCIATE，把 `SANDBOX_EGRESS_SOCKS5_UDP_MODE` 改为 `tcp`。`mapdns` 会把原始域名交给上游代理，保证域名分流与封锁继续生效；需要沙箱内拿到真实 IP 时可用 `SANDBOX_EGRESS_DNS_MODE=system`。
-
-如需保留出网审计与动态黑名单，把 `XRAY_API_ADDR` 指向同时提供 SOCKS5 上游的 Xray，开启其 gRPC API 与 SOCKS 入站的 UDP 支持，并把入站标记为 `sandbox-socks-in`（或 `sandbox-http-in`）、提供 `block` 出站。上游代理不要拦截 `198.18.0.0/15`：它是沙箱 TUN 地址与 Mapped DNS 的 Fake IP 段。项目不再内置 `xray-egress` 容器，代理及其规则由部署方管理。原先 `sandbox-egress.json` 中的 geosite/geoip/恶意域名/RustFS 静态路由基线也已移除；如需保留，请在上游代理中配置等价规则。沙箱内仍会静态拦截私网/元数据/保留地址与 SMTP/BT 端口。
-
-> [!WARNING]
-> 沙箱流量会经你配置的 SOCKS5 代理转发。部分云服务商的可接受使用政策禁止代理、中转或规避审查类流量，所在地法律也可能对此有限制。启用前请确认你的服务商条款与合规要求。
+若工作区通过预签名 URL 导入或导出文件，请将 `RUSTFS_PUBLIC_ENDPOINT` 指向公网可达的 HTTPS 地址。
 
 ```bash
 docker compose --profile app up -d
 ```
 
-重启 `api` 与 `worker`，随后在管理后台「风控策略」中按需配置沙箱出网拦截规则。
+用新模板 ID 重启 `api` 和 `worker`。新建工作区使用新镜像，旧实例与快照沿用创建时的网络配置。重建旧实例前请先导出需要保留的文件。
+
+`audit-sink` 中的 Xray 集成仍可处理经过 Xray 的流量。已有部署如果依赖 Xray 动态拦截和流量审计，需先把这些控制迁移到宿主机出口，再切换到新模板。
 
 #### 5.4 可选的轻量 JavaScript 沙箱
 

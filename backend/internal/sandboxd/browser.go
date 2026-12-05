@@ -258,9 +258,6 @@ func (m *BrowserManager) ensureStarted(ctx context.Context) error {
 		"OBSCURA_CDP_COMMAND_TIMEOUT_MS=20000",
 		"OBSCURA_SCRIPT_DEADLINE_MS=15000",
 	}
-	if proxy := browserProxyURL(); proxy != "" {
-		cmd.Env = append(cmd.Env, "OBSCURA_PROXY="+proxy)
-	}
 	cmd.Stdout = m.logs
 	cmd.Stderr = m.logs
 	cmd.SysProcAttr = &syscall.SysProcAttr{
@@ -281,7 +278,7 @@ func (m *BrowserManager) ensureStarted(ctx context.Context) error {
 	addr, err := waitBrowserReady(ctx, readyPath, cmd.Process)
 	if err != nil {
 		m.stopLocked()
-		return fmt.Errorf("browser startup: %w (%s)", err, m.safeLogs())
+		return fmt.Errorf("browser startup: %w (%s)", err, strings.TrimSpace(m.logs.String()))
 	}
 	_ = os.Remove(readyPath)
 	wsURL, err := discoverBrowserWebSocket(ctx, addr, token)
@@ -674,22 +671,6 @@ func discoverBrowserWebSocket(ctx context.Context, addr, token string) (string, 
 	return parsed.String(), nil
 }
 
-func browserProxyURL() string {
-	addr := strings.TrimSpace(os.Getenv("SANDBOX_EGRESS_SOCKS5_ADDR"))
-	if addr == "" {
-		return ""
-	}
-	port := strings.TrimSpace(os.Getenv("SANDBOX_EGRESS_SOCKS5_PORT"))
-	if port == "" {
-		port = "1080"
-	}
-	proxy := &url.URL{Scheme: "socks5h", Host: net.JoinHostPort(addr, port)}
-	if username := os.Getenv("SANDBOX_EGRESS_SOCKS5_USERNAME"); username != "" {
-		proxy.User = url.UserPassword(username, os.Getenv("SANDBOX_EGRESS_SOCKS5_PASSWORD"))
-	}
-	return proxy.String()
-}
-
 func truncateUTF8(value string, limit int) string {
 	if limit <= 0 {
 		return ""
@@ -720,14 +701,6 @@ func (b *boundedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return string(b.buf)
-}
-
-func (m *BrowserManager) safeLogs() string {
-	logs := m.logs.String()
-	if proxy := browserProxyURL(); proxy != "" {
-		logs = strings.ReplaceAll(logs, proxy, "socks5h://<redacted>")
-	}
-	return strings.TrimSpace(logs)
 }
 
 func (s *Server) WithBrowser(browser *BrowserManager) *Server {

@@ -175,72 +175,19 @@ journalctl -u cube-sandbox-<unit> -n 50 --no-pager
 
 ## 3. 沙箱出网与模板
 
-### 3.1 上游 SOCKS5 不可达
+### 3.1 新沙箱无法访问公网
 
-**现象**：沙箱内 `curl https://example.com` 超时；`/var/log/hev-socks5-tunnel.log` 显示连接上游失败或反复重连。
+**排查**：确认后端使用新模板的 `CUBESANDBOX_TEMPLATE_ID`，模板允许公网 IPv4 出网，且宿主机允许 CubeSandbox 转发出网流量。查看 guest 的 `/var/log/egress-setup.log`、`ip -4 route show default` 和 `/etc/resolv.conf`。如果公网 IP 可达但域名无法解析，检查模板配置的 DNS 服务器。
 
-**原因**：
+现有实例和快照使用创建时的镜像。切换模板 ID 后，应在新建实例中验证路由、DNS 和浏览器访问。
 
-- `SANDBOX_EGRESS_SOCKS5_ADDR` 填错，或代理只监听了 `127.0.0.1`。
-- 代理端口不是 `SANDBOX_EGRESS_SOCKS5_PORT` 配置的端口。
-- 代理位于私有网段，但模板没有 `--allow-out-cidr` 放行。
-- 代理不支持 UDP，但 `SANDBOX_EGRESS_SOCKS5_UDP_MODE=udp`。
+### 3.2 私网地址被拒绝
 
-**处理**：模板与后端都使用 IPv4 字面量和真实监听端口。手工创建模板时可覆盖镜像默认值：
+CubeVS 和 guest 防火墙都会隔离私网、链路本地地址和云元数据。文件导入或导出失败时，确认预签名 URL 使用公网可达的 `RUSTFS_PUBLIC_ENDPOINT`。
 
-```bash
-cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v1 \
-  --writable-layer-size 8G \
-  --expose-port 49983 \
-  --expose-port 49990 \
-  --probe 49983 \
-  --probe-path /health \
-  --allow-out-cidr <socks5-ip>/32 \
-  --env SANDBOX_EGRESS_SOCKS5_ADDR=<socks5-ip> \
-  --env SANDBOX_EGRESS_SOCKS5_PORT=1080
-```
+### 3.3 Obscura 浏览器被 SSRF 防护拦截
 
-`--env` 覆盖镜像 ENV，无需重建镜像；后端创建沙箱时也会注入同样的变量。沙箱内确认：
-
-```bash
-cat /var/log/tun-setup.log
-# [yuki-tun-setup] egress kill-switch active -> <socks5-ip>:1080 (udp=udp)
-cat /var/log/hev-socks5-tunnel.log
-```
-
-上游不支持 UDP 时，把 `SANDBOX_EGRESS_SOCKS5_UDP_MODE` 改为 `tcp`。
-
-### 3.2 ufw 拦截沙箱到 SOCKS5
-
-**现象**：模板与策略已配置，沙箱连接上游 `:<port>` 超时。
-
-**原因**：ufw 默认 deny incoming，sandbox bridge 的流量被丢弃。
-
-**处理**（把 `1080` 换成实际端口；使用 UDP 模式时同时放行 UDP）：
-
-```bash
-ufw allow in on cube-dev to any port 1080 proto tcp
-ufw allow from 192.168.0.0/18 to any port 1080 proto tcp
-ufw allow from 169.254.68.0/24 to any port 1080 proto tcp
-ufw allow in on cube-dev to any port 1080 proto udp
-```
-
-不要使用 `ufw allow 1080/tcp` 对公网开放 SOCKS 端口。
-
-### 3.3 CubeVS 默认拒绝私有 CIDR
-
-`10.0.0.0/8`、`169.254.0.0/16`、`172.16.0.0/12`、`192.168.0.0/16` 默认拒绝。`--allow-out-cidr` 添加的 CIDR 必须与实际访问地址完全一致；使用 `/32` 时不要写成网段。
-
-另外，不要在上游 Xray/代理上拦截 `198.18.0.0/15`：它承载沙箱 `tun0` 地址与 Mapped DNS 的 Fake IP 段。
-
-### 3.4 Obscura 浏览器被 SSRF 防护拦截
-
-**现象**：`sandbox_browser` 返回 `SSRF blocked`，或页面无法打开，日志中出现 `198.18.x.x` / `198.19.x.x`。
-
-**原因**：Obscura 的 SSRF 防护会拦截 RFC 2544 段 `198.18.0.0/15`，而沙箱 mapdns 使用 `198.19.0.0/16`。直接让 Obscura 走 tun0 会被它自己拒绝。
-
-**处理**：`sandboxd` 会通过 `OBSCURA_PROXY=socks5h://<host>:<port>` 让浏览器直接连接上游 SOCKS5，并由代理远程解析域名，避开 fake IP；shell 仍走 tun0/mapdns。确认上游 SOCKS5 支持域名地址（SOCKS5h），不要把 `--allow-private-network` 或 `--allow-file-access` 加进 Obscura 启动参数。
+当 `sandbox_browser` 返回 `SSRF blocked` 时，检查目标域名在沙箱内是否解析到私网、回环或保留地址。Obscura 的 SSRF 防护会拒绝这些目标。
 
 如需升级内置浏览器，同时修改 `sandbox/images/base/Dockerfile` 中的 `OBSCURA_VERSION` 与 `OBSCURA_SHA256`，两者必须对应同一 release。
 
@@ -280,7 +227,9 @@ docker compose up -d elasticsearch
 
 如无法访问 Elastic Registry，可在 `.env` 中把 `ELASTICSEARCH_IMAGE` 改成镜像加速地址或私有镜像。若该 8.19.x 补丁尚无匹配的 IK 包，请改用已发布 IK 包的补丁。首次把既有 8.17.x 数据卷切到 8.19.26 时，Elasticsearch 会升级集群元数据；升级前备份 `elasticsearch-data` 卷，升级后的数据卷不能直接回退到旧版本。
 
-### 4.3 外部 Xray 动态黑名单不生效
+### 4.3 已接入 Xray 的旧模板没有流量审计
+
+**适用范围**：仍通过外部 Xray 转发的旧模板。新模板走 CubeSandbox 公网出口，接入流量审计和动态拦截需要在宿主机出口配置。
 
 **现象**：管理后台已发布新的沙箱出网策略，但沙箱仍能访问被拦截的域名/IP，`audit-sink` 也没有 `xray_egress` 审计记录。
 
@@ -296,5 +245,3 @@ docker compose up -d elasticsearch
 ```bash
 docker logs yuki-audit-sink 2>&1 | grep -i xray
 ```
-
-使用普通 SOCKS5 代理时留空 `XRAY_API_ADDR`，此时动态黑名单和 `xray_egress` 审计按设计关闭。

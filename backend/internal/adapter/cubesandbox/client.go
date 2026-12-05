@@ -194,7 +194,7 @@ func (c *Client) doGuestRequest(ctx context.Context, method string, target sandb
 	url := c.guestEndpoint(target.ExternalSandboxID, subPath)
 	// CubeAPI reports a sandbox as created as soon as envd passes the template
 	// probe, while yuki-sandboxd only starts after the entrypoint receives the
-	// per-sandbox token and sets up TUN/hev-socks5-tunnel. CubeProxy returns 502 during that
+	// per-sandbox token and installs its guest firewall. CubeProxy returns 502 during that
 	// window, so retry briefly instead of surfacing a readiness race.
 	deadline := time.Now().Add(30 * time.Second)
 	for {

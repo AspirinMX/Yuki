@@ -220,7 +220,7 @@ services:
 
   # ===== Yuki application (backend images + admin console) =====
   # Host networking keeps the localhost URLs in .env working and lets the
-  # services reach CubeSandbox / the upstream SOCKS5 proxy. The whole
+  # services reach CubeSandbox. The whole
   # application is opt-in via the "app" profile.
   yuki-migrate:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-migrate:${YUKI_IMAGE_TAG:-latest}

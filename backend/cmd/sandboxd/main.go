@@ -20,7 +20,7 @@ func main() {
 	shellUID := flag.Int("shell-uid", 1000, "unprivileged UID for spawned shell sessions (-1 keeps current UID)")
 	shellGID := flag.Int("shell-gid", 1000, "unprivileged GID for spawned shell sessions (-1 keeps current GID)")
 	browserBin := flag.String("browser-bin", "/opt/yuki-browser/obscura", "absolute path to the Obscura headless browser")
-	browserNetworkReady := flag.String("browser-network-ready", "/run/yuki-tun/ready", "root-owned marker written after sandbox egress setup")
+	browserNetworkReady := flag.String("browser-network-ready", "/run/yuki-network/ready", "root-owned marker written after sandbox egress setup")
 	flag.Parse()
 
 	// Read per-sandbox random bearer token from env and immediately unset it from process env

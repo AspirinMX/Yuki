@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -88,16 +87,8 @@ type Config struct {
 	SandboxDaemonPort     int
 	SandboxIdleTimeout    time.Duration
 
-	// Sandbox egress: upstream SOCKS5 injected into each microVM plus optional
-	// external Xray gRPC API for stats and dynamic blacklist synchronization.
-	SandboxEgressSocks5Addr     string
-	SandboxEgressSocks5Port     int
-	SandboxEgressSocks5Username string
-	SandboxEgressSocks5Password string
-	SandboxEgressSocks5UDPAddr  string
-	SandboxEgressSocks5UDPMode  string
-	SandboxEgressDNSMode        string
-	XrayAPIAddr                 string
+	// Optional external Xray gRPC API for stats and dynamic blacklist synchronization.
+	XrayAPIAddr string
 
 	// Optional synchronous JavaScript sandbox worker (independent Rust service).
 	JSWorkerGRPCAddr     string
@@ -206,25 +197,18 @@ func LoadConfig() (Config, error) {
 		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "yuki.memory.index.dlq"),
 		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "yuki-memory-indexer"),
 
-		CubeSandboxAPIURL:           strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
-		CubeSandboxProxyURL:         strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
-		CubeSandboxAPIKey:           envString("CUBESANDBOX_API_KEY", ""),
-		CubeSandboxTemplateID:       envString("CUBESANDBOX_TEMPLATE_ID", "yuki-sandbox-base-v1"),
-		SandboxDaemonPort:           envInt("SANDBOX_DAEMON_PORT", 49990),
-		SandboxIdleTimeout:          envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
-		SandboxEgressSocks5Addr:     envString("SANDBOX_EGRESS_SOCKS5_ADDR", ""),
-		SandboxEgressSocks5Port:     envInt("SANDBOX_EGRESS_SOCKS5_PORT", 1080),
-		SandboxEgressSocks5Username: envRaw("SANDBOX_EGRESS_SOCKS5_USERNAME", ""),
-		SandboxEgressSocks5Password: envRaw("SANDBOX_EGRESS_SOCKS5_PASSWORD", ""),
-		SandboxEgressSocks5UDPAddr:  envString("SANDBOX_EGRESS_SOCKS5_UDP_ADDR", ""),
-		SandboxEgressSocks5UDPMode:  envString("SANDBOX_EGRESS_SOCKS5_UDP_MODE", "udp"),
-		SandboxEgressDNSMode:        envString("SANDBOX_EGRESS_DNS_MODE", "mapdns"),
-		XrayAPIAddr:                 envString("XRAY_API_ADDR", ""),
-		JSWorkerGRPCAddr:            strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
-		JSWorkerToken:               envRaw("JS_WORKER_TOKEN", ""),
-		JSWorkerTimeout:             envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
-		JSWorkerMaxCodeBytes:        envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
-		AgentPTCMode:                agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
+		CubeSandboxAPIURL:     strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
+		CubeSandboxProxyURL:   strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
+		CubeSandboxAPIKey:     envString("CUBESANDBOX_API_KEY", ""),
+		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "yuki-sandbox-base-v2"),
+		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
+		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
+		XrayAPIAddr:           envString("XRAY_API_ADDR", ""),
+		JSWorkerGRPCAddr:      strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
+		JSWorkerToken:         envRaw("JS_WORKER_TOKEN", ""),
+		JSWorkerTimeout:       envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
+		JSWorkerMaxCodeBytes:  envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
+		AgentPTCMode:          agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
 
 		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
 		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),
@@ -301,9 +285,6 @@ func (c Config) Validate() error {
 	if c.SandboxDaemonPort <= 0 || c.SandboxDaemonPort > 65535 {
 		return fmt.Errorf("SANDBOX_DAEMON_PORT must be valid port, got %d", c.SandboxDaemonPort)
 	}
-	if err := c.validateSandboxEgress(); err != nil {
-		return err
-	}
 	switch c.AgentPTCMode {
 	case "", agent.PTCOff, agent.PTCMixed:
 	case agent.PTCOnly:
@@ -323,51 +304,6 @@ func (c Config) Validate() error {
 		if c.JSWorkerMaxCodeBytes < 1024 || c.JSWorkerMaxCodeBytes > 128*1024 {
 			return fmt.Errorf("JS_WORKER_MAX_CODE_BYTES must be between 1024 and 131072, got %d", c.JSWorkerMaxCodeBytes)
 		}
-	}
-	return nil
-}
-
-func (c Config) validateSandboxEgress() error {
-	if c.SandboxEgressSocks5Addr != "" {
-		if err := validateEgressIPv4("SANDBOX_EGRESS_SOCKS5_ADDR", c.SandboxEgressSocks5Addr); err != nil {
-			return err
-		}
-	}
-	if c.SandboxEgressSocks5UDPAddr != "" {
-		if err := validateEgressIPv4("SANDBOX_EGRESS_SOCKS5_UDP_ADDR", c.SandboxEgressSocks5UDPAddr); err != nil {
-			return err
-		}
-	}
-	if c.SandboxEgressSocks5Port <= 0 || c.SandboxEgressSocks5Port > 65535 {
-		return fmt.Errorf("SANDBOX_EGRESS_SOCKS5_PORT must be valid port, got %d", c.SandboxEgressSocks5Port)
-	}
-	switch c.SandboxEgressSocks5UDPMode {
-	case "udp", "tcp":
-	default:
-		return fmt.Errorf("SANDBOX_EGRESS_SOCKS5_UDP_MODE must be udp or tcp, got %q", c.SandboxEgressSocks5UDPMode)
-	}
-	switch c.SandboxEgressDNSMode {
-	case "mapdns", "system":
-	default:
-		return fmt.Errorf("SANDBOX_EGRESS_DNS_MODE must be mapdns or system, got %q", c.SandboxEgressDNSMode)
-	}
-	if c.SandboxEgressSocks5Password != "" && c.SandboxEgressSocks5Username == "" {
-		return fmt.Errorf("SANDBOX_EGRESS_SOCKS5_PASSWORD requires SANDBOX_EGRESS_SOCKS5_USERNAME")
-	}
-	return nil
-}
-
-func validateEgressIPv4(name, raw string) error {
-	addr, err := netip.ParseAddr(raw)
-	if err != nil || !addr.Is4() {
-		return fmt.Errorf("%s must be an IPv4 literal, got %q", name, raw)
-	}
-	b := addr.As4()
-	if b[0] == 0 || b[0] == 127 || b[0] >= 224 {
-		return fmt.Errorf("%s must not use a loopback, multicast or reserved address, got %q", name, raw)
-	}
-	if b[0] == 198 && (b[1] == 18 || b[1] == 19) {
-		return fmt.Errorf("%s must not use the sandbox TUN/mapped-DNS range 198.18.0.0/15, got %q", name, raw)
 	}
 	return nil
 }
