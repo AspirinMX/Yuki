@@ -280,6 +280,12 @@ For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo te
 
 ---
 
+## Contributors
+
+[![Yuki contributors](https://contrib.rocks/image?repo=AspirinMX/Yuki)](https://github.com/AspirinMX/Yuki/graphs/contributors)
+
+---
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=AspirinMX%2FYuki&amp;type=date">

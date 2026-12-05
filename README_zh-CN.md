@@ -280,6 +280,12 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 
 ---
 
+## 贡献者
+
+[![Yuki 贡献者](https://contrib.rocks/image?repo=AspirinMX/Yuki)](https://github.com/AspirinMX/Yuki/graphs/contributors)
+
+---
+
 ## Star 趋势
 
 <a href="https://www.star-history.com/?repos=AspirinMX%2FYuki&amp;type=date">
