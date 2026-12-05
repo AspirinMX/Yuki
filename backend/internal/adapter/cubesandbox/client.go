@@ -239,14 +239,6 @@ func (c *Client) doGuestRequest(ctx context.Context, method string, target sandb
 	}
 }
 
-func (c *Client) ListAVCDenials(ctx context.Context, target sandbox.GuestTarget) ([]string, error) {
-	var out struct {
-		Denials []string `json:"denials"`
-	}
-	err := c.doGuestRequest(ctx, http.MethodGet, target, "/v1/security/avc", nil, &out)
-	return out.Denials, err
-}
-
 func (c *Client) OpenShell(ctx context.Context, target sandbox.GuestTarget, cwd string, env map[string]string) (sandbox.ShellOpenResult, error) {
 	var out sandboxd.OpenShellResponse
 	err := c.doGuestJSON(ctx, target, "/v1/shells", sandboxd.OpenShellRequest{Cwd: cwd, Env: env}, &out)

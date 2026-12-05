@@ -1,11 +1,11 @@
 CREATE DATABASE IF NOT EXISTS yuki_audit;
 
 -- Unified high-volume audit & security telemetry table (control_plane mirror, tool_call_avc,
--- sandbox_call, xray_egress, selinux_avc, llm_raw_request metadata).
+-- sandbox_call, xray_egress, llm_raw_request metadata).
 CREATE TABLE IF NOT EXISTS yuki_audit.audit_logs (
     event_id        UUID,
     ts              DateTime64(3, 'UTC'),
-    category        LowCardinality(String), -- control_plane | llm_raw_request | tool_call_avc | sandbox_call | xray_egress | selinux_avc
+    category        LowCardinality(String), -- control_plane | llm_raw_request | tool_call_avc | sandbox_call | xray_egress
     action          LowCardinality(String),
     severity        LowCardinality(String), -- info | warn | high | critical
     outcome         LowCardinality(String), -- success | denied | failure

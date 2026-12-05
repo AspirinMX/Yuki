@@ -16,8 +16,7 @@ import (
 )
 
 // Service coordinates tamper-evident low-frequency PG control-plane audit logging,
-// high-volume Outbox -> Kafka telemetry, Claim-Check raw LLM JSON archiving (Base64 stripped),
-// and SELinux AVC ingestion.
+// high-volume Outbox -> Kafka telemetry, and Claim-Check raw LLM JSON archiving (Base64 stripped).
 type Service struct {
 	repo       Repository
 	rawStore   RawPayloadStore
@@ -65,7 +64,7 @@ func (s *Service) RecordControlPlane(ctx context.Context, ev Event) (Event, erro
 	return s.repo.InsertControlPlaneWithOutbox(ctx, ev, s.auditTopic)
 }
 
-// RecordHighVolume emits high-frequency telemetry (tool_call_avc, sandbox_call, xray_egress, selinux_avc)
+// RecordHighVolume emits high-frequency telemetry (tool_call_avc, sandbox_call, xray_egress)
 // strictly via audit_outbox_events -> Debezium -> Kafka -> ClickHouse/RustFS without bloating PG audit_events.
 func (s *Service) RecordHighVolume(ctx context.Context, ev Event) error {
 	if s == nil || s.repo == nil {
@@ -173,35 +172,6 @@ func (s *Service) RecordLLMRawExchange(ctx context.Context, meta LLMRawAuditMeta
 		}
 	}
 	return ev, nil
-}
-
-// RecordSELinuxAVC parses a raw Linux SELinux AVC denial line and emits a critical selinux_avc audit event.
-func (s *Service) RecordSELinuxAVC(ctx context.Context, userID, assistantID, sandboxID, rawLine string) (SELinuxAVC, bool, error) {
-	parsed, ok := ParseSELinuxAVC(rawLine)
-	if !ok {
-		return SELinuxAVC{}, false, nil
-	}
-	metaBytes, _ := json.Marshal(parsed)
-	eventKey := strings.Join([]string{"yuki:selinux-avc", userID, assistantID, sandboxID, strings.TrimSpace(rawLine)}, "\x00")
-	ev := Event{
-		ID:           uuid.NewSHA1(uuid.NameSpaceOID, []byte(eventKey)),
-		Category:     CategorySELinuxAVC,
-		Action:       "sandbox.selinux.avc_denied",
-		Severity:     SeverityCritical,
-		Outcome:      OutcomeDenied,
-		ActorType:    ActorSandbox,
-		ActorID:      userID,
-		TargetUserID: userID,
-		AssistantID:  assistantID,
-		SandboxID:    sandboxID,
-		ResourceType: parsed.TClass,
-		ResourceID:   parsed.Path,
-		Metadata:     metaBytes,
-	}
-	if err := s.RecordHighVolume(ctx, ev); err != nil {
-		return parsed, true, err
-	}
-	return parsed, true, nil
 }
 
 // ListControlPlane queries ONLY low-frequency control-plane audit events from PostgreSQL for Admin Console.

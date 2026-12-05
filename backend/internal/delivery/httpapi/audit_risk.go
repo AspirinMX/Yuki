@@ -19,7 +19,7 @@ type auditRiskHandler struct {
 
 // listControlPlaneAuditLogs serves GET /api/v1/admin/audit-logs directly from PostgreSQL audit_events.
 // By design, the Admin Console queries ONLY low-frequency control-plane security audit events here;
-// high-volume telemetry (LLM raw requests, external Xray egress, sandbox calls, SELinux/Tool AVC) flows to
+// high-volume telemetry (LLM raw requests, external Xray egress, sandbox calls, Tool AVC) flows to
 // ClickHouse + RustFS via Outbox -> Kafka.
 func (h *auditRiskHandler) listControlPlaneAuditLogs(c *gin.Context) {
 	if h.audit == nil {

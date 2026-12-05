@@ -23,15 +23,9 @@ import (
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-// AuditRecorder emits high-volume sandbox_call and selinux_avc audit records via Outbox -> Kafka.
+// AuditRecorder emits high-volume sandbox_call audit records via Outbox -> Kafka.
 type AuditRecorder interface {
 	RecordHighVolume(ctx context.Context, ev audit.Event) error
-	RecordSELinuxAVC(ctx context.Context, userID, assistantID, sandboxID, rawLine string) (audit.SELinuxAVC, bool, error)
-}
-
-// SELinuxPolicyReader checks whether active risk policy requires auto-killing a sandbox on SELinux AVC denial.
-type SELinuxPolicyReader interface {
-	ShouldAutoKillOnSELinuxAVC() bool
 }
 
 const (
@@ -103,15 +97,13 @@ type Service struct {
 	guest     GuestClient
 	media     MediaPort
 	auditSink AuditRecorder
-	avcPolicy SELinuxPolicyReader
 	cfg       Config
 	nowFunc   func() time.Time
 }
 
-// WithAuditAndRisk attaches optional high-volume sandbox_call/selinux_avc auditing and SELinux auto-kill policy.
-func (s *Service) WithAuditAndRisk(auditSink AuditRecorder, avcPolicy SELinuxPolicyReader) *Service {
+// WithAudit attaches optional high-volume sandbox_call auditing.
+func (s *Service) WithAudit(auditSink AuditRecorder) *Service {
 	s.auditSink = auditSink
-	s.avcPolicy = avcPolicy
 	return s
 }
 
@@ -144,32 +136,6 @@ func (s *Service) recordSandboxAudit(ctx context.Context, userID, assistantID uu
 		ResourceID:   sandboxID,
 		Metadata:     metaBytes,
 	})
-}
-
-// HandleSELinuxAVC parses a raw Linux SELinux AVC denial emitted by a sandbox, records a
-// critical selinux_avc audit event, and immediately destroys/resets the sandbox if the active
-// risk policy enables selinux_avc.auto_kill_on_avc.
-func (s *Service) HandleSELinuxAVC(ctx context.Context, userID, assistantID uuid.UUID, sandboxID, rawLine string) (audit.SELinuxAVC, bool, error) {
-	var (
-		parsed audit.SELinuxAVC
-		ok     bool
-		err    error
-	)
-	if s.auditSink != nil {
-		parsed, ok, err = s.auditSink.RecordSELinuxAVC(ctx, userID.String(), assistantID.String(), sandboxID, rawLine)
-	} else {
-		parsed, ok = audit.ParseSELinuxAVC(rawLine)
-	}
-	if !ok {
-		return audit.SELinuxAVC{}, false, err
-	}
-	if !parsed.Permissive && s.avcPolicy != nil && s.avcPolicy.ShouldAutoKillOnSELinuxAVC() {
-		_, resetErr := s.reset(ctx, userID, assistantID, sandboxID)
-		if resetErr != nil && err == nil {
-			err = resetErr
-		}
-	}
-	return parsed, true, err
 }
 
 // NewService constructs a Sandbox lifecycle Service.

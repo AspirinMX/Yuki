@@ -12,7 +12,6 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
-	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
@@ -43,7 +42,7 @@ func sandboxTestDB(t *testing.T) (*postgres.DB, uuid.UUID, uuid.UUID) {
 	return db, uid, aid
 }
 
-func TestSandboxRepositoryGuestUseAndAVCDeduplication(t *testing.T) {
+func TestSandboxRepositoryGuestUseDeduplication(t *testing.T) {
 	db, uid, aid := sandboxTestDB(t)
 	ctx := t.Context()
 	repo := postgres.NewSandboxRepository(db)
@@ -81,18 +80,6 @@ func TestSandboxRepositoryGuestUseAndAVCDeduplication(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, saved.LastActiveAt.Equal(now))
 	require.Contains(t, found, saved)
-	require.NoError(t, repo.MarkAVCChecked(ctx, inst.ID, inst.ExternalSandboxID, now))
-
-	auditor := audit.NewService(postgres.NewAuditRepository(db), nil, "")
-	const line = `type=AVC msg=audit(1733100001.222:99): avc: denied { read } scontext=system_u:system_r:yuki_workspace_t:s0 tclass=file permissive=0`
-	for range 2 {
-		_, matched, err := auditor.RecordSELinuxAVC(ctx, uid.String(), aid.String(), inst.ExternalSandboxID, line)
-		require.True(t, matched)
-		require.NoError(t, err)
-	}
-	var count int
-	require.NoError(t, db.Pool.QueryRow(ctx, `SELECT count(*) FROM audit_outbox_events WHERE routing_key = $1`, uid.String()).Scan(&count))
-	require.Equal(t, 1, count)
 }
 
 func TestSandboxLifecycleWithCubeSandbox(t *testing.T) {
@@ -134,16 +121,7 @@ func TestSandboxLifecycleWithCubeSandbox(t *testing.T) {
 	current, err := svc.GetStatus(ctx, uid, aid)
 	require.NoError(t, err)
 	require.NoError(t, client.DeleteSandbox(ctx, current.ExternalSandboxID))
-	replacement, target, err := svc.EnsureRunning(ctx, uid, aid)
+	replacement, _, err := svc.EnsureRunning(ctx, uid, aid)
 	require.NoError(t, err)
 	require.NotEqual(t, current.ExternalSandboxID, replacement.ExternalSandboxID)
-	_, err = client.ListAVCDenials(ctx, target)
-	require.NoError(t, err)
-	guestPolicy, err := svc.ExecShell(ctx, uid, aid, sandbox.ShellExecInput{
-		Command:   "if test -r /sys/fs/selinux/enforce; then cat /sys/fs/selinux/enforce; else echo unavailable; fi",
-		Mode:      "sync",
-		TimeoutMS: 5000,
-	})
-	require.NoError(t, err)
-	t.Logf("guest /sys/fs/selinux/enforce: %q", strings.TrimSpace(guestPolicy.Output))
 }

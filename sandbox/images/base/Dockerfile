@@ -102,7 +102,7 @@ RUN export PATH="/usr/sbin:/sbin:$PATH" \
     && groupadd -g 999 sandboxd && useradd -u 999 -g 999 -M -s /usr/sbin/nologin sandboxd \
     && groupadd -g 998 yukitun && useradd -u 998 -g 998 -M -s /usr/sbin/nologin yukitun \
     && groupadd -g 1000 workspace && useradd -u 1000 -g 1000 -m -d /home/workspace -s /bin/bash workspace \
-    && mkdir -p /workspace /tmp/yuki-sandboxd /etc/yuki-sandbox /etc/yuki-sandbox/selinux \
+    && mkdir -p /workspace /tmp/yuki-sandboxd \
     && chown 1000:1000 /workspace \
     && chmod 2770 /workspace \
     && chown 999:1000 /tmp/yuki-sandboxd \
@@ -115,12 +115,10 @@ RUN pnpm --dir /opt/yuki-browser install --prod --frozen-lockfile --ignore-scrip
     && pnpm --dir /opt/yuki-browser exec playwright install --with-deps --only-shell chromium \
     && apt-get install -y --no-install-recommends fonts-noto-cjk fonts-noto-color-emoji \
     && rm -rf /var/lib/apt/lists/*
-# 4. Copy static yuki-sandboxd, TUN network setup, and SELinux policy sources.
+# 4. Copy static yuki-sandboxd and TUN network setup.
 COPY --from=builder /out/yuki-sandboxd /usr/local/bin/yuki-sandboxd
 COPY sandbox/network/tun-setup.sh /usr/local/bin/yuki-tun-setup
 COPY sandbox/network/render-hev-config.sh /usr/local/bin/yuki-render-hev-config
-COPY sandbox/selinux/yuki_sandbox.te /etc/yuki-sandbox/selinux/yuki_sandbox.te
-COPY sandbox/selinux/yuki_sandbox.fc /etc/yuki-sandbox/selinux/yuki_sandbox.fc
 RUN chown 999:root /usr/local/bin/yuki-sandboxd \
     && chmod 0500 /usr/local/bin/yuki-sandboxd \
     && /sbin/setcap cap_setgid,cap_setuid,cap_kill=ep /usr/local/bin/yuki-sandboxd \

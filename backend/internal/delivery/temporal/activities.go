@@ -30,7 +30,6 @@ type ProactiveRunner interface {
 }
 
 type SandboxMaintenance interface {
-	CollectAVCDenials(ctx context.Context, limit int) error
 	PauseIdleSandboxes(ctx context.Context, limit int) (int, error)
 }
 
@@ -49,9 +48,8 @@ type Activities struct {
 }
 
 func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
-	avcErr := a.Sandbox.CollectAVCDenials(ctx, 25)
-	_, pauseErr := a.Sandbox.PauseIdleSandboxes(ctx, 25)
-	return errors.Join(avcErr, pauseErr)
+	_, err := a.Sandbox.PauseIdleSandboxes(ctx, 25)
+	return err
 }
 
 type StartRunActivityInput struct {

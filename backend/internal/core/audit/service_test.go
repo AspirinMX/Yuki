@@ -56,7 +56,7 @@ func (s *memRawStore) PutGzipJSON(_ context.Context, key string, rawJSON []byte)
 	return int64(len(rawJSON)), crypto.SHA256Hex(rawJSON), nil
 }
 
-func TestAuditHashChainClaimCheckBase64StripAndSELinuxAVC(t *testing.T) {
+func TestAuditHashChainClaimCheckAndBase64Strip(t *testing.T) {
 	repo := &memAuditRepo{}
 	rawStore := &memRawStore{}
 	svc := audit.NewService(repo, rawStore, audit.DefaultAuditTopic)
@@ -102,16 +102,4 @@ func TestAuditHashChainClaimCheckBase64StripAndSELinuxAVC(t *testing.T) {
 	// High-volume LLM event must NOT bloat low-frequency PG control-plane table!
 	require.Len(t, repo.controlPlane, 2)
 	require.Len(t, repo.outboxTopics, 3)
-
-	// 3. SELinux AVC parser extracts all security context fields and emits critical event.
-	avcLine := `type=AVC msg=audit(1733112000.123:456): avc:  denied  { read open } for  pid=4242 comm="python3" path="/etc/shadow" dev="vda1" scontext=system_u:system_r:yuki_workspace_t:s0 tcontext=system_u:object_r:shadow_t:s0 tclass=file permissive=0`
-	parsed, ok, err := svc.RecordSELinuxAVC(context.Background(), id.New().String(), id.New().String(), "vm_123", avcLine)
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, 4242, parsed.PID)
-	require.Equal(t, "python3", parsed.Comm)
-	require.Equal(t, []string{"read", "open"}, parsed.Permissions)
-	require.Equal(t, "/etc/shadow", parsed.Path)
-	require.Equal(t, "system_u:system_r:yuki_workspace_t:s0", parsed.SContext)
-	require.Equal(t, "file", parsed.TClass)
 }

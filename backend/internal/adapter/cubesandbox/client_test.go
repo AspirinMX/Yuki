@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -58,10 +56,7 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	defer shells.CloseAll()
 
 	browser := sandboxd.NewBrowserManager(shells, "/unused/worker.mjs", "")
-	const avcLine = `type=AVC msg=audit(1733100001.222:99): avc: denied { read } scontext=system_u:system_r:yuki_workspace_t:s0 tclass=file permissive=0`
-	auditPath := filepath.Join(t.TempDir(), "audit.log")
-	require.NoError(t, os.WriteFile(auditPath, []byte(avcLine+"\n"), 0o600))
-	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser).WithAuditLog(auditPath)
+	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser)
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := "/sandbox/vm_abc123/49990"
 		require.True(t, strings.HasPrefix(r.URL.Path, prefix), "unexpected proxy path %s", r.URL.Path)
@@ -92,11 +87,6 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	require.NotErrorIs(t, err, domain.ErrNotFound)
 
 	target := sandbox.GuestTarget{ExternalSandboxID: vmID, AuthToken: "vm-token-xyz"}
-	denials, err := client.ListAVCDenials(ctx, target)
-	require.NoError(t, err)
-	require.Equal(t, []string{avcLine}, denials)
-	_, err = client.ListAVCDenials(ctx, sandbox.GuestTarget{ExternalSandboxID: vmID})
-	require.ErrorContains(t, err, "status 401")
 	wr, err := client.WriteFile(ctx, target, "hello.txt", "world from cubesandbox")
 	require.NoError(t, err)
 	require.Equal(t, "hello.txt", wr.Path)

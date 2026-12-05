@@ -134,7 +134,4 @@ if [ -e /proc/net/if_inet6 ] && command -v ip6tables >/dev/null 2>&1; then
   ip6tables -A OUTPUT -j DROP
 fi
 
-if command -v restorecon >/dev/null && [ -e /sys/fs/selinux/enforce ]; then
-  restorecon -F /run/yuki-tun 2>/dev/null || true
-fi
 log "egress kill-switch active -> ${SOCKS5_ADDR}:${SOCKS5_PORT} (udp=${SOCKS5_UDP_MODE})"

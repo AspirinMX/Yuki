@@ -61,10 +61,6 @@ const EMPTY_SPEC: RiskPolicySpec = {
     block_bittorrent: true,
     allowed_rustfs_hosts: [],
   },
-  selinux_avc: {
-    auto_kill_on_avc: true,
-    alert_threshold: 1,
-  },
   llm_audit: {
     capture_raw_request: true,
     strip_base64: true,
@@ -87,10 +83,6 @@ function normalizeSpec(spec?: RiskPolicySpec | null): RiskPolicySpec {
       blocked_ports: [...(spec.sandbox_egress?.blocked_ports ?? [])],
       block_bittorrent: spec.sandbox_egress?.block_bittorrent ?? true,
       allowed_rustfs_hosts: [...(spec.sandbox_egress?.allowed_rustfs_hosts ?? [])],
-    },
-    selinux_avc: {
-      auto_kill_on_avc: spec.selinux_avc?.auto_kill_on_avc ?? true,
-      alert_threshold: spec.selinux_avc?.alert_threshold ?? 1,
     },
     llm_audit: {
       capture_raw_request: spec.llm_audit?.capture_raw_request ?? true,
@@ -171,10 +163,6 @@ export function RiskPoliciesView() {
 
   const updateEgress = (patch: Partial<RiskPolicySpec['sandbox_egress']>) => {
     setDraft((prev) => ({ ...prev, sandbox_egress: { ...prev.sandbox_egress, ...patch } }));
-  };
-
-  const updateIsolation = (patch: Partial<RiskPolicySpec['selinux_avc']>) => {
-    setDraft((prev) => ({ ...prev, selinux_avc: { ...prev.selinux_avc, ...patch } }));
   };
 
   const updateAudit = (patch: Partial<RiskPolicySpec['llm_audit']>) => {
@@ -439,38 +427,6 @@ export function RiskPoliciesView() {
                     placeholder="输入允许沙箱中转文件的内网地址后回车"
                     value={draft.sandbox_egress.allowed_rustfs_hosts}
                     onChange={(val) => updateEgress({ allowed_rustfs_hosts: val })}
-                  />
-                </Form.Item>
-              </Form>
-            </Tabs.TabPane>
-
-            <Tabs.TabPane key="isolation" title="沙箱隔离防护">
-              <Form layout="vertical" style={{ maxWidth: 560, marginTop: 8 }}>
-                <Form.Item label="检测到隔离越权时自动重置沙箱">
-                  <Switch
-                    checked={draft.selinux_avc.auto_kill_on_avc}
-                    onChange={(checked) => updateIsolation({ auto_kill_on_avc: checked })}
-                  />
-                </Form.Item>
-
-                <Form.Item
-                  label={
-                    <Space size={4}>
-                      <span>越权告警阈值</span>
-                      <Tooltip content="单个沙箱达到该异常次数后触发高危告警">
-                        <IconQuestionCircle style={{ color: 'var(--color-text-3)' }} />
-                      </Tooltip>
-                    </Space>
-                  }
-                >
-                  <InputNumber
-                    min={0}
-                    suffix="次"
-                    style={{ width: 220 }}
-                    value={draft.selinux_avc.alert_threshold}
-                    onChange={(val) =>
-                      updateIsolation({ alert_threshold: typeof val === 'number' ? val : 1 })
-                    }
                   />
                 </Form.Item>
               </Form>

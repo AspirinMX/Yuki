@@ -15,7 +15,7 @@ import (
 )
 
 // Service manages risk policy lifecycle, Admin dispatch (via PG + Outbox -> Kafka compacted topic),
-// Kafka hot-reload cache synchronization, and runtime Tool AVC / SELinux / LLM audit checks.
+// Kafka hot-reload cache synchronization, and runtime Tool AVC / LLM audit checks.
 type Service struct {
 	repo       Repository
 	cache      *PolicyCache
@@ -79,11 +79,6 @@ func (s *Service) ShouldCaptureLLMRaw() bool {
 	return s.cache.Current().Spec.LLMAudit.CaptureRawRequest
 }
 
-// ShouldAutoKillOnSELinuxAVC reports whether a sandbox SELinux AVC denial triggers automatic kill/reset.
-func (s *Service) ShouldAutoKillOnSELinuxAVC() bool {
-	return s.cache.Current().Spec.SELinuxAVC.AutoKillOnAVC
-}
-
 // ListPolicies returns recent risk policy versions for Admin Console inspection.
 func (s *Service) ListPolicies(ctx context.Context, limit int) ([]Policy, error) {
 	limit = pagination.ClampLimit(limit, 20, 100)
@@ -111,7 +106,6 @@ func (s *Service) DispatchPolicy(ctx context.Context, req DispatchRequest) (Poli
 		"denied_tools_count":   len(req.Spec.ToolAVC.DeniedTools),
 		"blocked_domains_cnt":  len(req.Spec.SandboxEgress.BlockedDomains),
 		"blocked_ips_cnt":      len(req.Spec.SandboxEgress.BlockedIPs),
-		"auto_kill_on_avc":     req.Spec.SELinuxAVC.AutoKillOnAVC,
 		"capture_raw_request":  req.Spec.LLMAudit.CaptureRawRequest,
 		"user_overrides_count": len(req.Spec.UserOverrides),
 	})

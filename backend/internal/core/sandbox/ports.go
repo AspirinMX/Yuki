@@ -16,8 +16,6 @@ type Repository interface {
 	WithAssistantLock(ctx context.Context, assistantID uuid.UUID, fn func(LifecycleStore) error) error
 	ListMaintenanceCandidates(ctx context.Context, now time.Time, limit int) ([]Instance, error)
 	MarkMaintenanceChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error
-	ListRunningForAVC(ctx context.Context, limit int) ([]Instance, error)
-	MarkAVCChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error
 }
 
 // LifecycleStore is scoped to the locked transaction for one assistant.
@@ -47,11 +45,6 @@ type Provider interface {
 	PauseSandbox(ctx context.Context, externalSandboxID string) (snapshotID string, err error)
 	ResumeSandbox(ctx context.Context, externalSandboxID, snapshotID string, timeoutSec int) (resumedSandboxID string, err error)
 	DeleteSandbox(ctx context.Context, externalSandboxID string) error
-}
-
-// GuestAVCReader polls the authenticated audit endpoint on a running instance.
-type GuestAVCReader interface {
-	ListAVCDenials(ctx context.Context, target GuestTarget) ([]string, error)
 }
 
 // GuestClient communicates with yuki-sandboxd (:49990) inside a running microVM via CubeProxy.

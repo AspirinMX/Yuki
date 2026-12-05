@@ -92,20 +92,6 @@ func (r *memSandboxRepo) ReleaseGuestUse(_ context.Context, leaseID uuid.UUID, e
 	return nil
 }
 
-func (r *memSandboxRepo) ListRunningForAVC(_ context.Context, _ int) ([]sandbox.Instance, error) {
-	var out []sandbox.Instance
-	for _, inst := range r.byAsst {
-		if inst.Status == sandbox.StatusRunning {
-			out = append(out, inst)
-		}
-	}
-	return out, nil
-}
-
-func (r *memSandboxRepo) MarkAVCChecked(_ context.Context, _ uuid.UUID, _ string, _ time.Time) error {
-	return nil
-}
-
 func (r *memSandboxRepo) ListMaintenanceCandidates(_ context.Context, now time.Time, _ int) ([]sandbox.Instance, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

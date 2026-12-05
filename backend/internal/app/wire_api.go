@@ -195,7 +195,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 			Socks5UDPMode:  cfg.SandboxEgressSocks5UDPMode,
 			DNSMode:        cfg.SandboxEgressDNSMode,
 		},
-	}).WithAuditAndRisk(auditSvc, riskSvc)
+	}).WithAudit(auditSvc)
 
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
 	newsClient := newsnow.NewClient(newsnow.Config{

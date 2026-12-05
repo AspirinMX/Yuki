@@ -29,7 +29,6 @@ type Policy struct {
 type PolicySpec struct {
 	ToolAVC       ToolAVCConfig           `json:"tool_avc"`
 	SandboxEgress SandboxEgressConfig     `json:"sandbox_egress"`
-	SELinuxAVC    SELinuxAVCConfig        `json:"selinux_avc"`
 	LLMAudit      LLMAuditConfig          `json:"llm_audit"`
 	UserOverrides map[string]UserOverride `json:"user_overrides,omitempty"`
 }
@@ -49,12 +48,6 @@ type SandboxEgressConfig struct {
 	BlockedPorts       []string `json:"blocked_ports"`
 	BlockBitTorrent    bool     `json:"block_bittorrent"`
 	AllowedRustFSHosts []string `json:"allowed_rustfs_hosts"`
-}
-
-// SELinuxAVCConfig defines automated response to Linux SELinux AVC denials emitted by sandboxes.
-type SELinuxAVCConfig struct {
-	AutoKillOnAVC  bool `json:"auto_kill_on_avc"`
-	AlertThreshold int  `json:"alert_threshold"`
 }
 
 // LLMAuditConfig toggles raw OpenAI Responses API JSON archiving (always stripping Base64 payloads).
@@ -90,7 +83,7 @@ type DispatchRequest struct {
 	Spec      PolicySpec
 }
 
-// DefaultPolicySpec returns the Phase 2 baseline risk control policy matching migration 00003.
+// DefaultPolicySpec returns the baseline risk control policy.
 func DefaultPolicySpec() PolicySpec {
 	return PolicySpec{
 		ToolAVC: ToolAVCConfig{
@@ -105,10 +98,6 @@ func DefaultPolicySpec() PolicySpec {
 			BlockedPorts:       []string{"25", "465", "587", "6881-6889", "6969"},
 			BlockBitTorrent:    true,
 			AllowedRustFSHosts: []string{"yuki-rustfs:9000", "rustfs.internal:9000"},
-		},
-		SELinuxAVC: SELinuxAVCConfig{
-			AutoKillOnAVC:  true,
-			AlertThreshold: 1,
 		},
 		LLMAudit: LLMAuditConfig{
 			CaptureRawRequest: true,
@@ -130,9 +119,6 @@ func (s PolicySpec) Validate() error {
 		if _, err := regexp.Compile(pat); err != nil {
 			return fmt.Errorf("tool_avc.blocked_arg_patterns[%d] invalid regex %q: %w", i, pat, err)
 		}
-	}
-	if s.SELinuxAVC.AlertThreshold < 0 {
-		return fmt.Errorf("selinux_avc.alert_threshold must be >= 0")
 	}
 	for uid, ov := range s.UserOverrides {
 		if strings.TrimSpace(uid) == "" {

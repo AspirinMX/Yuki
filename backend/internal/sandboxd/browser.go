@@ -81,7 +81,7 @@ func (m *BrowserManager) Run(ctx context.Context, script string) (sandbox.Playwr
 	}
 
 	prefix := "browser-" + randomHex(16)
-	// Enter the workspace SELinux domain through the same shell entrypoint as command execution.
+	// Run the browser as the workspace account through the same shell entrypoint as command execution.
 	cmd := exec.CommandContext(ctx, "/bin/bash", "--noprofile", "--norc", "-c", `exec /usr/bin/node "$1"`, "yuki-playwright", m.script)
 	cmd.Dir = m.cfg.WorkspaceRoot
 	cmd.Env = []string{

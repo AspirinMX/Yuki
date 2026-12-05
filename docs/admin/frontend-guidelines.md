@@ -66,8 +66,8 @@
 | :--- | :--- | :--- |
 | **内部版本号与 HTTP 状态码** | `v1`、`v12`、`rev`、`epoch`、`working_memory_rev`、`401`、`403`、`404`、`409`、`5xx`、`invalid_input`、`forbidden` | 主界面仅展示「当前生效」「已更新」「登录已过期，请重新登录」「当前账号无管理权限」；风控策略版本号仅收敛于次级「历史版本」抽屉/列表 |
 | **内部实体编号与 UUID** | `user_id`、`assistant_id`、`run_id`、`tool_call_id`、`actor_id`、`target_user_id`、`resource_id`、`workflow_id`、`provider_call_id`、`sandbox_id`、`request_id`、`trace_id` 作为主标题、首列或手输查询框 | 用户展示「昵称（账号/邮箱）」，模板与邀请码展示可读名称/邀请码本体；**删除所有手输 UUID 的调试框**（如「输入用户 ID」「输入 Run ID 查询」）；诊断编号统一折叠于详情抽屉底部「技术诊断信息」中按需展开复制 |
-| **Schema / DTO 字段名与括号** | `(reasoning_effort)`、`(max_input_tokens)`、`(compact_ratio)`、`(soft_step_warn)`、`(hard_step_grace)`、`(tool_avc)`、`(sandbox_egress)`、`(selinux_avc)`、`PolicySpec`、`ModelConfig`、`ToolConfig`、`Metadata` | 一律使用自然中文标签：思考深度、单次最大输入长度、自动压缩阈值、步数提醒阈值、宽限步数、工具调用管控、沙箱网络限制、沙箱隔离防护 |
-| **底层引擎与中间件术语** | `Temporal Workflow`、`Agent Loop`、`Codex 6-Step`、`Kafka`、`yuki.risk.policy.v1`、`Debezium`、`Outbox`、`ClickHouse`、`PostgreSQL`、`Redis`、`RustFS`、`Elasticsearch`、`Xray RoutingService`、`SELinux AVC`、`SSE`、`Prompt Cache Key`、`Claim-Check`、`Base64` | 改用运营语义：`running_loops` →「进行中任务」，`avg_cache_hit_ratio` →「缓存命中率」，`dispatched_via: outbox->kafka:...` →「策略已发布并实时生效」，`Xray` 规则 →「沙箱出网拦截」，`SELinux AVC` →「沙箱隔离异常防护」，`Base64` 剥离 →「媒体内容自动脱敏」 |
+| **Schema / DTO 字段名与括号** | `(reasoning_effort)`、`(max_input_tokens)`、`(compact_ratio)`、`(soft_step_warn)`、`(hard_step_grace)`、`(tool_avc)`、`(sandbox_egress)`、`PolicySpec`、`ModelConfig`、`ToolConfig`、`Metadata` | 一律使用自然中文标签：思考深度、单次最大输入长度、自动压缩阈值、步数提醒阈值、宽限步数、工具调用管控、沙箱网络限制 |
+| **底层引擎与中间件术语** | `Temporal Workflow`、`Agent Loop`、`Codex 6-Step`、`Kafka`、`yuki.risk.policy.v1`、`Debezium`、`Outbox`、`ClickHouse`、`PostgreSQL`、`Redis`、`RustFS`、`Elasticsearch`、`Xray RoutingService`、`SSE`、`Prompt Cache Key`、`Claim-Check`、`Base64` | 改用运营语义：`running_loops` →「进行中任务」，`avg_cache_hit_ratio` →「缓存命中率」，`dispatched_via: outbox->kafka:...` →「策略已发布并实时生效」，`Xray` 规则 →「沙箱出网拦截」，`Base64` 剥离 →「媒体内容自动脱敏」 |
 | **未翻译后端枚举直出** | `active`、`suspended`、`user_message`、`schedule`、`force_stopped`、`blocked_by_reviewer`、`skipped`、`allow`、`deny`、`review_required`、`control_plane`、`critical`、`admin.risk_policy.dispatched`、`sandbox_shell_exec` | **100% 映射为中文业务标签**（见 3.2 全量对照表）；英文枚举值仅允许作为内部状态值和接口请求参数 |
 | **源码视图与原始 JSON 外露** | 在系统参数、风控策略、助手模板配置页放原始 JSON `<TextArea>` 供管理员手写或直出 `JSONB` 文本 | 一律使用结构化 Arco 表单（开关、下拉、标签输入、数字框、规则列表）；仅在运行追踪工具入参/出参或审计详情中，通过次级折叠面板按需查看格式化内容 |
 | **后端解释型啰嗦文案** | `"通过 Outbox -> Kafka 广播至各服务节点并同步更新 Xray 路由规则"`、`"为保证数据隔离系统对非管理员返回 403"`、`"该记录已写入防篡改哈希链表 audit_events"` | 直接陈述业务事实，不暴露内部链路与存储表名（见 3.3 文案重写对照表） |
@@ -186,8 +186,8 @@
 
 ### 5.2 风控策略中心（`/risk-policies`，对接 `GET /api/v1/admin/risk-policies` & `POST /api/v1/admin/risk-policies/dispatch`）
 
-- **【禁止】** 暴露 `PolicySpec` 原始 JSON 编辑器；严禁出现 `yuki.risk.policy.v1`、`Outbox`、`Debezium`、`Xray`、`SELinux` 底层类名或 Topic 名。
-- **【强制】** 以 Arco `Tabs` 组织 5 个结构化配置面板，头部仅展示当前状态标签（`生效中`）、「历史版本」抽屉入口与「发布策略」主按钮：
+- **【禁止】** 暴露 `PolicySpec` 原始 JSON 编辑器；严禁出现 `yuki.risk.policy.v1`、`Outbox`、`Debezium`、`Xray` 底层类名或 Topic 名。
+- **【强制】** 以 Arco `Tabs` 组织 4 个结构化配置面板，头部仅展示当前状态标签（`生效中`）、「历史版本」抽屉入口与「发布策略」主按钮：
   1. **工具调用管控**（映射 `tool_avc`）：
      - 禁用工具（多选/标签选择，选项展示中文名 + 兼容自定义模式）；
      - 强制审核工具（多选/标签选择）；
@@ -197,13 +197,10 @@
      - 拦截域名、拦截 IP / 网段、拦截端口（Arco `InputTag` 标签输入框，回车添加、点击删除）；
      - 屏蔽 BT 下载（`Switch`）；
      - 允许访问的内部存储地址（`InputTag`）。
-  3. **沙箱隔离防护**（映射 `selinux_avc`）：
-     - 触发隔离越权时自动重置沙箱（`Switch`）；
-     - 告警触发次数阈值（`InputNumber`，后缀 `次`）。
-  4. **模型调用留痕**（映射 `llm_audit`）：
+  3. **模型调用留痕**（映射 `llm_audit`）：
      - 记录模型调用脱敏快照（`Switch`）；
      - 图片与文件自动脱敏（`Switch`）。
-  5. **单用户专项限制**（映射 `user_overrides`）：
+  4. **单用户专项限制**（映射 `user_overrides`）：
      - **严禁手输用户 UUID**；通过远程搜索用户选择器（对接 `GET /api/v1/admin/users?q=`）按昵称/邮箱选定用户，再以卡片/行表格配置该用户的「禁用沙箱」「禁用工具」「强制审核工具」「单轮调用上限」。
 - **发布流程**：点击「发布策略」弹出确认框，要求填写简短「变更备注」（`note`），确认后果后下发并刷新当前生效策略；「历史版本」抽屉允许对比或一键“以此版本为基础编辑”。
 
@@ -288,7 +285,7 @@ src/
 每完成一个页面或功能模块，提交代码前必须逐项确认：
 
 - [ ] **组件纯粹性**：全部基础组件与图标均来自 `@arco-design/web-react`，无第三方 UI 库混用，React 19 适配补丁正常工作（`Message` / `Modal.confirm` 无控制台报错）。
-- [ ] **零“念代码”扫描**：页面截图及代码中不存在裸露 UUID 主标题/输入框、英文枚举直出、Schema 字段括号、JSON 原始编辑框、`Temporal`/`Kafka`/`Outbox`/`PostgreSQL`/`Xray`/`SELinux` 等后端实现术语。
+- [ ] **零“念代码”扫描**：页面截图及代码中不存在裸露 UUID 主标题/输入框、英文枚举直出、Schema 字段括号、JSON 原始编辑框、`Temporal`/`Kafka`/`Outbox`/`PostgreSQL`/`Xray` 等后端实现术语。
 - [ ] **极简文案检查**：页面顶部无科普大段横幅，常规表单项/指标卡/开关下方无废话解释；所有危险操作均具备清晰简短的二次确认后果提示。
 - [ ] **配置页合规**：`/settings` 与 `/risk-policies` 均为结构化业务表单，模型容量/推理强度/正则规则均有前端校验。
 - [ ] **契约与质量检查**：在 `frontend/admin/` 下执行 `pnpm lint`、`pnpm exec tsc --noEmit` 与 `pnpm build` 全部通过，无 TypeScript `any` 泛滥或 ESLint 报错。

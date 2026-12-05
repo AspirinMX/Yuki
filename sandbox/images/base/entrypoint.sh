@@ -119,7 +119,8 @@ esac
 # 5. hev-socks5-tunnel (UID 998) forwards tun0 to the configured SOCKS5
 #    upstream. CAP_NET_ADMIN is needed to own tun0 and set SO_MARK.
 install -o "$TUN_UID" -g "$TUN_UID" -m 0640 /dev/null /var/log/hev-socks5-tunnel.log
-setpriv --reuid="$TUN_UID" --regid="$TUN_UID" --clear-groups \
+setpriv --reuid="$TUN_UID" --regid="$TUN_UID" --clear-groups --no-new-privs \
+  --bounding-set=-all,+net_admin,+net_raw \
   --inh-caps=+net_admin,+net_raw --ambient-caps=+net_admin,+net_raw \
   env -i PATH="$BASE_PATH" \
     /usr/local/bin/hev-socks5-tunnel /run/yuki-tun/hev-socks5-tunnel.yml \
@@ -148,14 +149,12 @@ if [ "$i" -ge 100 ]; then
 fi
 
 install -m 0444 /dev/null /run/yuki-tun/ready
-if command -v restorecon >/dev/null && [ -e /sys/fs/selinux/enforce ]; then
-  restorecon -F /run/yuki-tun /run/yuki-tun/ready 2>/dev/null || true
-fi
 log "sandbox egress tunnel ready"
 
 # 6. Drop to the control-agent account. sandboxd unsets the token from its own
 #    environment and never passes it to workspace shells.
 log "launching sandboxd as uid $SANDBOXD_UID"
-exec setpriv --reuid="$SANDBOXD_UID" --regid="$WORKSPACE_GID" --clear-groups \
+exec setpriv --reuid="$SANDBOXD_UID" --regid="$WORKSPACE_GID" --clear-groups --no-new-privs \
+  --bounding-set=-all,+setuid,+setgid,+kill \
   --inh-caps=+setuid,+setgid,+kill --ambient-caps=+setuid,+setgid,+kill \
   env SANDBOX_AUTH_TOKEN="$token" /usr/local/bin/yuki-sandboxd "$@"

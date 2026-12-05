@@ -201,11 +201,6 @@ export interface SandboxEgressConfig {
   allowed_rustfs_hosts: string[];
 }
 
-export interface SELinuxAVCConfig {
-  auto_kill_on_avc: boolean;
-  alert_threshold: number;
-}
-
 export interface LLMAuditConfig {
   capture_raw_request: boolean;
   strip_base64: boolean;
@@ -221,7 +216,6 @@ export interface UserRiskOverride {
 export interface RiskPolicySpec {
   tool_avc: ToolAVCConfig;
   sandbox_egress: SandboxEgressConfig;
-  selinux_avc: SELinuxAVCConfig;
   llm_audit: LLMAuditConfig;
   user_overrides?: Record<string, UserRiskOverride>;
 }

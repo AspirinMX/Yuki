@@ -172,7 +172,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 			Socks5UDPMode:  cfg.SandboxEgressSocks5UDPMode,
 			DNSMode:        cfg.SandboxEgressDNSMode,
 		},
-	}).WithAuditAndRisk(auditSvc, riskSvc)
+	}).WithAudit(auditSvc)
 
 	tavilyClient := buildDynamicTavilyClient(providerSvc, rdb)
 	newsClient := newsnow.NewClient(newsnow.Config{

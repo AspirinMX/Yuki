@@ -13,7 +13,6 @@ type Server struct {
 	shells    *ShellManager
 	files     *FileManager
 	browser   *BrowserManager
-	auditLog  string
 	mux       *http.ServeMux
 }
 
@@ -31,12 +30,6 @@ func NewServer(authToken string, shells *ShellManager, files *FileManager) *Serv
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
-}
-
-// WithAuditLog reads AVCs from a deployment-provisioned log when configured.
-func (s *Server) WithAuditLog(path string) *Server {
-	s.auditLog = path
-	return s
 }
 
 func (s *Server) registerRoutes() {
@@ -57,7 +50,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /v1/files/edit", s.authed(s.handleEditFile))
 	s.mux.HandleFunc("POST /v1/files/import", s.authed(s.handleImportFile))
 	s.mux.HandleFunc("POST /v1/files/export", s.authed(s.handleExportFile))
-	s.mux.HandleFunc("GET /v1/security/avc", s.authed(s.handleListAVCDenials))
 }
 
 func (s *Server) authed(next http.HandlerFunc) http.HandlerFunc {
@@ -204,11 +196,6 @@ func (s *Server) handleExportFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) handleListAVCDenials(w http.ResponseWriter, _ *http.Request) {
-	denials := ReadRecentAVCDenials(s.auditLog, 50)
-	writeJSON(w, http.StatusOK, map[string]any{"denials": denials})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

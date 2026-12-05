@@ -87,9 +87,6 @@ func (r *SandboxRepository) Upsert(ctx context.Context, inst sandbox.Instance) (
 			template_id = EXCLUDED.template_id,
 			status = EXCLUDED.status,
 			auth_token_enc = EXCLUDED.auth_token_enc,
-			avc_checked_at = CASE
-				WHEN assistant_sandboxes.external_sandbox_id = EXCLUDED.external_sandbox_id THEN assistant_sandboxes.avc_checked_at
-			END,
 			maintenance_checked_at = CASE
 				WHEN assistant_sandboxes.external_sandbox_id = EXCLUDED.external_sandbox_id THEN assistant_sandboxes.maintenance_checked_at
 			END,
@@ -162,26 +159,6 @@ func (r *SandboxRepository) ListMaintenanceCandidates(ctx context.Context, now t
 func (r *SandboxRepository) MarkMaintenanceChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error {
 	_, err := r.q.Exec(ctx, `
 		UPDATE assistant_sandboxes SET maintenance_checked_at = $3 WHERE id = $1 AND external_sandbox_id = $2
-	`, instanceID, externalID, now)
-	return err
-}
-
-func (r *SandboxRepository) ListRunningForAVC(ctx context.Context, limit int) ([]sandbox.Instance, error) {
-	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, provider, external_sandbox_id, snapshot_id, template_id,
-		       status, auth_token_enc, idle_timeout_sec, provider_timeout_sec, last_active_at, created_at, updated_at
-		FROM assistant_sandboxes
-		WHERE retired_at IS NULL AND status = 'running' AND external_sandbox_id <> ''
-   AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = assistant_sandboxes.assistant_id AND a.deleted_at IS NULL)
-		ORDER BY avc_checked_at NULLS FIRST, id
-		LIMIT $1
-	`, limit)
-	return scanSandboxes(rows, err)
-}
-
-func (r *SandboxRepository) MarkAVCChecked(ctx context.Context, instanceID uuid.UUID, externalID string, now time.Time) error {
-	_, err := r.q.Exec(ctx, `
-		UPDATE assistant_sandboxes SET avc_checked_at = $3 WHERE id = $1 AND external_sandbox_id = $2
 	`, instanceID, externalID, now)
 	return err
 }
