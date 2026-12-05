@@ -28,25 +28,25 @@
 
 <table>
   <tr>
-    <td align="center" width="19%">
-      <img src="assets/Screenshot_2026-12-05-00-29-09-698_app.pagefault.yuki.jpg" alt="Interest selection during onboarding" width="200" />
-      <br /><sub><b>Interest setup</b><br />Pick topics at signup</sub>
+    <td align="center" valign="top" width="20%">
+      <img src="assets/interact.jpg" alt="Yuki sharing a story in chat" width="200" />
+      <br /><sub>Proactive sharing</sub>
     </td>
-    <td align="center" width="19%">
-      <img src="assets/Screenshot_2026-12-05-00-42-54-799_app.pagefault.yuki.jpg" alt="Image understanding and reminders" width="200" />
-      <br /><sub><b>Image understanding</b><br />Responds to an uploaded X-ray and schedules the morning reminder</sub>
+    <td align="center" valign="top" width="20%">
+      <img src="assets/memory.jpg" alt="Assistant memory screen" width="200" />
+      <br /><sub>Assistant memory</sub>
     </td>
-    <td align="center" width="19%">
-      <img src="assets/Screenshot_2026-12-05-00-44-28-070_app.pagefault.yuki.jpg" alt="Schedules and calendar" width="200" />
-      <br /><sub><b>Schedules</b><br />One-shot reminders and 15-minute stock monitoring</sub>
+    <td align="center" valign="top" width="20%">
+      <img src="assets/multimodal.jpg" alt="Image question and answer in chat" width="200" />
+      <br /><sub>Image questions</sub>
     </td>
-    <td align="center" width="19%">
-      <img src="assets/Screenshot_2026-12-05-01-02-13-256_app.pagefault.yuki.jpg" alt="Assistant memory ledger" width="200" />
-      <br /><sub><b>Assistant memory</b><br />Expense entries extracted from screenshots</sub>
+    <td align="center" valign="top" width="20%">
+      <img src="assets/schedule.jpg" alt="Calendar with upcoming reminders" width="200" />
+      <br /><sub>Scheduled reminders</sub>
     </td>
-    <td align="center" width="19%">
-      <img src="assets/Screenshot_2026-12-05-01-25-44-775_app.pagefault.yuki.jpg" alt="Proactive chat messages" width="200" />
-      <br /><sub><b>Proactive messages</b><br />Unprompted late-night check-ins with something interesting</sub>
+    <td align="center" valign="top" width="20%">
+      <img src="assets/browser_sandbox.jpg" alt="Product availability checked in a browser" width="200" />
+      <br /><sub>Browser sandbox</sub>
     </td>
   </tr>
 </table>
@@ -54,16 +54,16 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="assets/admin-runs.png" alt="Admin run records" width="320" />
-      <br /><sub><b>Run records</b><br />Scheduled and user-triggered runs with step counts and cache hits</sub>
+      <img src="assets/detail.png" alt="Admin run trace with tool calls" width="320" />
+      <br /><sub>Run trace</sub>
     </td>
     <td align="center" width="33%">
-      <img src="assets/admin-tool-review.png" alt="Admin tool review" width="320" />
-      <br /><sub><b>Tool review</b><br />Browser calls approved or rejected by policy</sub>
+      <img src="assets/audit.png" alt="Admin security audit log" width="320" />
+      <br /><sub>Security audit</sub>
     </td>
     <td align="center" width="33%">
-      <img src="assets/admin-risk-policy.png" alt="Admin risk policy" width="320" />
-      <br /><sub><b>Risk policy</b><br />Sandbox egress limits for domains, IPs, ports, and BT traffic</sub>
+      <img src="assets/policy.png" alt="Per-user risk policy settings" width="320" />
+      <br /><sub>Risk policies</sub>
     </td>
   </tr>
 </table>
