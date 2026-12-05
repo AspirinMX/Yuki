@@ -167,6 +167,7 @@ export const BUILTIN_TOOL_LABELS: Record<string, string> = {
   sandbox_file_edit: '编辑沙箱文件',
   sandbox_file_import: '导入文件到沙箱',
   sandbox_file_export: '导出沙箱文件',
+  sandbox_browser: '浏览器操作',
 };
 
 export const TOOL_SELECT_OPTIONS = Object.entries(BUILTIN_TOOL_LABELS).map(([value, label]) => ({

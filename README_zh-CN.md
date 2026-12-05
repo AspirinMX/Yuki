@@ -56,7 +56,7 @@
     </td>
     <td align="center" width="33%">
       <img src="assets/admin-tool-review.png" alt="管理后台工具审核" width="320" />
-      <br /><sub><b>工具审核</b><br />Playwright 调用按策略审核通过或拒绝</sub>
+      <br /><sub><b>工具审核</b><br />浏览器调用按策略审核通过或拒绝</sub>
     </td>
     <td align="center" width="33%">
       <img src="assets/admin-risk-policy.png" alt="管理后台风控策略" width="320" />
@@ -175,7 +175,7 @@ CubeSandbox 用硬件隔离的 microVM 运行每个沙箱，需要宿主机有 `
 
 #### 5.2 构建并注册 Yuki 模板
 
-基础镜像内置 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）与 `hev-socks5-tunnel`。在仓库根目录构建，并给出默认上游 SOCKS5 代理：
+基础镜像内置 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）、`hev-socks5-tunnel` 与 Obscura 无头浏览器。在仓库根目录构建，并给出默认上游 SOCKS5 代理：
 
 ```bash
 docker build -f sandbox/images/base/Dockerfile \

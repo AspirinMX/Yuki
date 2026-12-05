@@ -18,6 +18,8 @@ ENVD_UID=997
 TUN_UID=998
 SANDBOXD_UID=999
 WORKSPACE_GID=1000
+BROWSER_UID=1001
+BROWSER_GID=1001
 BASE_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH="$BASE_PATH"
 
@@ -30,6 +32,8 @@ fi
 
 install -d -m 0755 /run/yuki-tun
 install -d -o "$ENVD_UID" -g "$ENVD_UID" -m 0755 /run/e2b
+install -d -o "$BROWSER_UID" -g "$BROWSER_GID" -m 0755 /run/yuki-browser
+install -d -o "$BROWSER_UID" -g "$BROWSER_GID" -m 0700 /run/yuki-browser/tmp
 
 # 1. envd runs as its own unprivileged identity so it can never share the
 #    sandboxd control account or the workspace credentials.

@@ -92,9 +92,9 @@ type ArchiveMemoryService interface {
 	Search(ctx context.Context, in archive.SearchInput) ([]archive.SearchHit, error)
 }
 
-// PlaywrightService executes browser scripts inside the assistant's microVM.
-type PlaywrightService interface {
-	RunPlaywright(ctx context.Context, userID, assistantID uuid.UUID, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error)
+// BrowserService executes CDP-backed browser actions inside the assistant's microVM.
+type BrowserService interface {
+	RunBrowser(ctx context.Context, userID, assistantID uuid.UUID, in sandbox.BrowserRequest) (sandbox.BrowserResult, error)
 }
 
 // SandboxService is the narrow cloud sandbox interface exposed to built-in sandbox_* agent tools.

@@ -33,6 +33,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ===== Stage 4: Hardened non-root OCI Sandbox Base Image =====
 FROM debian:bookworm-slim
 
+# Pinned Obscura release and its published SHA-256. Update both together.
+ARG OBSCURA_VERSION=0.2.8
+ARG OBSCURA_SHA256=f651a7f478affbc386d2b1a64b8583893b7d81760fb00de7b1ce75a7f8c244ec
+
 # Upstream SOCKS5 used by the sandbox egress tunnel. These are deployment
 # defaults; the backend overrides them per sandbox through CubeSandbox envVars.
 ARG SANDBOX_EGRESS_SOCKS5_ADDR=
@@ -98,24 +102,35 @@ RUN chmod 0755 /usr/local/bin/hev-socks5-tunnel
 #    - sandboxd (UID 999): owns yuki-sandboxd control process & auth token
 #    - yukitun   (UID 998): owns guest TUN forwarder
 #    - workspace(UID 1000): unprivileged user running all AI shell commands & code
+#    - browser  (UID 1001): owns the single Obscura process
 RUN export PATH="/usr/sbin:/sbin:$PATH" \
     && groupadd -g 999 sandboxd && useradd -u 999 -g 999 -M -s /usr/sbin/nologin sandboxd \
     && groupadd -g 998 yukitun && useradd -u 998 -g 998 -M -s /usr/sbin/nologin yukitun \
     && groupadd -g 1000 workspace && useradd -u 1000 -g 1000 -m -d /home/workspace -s /bin/bash workspace \
+    && groupadd -g 1001 browser && useradd -u 1001 -g 1001 -M -d /run/yuki-browser -s /usr/sbin/nologin browser \
     && mkdir -p /workspace /tmp/yuki-sandboxd \
     && chown 1000:1000 /workspace \
     && chmod 2770 /workspace \
     && chown 999:1000 /tmp/yuki-sandboxd \
     && chmod 0710 /tmp/yuki-sandboxd
 
-# Install the locked Playwright runtime and its matching Chromium into a read-only system path.
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/yuki-browser/chromium
-COPY sandbox/browser/package.json sandbox/browser/pnpm-lock.yaml /opt/yuki-browser/
-RUN pnpm --dir /opt/yuki-browser install --prod --frozen-lockfile --ignore-scripts \
-    && pnpm --dir /opt/yuki-browser exec playwright install --with-deps --only-shell chromium \
-    && apt-get install -y --no-install-recommends fonts-noto-cjk fonts-noto-color-emoji \
-    && rm -rf /var/lib/apt/lists/*
-# 4. Copy static yuki-sandboxd and TUN network setup.
+# 4. Install the pinned Obscura headless browser. It is not Chromium and has no
+#    runtime browser dependencies; the release archive is checksum-verified.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        fontconfig \
+        fonts-noto-cjk \
+        fonts-noto-color-emoji \
+    && curl -fsSL -o /tmp/obscura.tar.gz \
+        "https://github.com/h4ckf0r0day/obscura/releases/download/v${OBSCURA_VERSION}/obscura-x86_64-linux.tar.gz" \
+    && echo "${OBSCURA_SHA256}  /tmp/obscura.tar.gz" | sha256sum -c - \
+    && mkdir -p /tmp/obscura /opt/yuki-browser \
+    && tar -xzf /tmp/obscura.tar.gz -C /tmp/obscura \
+    && install -m 0500 -o 1001 -g 1001 \
+        "$(find /tmp/obscura -type f -name obscura -print -quit)" \
+        /opt/yuki-browser/obscura \
+    && rm -rf /tmp/obscura /tmp/obscura.tar.gz /var/lib/apt/lists/*
+
+# 5. Copy static yuki-sandboxd and TUN network setup.
 COPY --from=builder /out/yuki-sandboxd /usr/local/bin/yuki-sandboxd
 COPY sandbox/network/tun-setup.sh /usr/local/bin/yuki-tun-setup
 COPY sandbox/network/render-hev-config.sh /usr/local/bin/yuki-render-hev-config
@@ -124,9 +139,7 @@ RUN chown 999:root /usr/local/bin/yuki-sandboxd \
     && /sbin/setcap cap_setgid,cap_setuid,cap_kill=ep /usr/local/bin/yuki-sandboxd \
     && chmod 0755 /usr/local/bin/yuki-tun-setup /usr/local/bin/yuki-render-hev-config
 
-COPY sandbox/browser/worker.mjs /opt/yuki-browser/worker.mjs
-
-# 5. Bake CubeSandbox envd and the root boot entrypoint. The entrypoint starts
+# 6. Bake CubeSandbox envd and the root boot entrypoint. The entrypoint starts
 #    envd as UID 997, reads the per-sandbox token and SOCKS5 configuration from
 #    envd /init, installs the egress kill-switch, starts hev-socks5-tunnel as
 #    UID 998, then drops to sandboxd (UID 999/GID 1000). tini reaps orphaned
@@ -151,4 +164,4 @@ EXPOSE 49983 49990
 USER 0:0
 WORKDIR /workspace
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/yuki-entrypoint"]
-CMD ["--addr", ":49990", "--workspace", "/workspace", "--shell-uid", "1000", "--shell-gid", "1000", "--browser-worker", "/opt/yuki-browser/worker.mjs"]
+CMD ["--addr", ":49990", "--workspace", "/workspace", "--shell-uid", "1000", "--shell-gid", "1000", "--browser-bin", "/opt/yuki-browser/obscura"]

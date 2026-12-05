@@ -377,8 +377,8 @@ func (c *Client) ExportFile(ctx context.Context, target sandbox.GuestTarget, sou
 	return out.SizeBytes, out.SHA256, out.ContentType, err
 }
 
-func (c *Client) RunPlaywright(ctx context.Context, target sandbox.GuestTarget, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error) {
-	var out sandbox.PlaywrightResult
+func (c *Client) RunBrowser(ctx context.Context, target sandbox.GuestTarget, in sandbox.BrowserRequest) (sandbox.BrowserResult, error) {
+	var out sandbox.BrowserResult
 	err := c.doGuestJSON(ctx, target, "/v1/browser", in, &out)
 	return out, err
 }

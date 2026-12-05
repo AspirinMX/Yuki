@@ -443,16 +443,16 @@ type fakeBrowserGuest struct {
 	path string
 }
 
-func (g *fakeBrowserGuest) RunPlaywright(_ context.Context, target sandbox.GuestTarget, in sandbox.PlaywrightRequest) (sandbox.PlaywrightResult, error) {
+func (g *fakeBrowserGuest) RunBrowser(_ context.Context, target sandbox.GuestTarget, in sandbox.BrowserRequest) (sandbox.BrowserResult, error) {
 	g.lastTarget = target
-	result := sandbox.PlaywrightResult{Output: in.Script}
+	result := sandbox.BrowserResult{Results: []sandbox.BrowserActionResult{{Type: "navigate", OK: true, Output: in.Actions[0].URL}}}
 	if g.path != "" {
 		result.ScreenshotPaths = []string{g.path}
 	}
 	return result, nil
 }
 
-func TestPlaywrightScreenshotExportsUserMedia(t *testing.T) {
+func TestBrowserScreenshotExportsUserMedia(t *testing.T) {
 	ctx := context.Background()
 	uid, aid := id.New(), id.New()
 	provider := &fakeProvider{}
@@ -460,14 +460,14 @@ func TestPlaywrightScreenshotExportsUserMedia(t *testing.T) {
 	assets := &fakeMediaPort{}
 	svc := sandbox.NewService(newMemSandboxRepo(), provider, guest, assets, sandbox.Config{})
 
-	in := sandbox.PlaywrightRequest{Script: "console.log(await page.title());"}
-	out, err := svc.RunPlaywright(ctx, uid, aid, in)
+	in := sandbox.BrowserRequest{Actions: []sandbox.BrowserAction{{Type: "navigate", URL: "https://example.org"}}}
+	out, err := svc.RunBrowser(ctx, uid, aid, in)
 	require.NoError(t, err)
-	require.Equal(t, in.Script, out.Output)
+	require.Equal(t, in.Actions[0].URL, out.Results[0].Output)
 	require.NotEmpty(t, guest.lastTarget.AuthToken)
 
 	guest.path = "browser-0123456789abcdef0123456789abcdef-1.png"
-	out, err = svc.RunPlaywright(ctx, uid, aid, sandbox.PlaywrightRequest{Script: "await screenshot(page);"})
+	out, err = svc.RunBrowser(ctx, uid, aid, sandbox.BrowserRequest{Actions: []sandbox.BrowserAction{{Type: "screenshot"}}})
 	require.NoError(t, err)
 	require.Len(t, out.Screenshots, 1)
 	require.True(t, assets.verified)
@@ -479,8 +479,8 @@ func TestPlaywrightScreenshotExportsUserMedia(t *testing.T) {
 
 	guest.path = "../not-a-browser-screenshot.png"
 	assets.verified = false
-	_, err = svc.RunPlaywright(ctx, uid, aid, in)
-	require.ErrorContains(t, err, "invalid Playwright screenshot path")
+	_, err = svc.RunBrowser(ctx, uid, aid, in)
+	require.ErrorContains(t, err, "invalid browser screenshot path")
 	require.False(t, assets.verified)
 }
 

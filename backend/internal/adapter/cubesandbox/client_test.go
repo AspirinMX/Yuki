@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	require.NoError(t, err)
 	defer shells.CloseAll()
 
-	browser := sandboxd.NewBrowserManager(shells, "/unused/worker.mjs", "")
+	browser := sandboxd.NewBrowserManager(shells, "/unused/obscura", "", os.Geteuid()+1, 1000)
 	guestSrv := sandboxd.NewServer("vm-token-xyz", shells, sandboxd.NewFileManager(root)).WithBrowser(browser)
 	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		prefix := "/sandbox/vm_abc123/49990"
@@ -98,10 +99,10 @@ func TestCubeSandboxClientEndToEndWithRealSandboxd(t *testing.T) {
 	require.Equal(t, "completed", ex.Status)
 	require.Contains(t, ex.Output, "world from cubesandbox")
 
-	_, err = client.RunPlaywright(ctx, target, sandbox.PlaywrightRequest{Script: "console.log(1)"})
-	require.ErrorContains(t, err, "requires a separate non-root workspace identity")
+	_, err = client.RunBrowser(ctx, target, sandbox.BrowserRequest{Actions: []sandbox.BrowserAction{{Type: "navigate", URL: "https://example.org"}}})
+	require.ErrorContains(t, err, "browser binary")
 
-	_, err = client.RunPlaywright(ctx, sandbox.GuestTarget{ExternalSandboxID: vmID}, sandbox.PlaywrightRequest{Script: "console.log(1)"})
+	_, err = client.RunBrowser(ctx, sandbox.GuestTarget{ExternalSandboxID: vmID}, sandbox.BrowserRequest{Actions: []sandbox.BrowserAction{{Type: "navigate", URL: "https://example.org"}}})
 	require.ErrorContains(t, err, "status 401")
 
 	snapID, err := client.PauseSandbox(ctx, vmID)

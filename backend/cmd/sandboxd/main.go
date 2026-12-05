@@ -19,7 +19,7 @@ func main() {
 	tempDir := flag.String("temp-dir", "/tmp/yuki-sandboxd", "temp directory for command scripts")
 	shellUID := flag.Int("shell-uid", 1000, "unprivileged UID for spawned shell sessions (-1 keeps current UID)")
 	shellGID := flag.Int("shell-gid", 1000, "unprivileged GID for spawned shell sessions (-1 keeps current GID)")
-	browserWorker := flag.String("browser-worker", "", "absolute path to the optional Playwright worker")
+	browserBin := flag.String("browser-bin", "/opt/yuki-browser/obscura", "absolute path to the Obscura headless browser")
 	browserNetworkReady := flag.String("browser-network-ready", "/run/yuki-tun/ready", "root-owned marker written after sandbox egress setup")
 	flag.Parse()
 
@@ -42,8 +42,9 @@ func main() {
 
 	files := sandboxd.NewFileManager(*workspace)
 	handler := sandboxd.NewServer(authToken, shells, files)
-	if *browserWorker != "" {
-		browser := sandboxd.NewBrowserManager(shells, *browserWorker, *browserNetworkReady)
+	if *browserBin != "" {
+		browser := sandboxd.NewBrowserManager(shells, *browserBin, *browserNetworkReady, sandboxd.DefaultBrowserUID, sandboxd.DefaultBrowserGID)
+		defer browser.Close()
 		handler.WithBrowser(browser)
 	}
 

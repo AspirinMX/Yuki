@@ -248,7 +248,7 @@ func TestBrowserRequiresGuestTokenAndNetworkPolicy(t *testing.T) {
 		ShellGID:      1000,
 	})
 	require.NoError(t, err)
-	manager := sandboxd.NewBrowserManager(shells, "/not-used/worker.mjs", filepath.Join(root, "network-ready"))
+	manager := sandboxd.NewBrowserManager(shells, "/not-used/obscura", filepath.Join(root, "network-ready"), os.Geteuid()+1, 1000)
 	handler := sandboxd.NewServer("browser-token", shells, sandboxd.NewFileManager(root)).WithBrowser(manager)
 
 	call := func(token, body string) *httptest.ResponseRecorder {
@@ -258,9 +258,10 @@ func TestBrowserRequiresGuestTokenAndNetworkPolicy(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		return rec
 	}
-	require.Equal(t, http.StatusUnauthorized, call("wrong-token", `{"script":"console.log(1)"}`).Code)
-	require.Equal(t, http.StatusBadRequest, call("browser-token", `{"script":"console.log(1)"}{}`).Code)
-	blocked := call("browser-token", `{"script":"await page.goto('https://example.org')"}`)
+	valid := `{"actions":[{"type":"navigate","url":"https://example.org"}]}`
+	require.Equal(t, http.StatusUnauthorized, call("wrong-token", valid).Code)
+	require.Equal(t, http.StatusBadRequest, call("browser-token", valid+`{}`).Code)
+	blocked := call("browser-token", valid)
 	require.Equal(t, http.StatusBadRequest, blocked.Code)
 	require.Contains(t, blocked.Body.String(), "network policy is not ready")
 }

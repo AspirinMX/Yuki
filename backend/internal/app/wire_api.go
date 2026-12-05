@@ -219,7 +219,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
-	agentTools = append(agentTools, tools.NewPlaywrightTool(sandboxSvc))
+	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
 	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 

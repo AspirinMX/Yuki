@@ -234,6 +234,16 @@ ufw allow in on cube-dev to any port 1080 proto udp
 
 另外，不要在上游 Xray/代理上拦截 `198.18.0.0/15`：它承载沙箱 `tun0` 地址与 Mapped DNS 的 Fake IP 段。
 
+### 3.4 Obscura 浏览器被 SSRF 防护拦截
+
+**现象**：`sandbox_browser` 返回 `SSRF blocked`，或页面无法打开，日志中出现 `198.18.x.x` / `198.19.x.x`。
+
+**原因**：Obscura 的 SSRF 防护会拦截 RFC 2544 段 `198.18.0.0/15`，而沙箱 mapdns 使用 `198.19.0.0/16`。直接让 Obscura 走 tun0 会被它自己拒绝。
+
+**处理**：`sandboxd` 会通过 `OBSCURA_PROXY=socks5h://<host>:<port>` 让浏览器直接连接上游 SOCKS5，并由代理远程解析域名，避开 fake IP；shell 仍走 tun0/mapdns。确认上游 SOCKS5 支持域名地址（SOCKS5h），不要把 `--allow-private-network` 或 `--allow-file-access` 加进 Obscura 启动参数。
+
+如需升级内置浏览器，同时修改 `sandbox/images/base/Dockerfile` 中的 `OBSCURA_VERSION` 与 `OBSCURA_SHA256`，两者必须对应同一 release。
+
 ## 4. 现有栈
 
 ### 4.1 ClickHouse 一直 unhealthy

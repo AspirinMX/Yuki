@@ -56,7 +56,7 @@
     </td>
     <td align="center" width="33%">
       <img src="assets/admin-tool-review.png" alt="Admin tool review" width="320" />
-      <br /><sub><b>Tool review</b><br />Playwright calls approved or rejected by policy</sub>
+      <br /><sub><b>Tool review</b><br />Browser calls approved or rejected by policy</sub>
     </td>
     <td align="center" width="33%">
       <img src="assets/admin-risk-policy.png" alt="Admin risk policy" width="320" />
@@ -175,7 +175,7 @@ The general requirements are root access, 8 GB+ RAM, and an XFS filesystem mount
 
 #### 5.2 Build and Register the Yuki Template
 
-The base image bundles `yuki-sandboxd` (`:49990`), CubeSandbox's `envd` (`:49983`), and `hev-socks5-tunnel`. Build it from the repository root with the default upstream SOCKS5 proxy:
+The base image bundles `yuki-sandboxd` (`:49990`), CubeSandbox's `envd` (`:49983`), `hev-socks5-tunnel`, and the Obscura headless browser. Build it from the repository root with the default upstream SOCKS5 proxy:
 
 ```bash
 docker build -f sandbox/images/base/Dockerfile \
