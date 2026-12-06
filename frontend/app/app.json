@@ -2,7 +2,7 @@
   "expo": {
     "name": "Yuki",
     "slug": "yuki-app",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "yuki",
@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "app.pagefault.yuki",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#74C1FF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
