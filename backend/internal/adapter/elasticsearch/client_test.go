@@ -121,3 +121,19 @@ func TestElasticsearchClientBulkRoutingAndHybridSearch(t *testing.T) {
 	require.True(t, hasQuery)
 	require.True(t, hasKNN)
 }
+
+func TestBulkReportsUnappliedMemoryStatePatch(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		_, _ = io.WriteString(w, `{"errors":true,"items":[{"update":{"status":404,"error":{"reason":"document missing"}}}]}`)
+	}))
+	defer server.Close()
+	client, err := elasticsearch.NewClient(elasticsearch.Config{Addresses: []string{server.URL}})
+	require.NoError(t, err)
+	event := search.OutboxEvent{EventType: search.EventEpisodicPatchState, ID: id.New(), UserID: id.New()}
+	failed, err := client.BulkApply(t.Context(), []indexer.BulkOp{{Event: event}})
+	require.NoError(t, err)
+	require.Len(t, failed, 1)
+	require.Equal(t, event, failed[0].Event)
+	require.Contains(t, failed[0].Error, "404")
+}

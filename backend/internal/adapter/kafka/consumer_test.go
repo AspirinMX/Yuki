@@ -49,3 +49,8 @@ func TestDecodeOutboxPayloadHandlesPlainQuotedAndDebeziumEnvelope(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, orig.ID, ev3.ID)
 }
+
+func TestDecodeOutboxPayloadRejectsUnsupportedEvents(t *testing.T) {
+	_, err := kafka.DecodeOutboxPayload([]byte(`{"event_type":"future.event","payload":{"value":"retain for replay"}}`))
+	require.ErrorContains(t, err, "unsupported outbox event_type")
+}

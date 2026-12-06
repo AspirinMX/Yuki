@@ -182,8 +182,11 @@ func DecodeOutboxPayload(raw []byte) (search.OutboxEvent, error) {
 	if err := json.Unmarshal([]byte(trimmed), &ev); err != nil {
 		return search.OutboxEvent{}, fmt.Errorf("decode outbox event: %w", err)
 	}
-	if ev.EventType == "" {
-		return search.OutboxEvent{}, fmt.Errorf("missing event_type in outbox payload")
+	switch ev.EventType {
+	case search.EventEpisodicUpsert, search.EventEpisodicPatchState, search.EventEpisodicDelete,
+		search.EventArchiveChunkUpsert, search.EventArchiveChunkDelete, search.EventArchiveDocDelete:
+		return ev, nil
+	default:
+		return search.OutboxEvent{}, fmt.Errorf("unsupported outbox event_type %q", ev.EventType)
 	}
-	return ev, nil
 }

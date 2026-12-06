@@ -298,9 +298,7 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 					if retryableIndexStatus(reply.Status) {
 						return nil, fmt.Errorf("retryable es bulk item status %d", reply.Status)
 					}
-					// A state patch can run before the initial upsert.
-					if reply.Status >= 400 &&
-						!(reply.Status == 404 && bulkOps[i].Event.EventType == search.EventEpisodicPatchState) {
+					if reply.Status >= 400 {
 						errMsg := fmt.Sprintf("status %d", reply.Status)
 						if reply.Error != nil && reply.Error.Reason != "" {
 							errMsg = fmt.Sprintf("status %d: %s", reply.Status, reply.Error.Reason)
