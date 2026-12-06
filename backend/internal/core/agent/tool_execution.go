@@ -198,10 +198,10 @@ func (e *Engine) executeTool(ctx context.Context, execCtx ToolExecContext, rec *
 	if execErr == nil {
 		current, err := e.chat.GetAssistant(ctx, userID, assistantID)
 		execErr = err
+		if err == nil && mcp && !slices.Contains(current.ToolConfig.MCPIDs, mcpTool.srv.ID) {
+			execErr = fmt.Errorf("MCP tool is no longer enabled for this assistant")
+		}
 		if err == nil && rec.ParentToolCallID != nil {
-			if mcp && !slices.Contains(current.ToolConfig.MCPIDs, mcpTool.srv.ID) {
-				execErr = fmt.Errorf("MCP tool is no longer enabled for this assistant")
-			}
 			if (rec.ToolName == "web_search" || rec.ToolName == "web_extract") && !current.ToolConfig.TavilyEnabled {
 				execErr = fmt.Errorf("Tavily is no longer enabled for this assistant")
 			}

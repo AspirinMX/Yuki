@@ -156,6 +156,7 @@ paths:
     patch:
       security: [{ bearerAuth: [] }]
       summary: Update assistant configuration
+      description: The tool_config.mcp_ids list selects MCP servers for this assistant. An empty list disables MCP discovery and calls for this assistant.
       responses: { "200": { description: Updated assistant } }
     delete:
       security: [{ bearerAuth: [] }]

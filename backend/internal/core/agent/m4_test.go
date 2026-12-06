@@ -259,7 +259,7 @@ func TestMCPDynamicToolsRiskClassificationAndReviewGate(t *testing.T) {
 	transport := &fakeMCPTransport{}
 	mcpSvc := agent.NewMCPService(mcpRepo, transport, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 
-	_, err := mcpSvc.CreateServer(ctx, userID, agent.CreateMCPServerInput{
+	server, err := mcpSvc.CreateServer(ctx, userID, agent.CreateMCPServerInput{
 		Name:          "ops",
 		Transport:     "http",
 		EndpointOrCmd: "http://mcp.local/rpc",
@@ -289,6 +289,7 @@ func TestMCPDynamicToolsRiskClassificationAndReviewGate(t *testing.T) {
 		asst: chat.Assistant{
 			ID: asstID, UserID: userID, Name: "Ops", SystemPrompt: "Ops helper",
 			ModelName: domain.DefaultModelName, ModelConfig: chat.DefaultModelConfig(), CurrentEpoch: 1, LastSeq: 1,
+			ToolConfig: chat.ToolConfig{MCPIDs: []uuid.UUID{server.ID}},
 		},
 		messages: []chat.Message{{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 1, Role: chat.RoleUser, ContentText: "check ops"}},
 	}
@@ -327,6 +328,36 @@ func TestMCPDynamicToolsRiskClassificationAndReviewGate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int32(0), transport.writeCalls.Load(), "destructive MCP write tool must be blocked by Review Agent")
 	require.Len(t, store.toolCalls, 2)
+}
+
+func TestAssistantWithoutMCPBindingsDoesNotDiscoverTools(t *testing.T) {
+	userID, assistantID := id.New(), id.New()
+	servers := &fakeMCPRepo{servers: []agent.MCPServer{{
+		ID: id.New(), UserID: userID, Transport: "http", Enabled: true,
+	}}}
+	var discoveries atomic.Int32
+	transport := &countingMCPTransport{onList: func() { discoveries.Add(1) }}
+	assistant := &memChatStub{asst: chat.Assistant{
+		ID: assistantID, UserID: userID, Name: "Assistant",
+		ModelName: domain.DefaultModelName, ModelConfig: chat.DefaultModelConfig(), CurrentEpoch: 1,
+		ToolConfig: chat.ToolConfig{MCPIDs: []uuid.UUID{}},
+	}}
+	llm := &scriptedLLM{handler: func(_ int, _ agent.LLMRequest, _ func(agent.LLMInputItem)) (agent.LLMResponse, error) {
+		return agent.LLMResponse{}, nil
+	}}
+	engine := agent.NewEngine(agent.EngineDeps{
+		Store:        newMemAgentStore(&assistant.asst.CurrentEpoch),
+		Chat:         assistant,
+		LLM:          llm,
+		DynamicTools: agent.NewMCPService(servers, transport, "test-key"),
+	})
+
+	_, err := engine.RunLoopToIdle(t.Context(), userID, assistantID, "wf-mcp-unbound", "schedule", agent.StepInbox{}, nil)
+	require.NoError(t, err)
+	require.Zero(t, discoveries.Load())
+
+	engine.ListAvailableTools(t.Context(), userID)
+	require.Equal(t, int32(1), discoveries.Load(), "the account tool catalog still discovers enabled servers")
 }
 
 func TestMCPServiceDisablesStdioAndValidatesHTTPEndpoint(t *testing.T) {

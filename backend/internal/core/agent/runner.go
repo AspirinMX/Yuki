@@ -208,7 +208,8 @@ func (e *Engine) resolveStepTools(ctx context.Context, asst chat.Assistant) (map
 		toolMap[spec.Name] = t
 		specs = append(specs, spec)
 	}
-	if e.dynamicTools != nil {
+	// An empty filter in ListUserTools is reserved for the account tool catalog.
+	if e.dynamicTools != nil && len(asst.ToolConfig.MCPIDs) > 0 {
 		if dynTools, err := e.dynamicTools.ListUserTools(ctx, asst.UserID, asst.ToolConfig.MCPIDs); err == nil {
 			slices.SortFunc(dynTools, func(a, b Tool) int {
 				return strings.Compare(a.Spec().Name, b.Spec().Name)
