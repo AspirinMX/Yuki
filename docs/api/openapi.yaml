@@ -374,11 +374,13 @@ paths:
     post:
       security: [{ bearerAuth: [] }]
       summary: Register an HTTP MCP server with AES-GCM encrypted auth headers (stdio disabled)
+      description: Tool discovery and execution connect only to public IP addresses and follow redirects within the configured origin.
       responses: { "201": { description: Created MCP server } }
   /api/v1/mcp-servers/{id}:
     patch:
       security: [{ bearerAuth: [] }]
       summary: Update an MCP server
+      description: The same public address and redirect policy applies to saved MCP server configurations.
       responses: { "200": { description: Updated MCP server } }
     delete:
       security: [{ bearerAuth: [] }]

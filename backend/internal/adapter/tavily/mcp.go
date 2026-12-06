@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	adaptermcp "github.com/AspirinMX/yuki/internal/adapter/mcp"
 )
 
 // isMCPEndpoint reports whether baseURL points to a Tavily Streamable HTTP MCP endpoint
@@ -48,15 +49,14 @@ func (b *bearerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 func (c *Client) callMCPTool(ctx context.Context, candidates []string, args map[string]any) (string, error) {
-	jar, _ := cookiejar.New(nil)
-	hc := &http.Client{
-		Timeout: c.httpClient.Timeout,
-		Jar:     jar,
-		Transport: &bearerRoundTripper{
-			base:   http.DefaultTransport,
-			apiKey: c.apiKey,
-		},
+	endpoint, err := url.Parse(c.baseURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid Tavily MCP endpoint: %w", err)
 	}
+	hc := adaptermcp.NewHTTPClient(endpoint, c.httpClient.Timeout, &bearerRoundTripper{
+		base:   http.DefaultTransport,
+		apiKey: c.apiKey,
+	})
 
 	sdkClient := mcpsdk.NewClient(&mcpsdk.Implementation{
 		Name:    "yuki-tavily-mcp-client",

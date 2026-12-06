@@ -1,4 +1,4 @@
-package mcp_test
+package mcp
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
-	adaptermcp "github.com/AspirinMX/yuki/internal/adapter/mcp"
 	"github.com/AspirinMX/yuki/internal/core/agent"
 )
 
@@ -63,7 +62,8 @@ func TestMCPClientListAndCallTools(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := adaptermcp.NewClient(5 * time.Second)
+	client := NewClient(5 * time.Second)
+	client.transport = srv.Client().Transport
 	mcpSrv := agent.MCPServer{Name: "github", Transport: "http", EndpointOrCmd: srv.URL}
 	headers := map[string]string{"Authorization": "Bearer gh_tok"}
 
@@ -88,7 +88,7 @@ func TestMCPClientListAndCallTools(t *testing.T) {
 }
 
 func TestMCPClientRejectsStdioTransportAndInvalidEndpoint(t *testing.T) {
-	client := adaptermcp.NewClient(2 * time.Second)
+	client := NewClient(2 * time.Second)
 
 	stdioSrv := agent.MCPServer{
 		Name:          "evil",

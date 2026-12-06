@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"time"
@@ -18,7 +17,8 @@ import (
 // Client implements agent.MCPTransport using the official github.com/modelcontextprotocol/go-sdk/mcp SDK.
 // Supports Streamable HTTP (2025-03-26 spec) MCP servers only; local stdio execution is disabled.
 type Client struct {
-	timeout time.Duration
+	timeout   time.Duration
+	transport http.RoundTripper
 }
 
 // NewClient constructs an official MCP Go SDK client adapter.
@@ -26,7 +26,7 @@ func NewClient(timeout time.Duration) *Client {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	return &Client{timeout: timeout}
+	return &Client{timeout: timeout, transport: publicTransport}
 }
 
 type headerRoundTripper struct {
@@ -39,11 +39,7 @@ func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 	for k, v := range h.headers {
 		cloned.Header.Set(k, v)
 	}
-	base := h.base
-	if base == nil {
-		base = http.DefaultTransport
-	}
-	return base.RoundTrip(cloned)
+	return h.base.RoundTrip(cloned)
 }
 
 func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[string]string) (*mcpsdk.ClientSession, error) {
@@ -63,15 +59,11 @@ func (c *Client) connect(ctx context.Context, srv agent.MCPServer, headers map[s
 		if (scheme != "http" && scheme != "https") || u.Hostname() == "" {
 			return nil, fmt.Errorf("invalid http endpoint for mcp server %q", srv.Name)
 		}
-		jar, _ := cookiejar.New(nil)
-		hc := &http.Client{
-			Timeout: c.timeout,
-			Jar:     jar,
-			Transport: &headerRoundTripper{
-				base:    http.DefaultTransport,
-				headers: headers,
-			},
+		base := c.transport
+		if base == nil {
+			base = publicTransport
 		}
+		hc := NewHTTPClient(u, c.timeout, &headerRoundTripper{base: base, headers: headers})
 		transport := &mcpsdk.StreamableClientTransport{
 			Endpoint:             endpoint,
 			HTTPClient:           hc,
