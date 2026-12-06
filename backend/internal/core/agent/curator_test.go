@@ -312,7 +312,7 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 	wmSvc := working.NewService(newFakeWMRepo(), nil)
 	require.NoError(t, wmSvc.InitDefaultSections(ctx, userID, asstID))
 	curator := agent.NewMemoryCurator(curatorLLM, chatStub, wmSvc, nil, domain.DefaultModelName, domain.ReasoningLow).
-		WithPhase2Memory(epStub, arStub, tools.NewEpisodicCuratorTools(epStub)...)
+		WithLongTermMemory(epStub, arStub, tools.NewEpisodicCuratorTools(epStub)...)
 
 	require.NoError(t, curator.CurateAfterRun(ctx, userID, asstID, id.New()))
 	require.True(t, curatorPromptSawTags)

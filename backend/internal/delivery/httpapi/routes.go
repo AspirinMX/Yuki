@@ -106,7 +106,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.GET("/working-memory/changelog", wmh.listChangelog)
 		}
 
-		// Phase 2: L2 Episodic Memory & L3 Archive Knowledge Base
+		// Episodic memory and archive
 		if deps.Episodic != nil {
 			activeAssistant.GET("/episodic-memories", memh.listEpisodic)
 			activeAssistant.POST("/episodic-memories", memh.createEpisodic)
@@ -122,7 +122,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.POST("/archive/search", memh.searchArchive)
 		}
 
-		// Phase 2: Per-Assistant Cloud Sandbox management
+		// Per-assistant sandbox management
 		if deps.Sandbox != nil {
 			activeAssistant.GET("/sandbox", sbxh.getStatus)
 			activeAssistant.POST("/sandbox/pause", sbxh.pause)
@@ -186,7 +186,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		adminGroup.GET("/settings", adm.getSettings)
 		adminGroup.PATCH("/settings", adm.updateSettings)
 
-		// Phase 2 Round 2: Low-frequency control-plane audit query & Kafka risk policy dispatch
+		// Audit queries and Kafka risk policy dispatch
 		if deps.Audit != nil {
 			adminGroup.GET("/audit-logs", arh.listControlPlaneAuditLogs)
 		}

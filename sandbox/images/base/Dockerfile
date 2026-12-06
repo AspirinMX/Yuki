@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-# ===== Stage 1: Build static Linux yuki-sandboxd guest agent =====
+# ===== Build static Linux yuki-sandboxd guest agent =====
 FROM golang:1.27-bookworm AS builder
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
@@ -9,12 +9,12 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /out/yuki-sandboxd ./cmd/sandboxd
 
-# ===== Stage 2: CubeSandbox envd data plane (pinned base) =====
+# ===== CubeSandbox envd data plane (pinned base) =====
 # CubeSandbox v0.8.0 ships envd (readiness probe + POST /init data plane) in
 # this base image. Pin the exact base the template was validated against.
 FROM ghcr.io/tencentcloud/cubesandbox-base@sha256:127ca10b571c9790f8f08794fa91196edca86baba69acc86ff9995589bda68aa AS envd-src
 
-# ===== Stage 3: Hardened non-root OCI Sandbox Base Image =====
+# ===== Hardened non-root OCI Sandbox Base Image =====
 FROM debian:bookworm-slim
 
 # Pinned Obscura release and its published SHA-256. Update both together.

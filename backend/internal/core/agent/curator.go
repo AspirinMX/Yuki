@@ -65,8 +65,8 @@ func NewMemoryCurator(
 	}
 }
 
-// WithPhase2Memory enables unified L2 episodic curation + deterministic L3 timeline archival.
-func (c *MemoryCurator) WithPhase2Memory(ep EpisodicMemoryService, ar ArchiveMemoryService, extraTools ...Tool) *MemoryCurator {
+// WithLongTermMemory enables episodic curation and deterministic timeline archival.
+func (c *MemoryCurator) WithLongTermMemory(ep EpisodicMemoryService, ar ArchiveMemoryService, extraTools ...Tool) *MemoryCurator {
 	c.episodic = ep
 	c.archive = ar
 	c.tools = append(c.tools, extraTools...)
@@ -125,7 +125,7 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		sb.WriteString("\n")
 	}
 
-	// 2. Phase 2 L2 episodic context: inject Top-30 existing tags for convergence + Top-5 similar memories.
+	// 2. Include the 30 most used episodic tags and up to 5 similar memories.
 	if c.episodic != nil {
 		if topTags, err := c.episodic.ListTopTags(ctx, userID, assistantID, 30); err == nil && len(topTags) > 0 {
 			sb.WriteString("\n=== Existing Episodic Tags (Prefer Reusing) ===\n")

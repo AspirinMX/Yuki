@@ -11,7 +11,7 @@ import (
 )
 
 // IsSupportedVisualMIME checks whether an asset MIME type belongs to the image
-// Responses API extraction pipeline. Audio/video media are explicitly deferred out of Phase 2.
+// Responses API extraction pipeline.
 func IsSupportedVisualMIME(mimeType string) bool {
 	m := strings.ToLower(strings.TrimSpace(mimeType))
 	return strings.HasPrefix(m, "image/")

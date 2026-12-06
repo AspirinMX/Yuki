@@ -1,3 +1,3 @@
--- Initialize extensions required by Yuki V1 and reserved for Phase 2 hybrid retrieval.
+-- Initialize extensions for trigram matching and vector search.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS vector;

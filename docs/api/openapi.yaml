@@ -485,7 +485,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update global system settings with reasoning_effort validation (admin)
       responses: { "200": { description: Updated settings } }
-  # ===== Phase 2: L2 Episodic Memory, L3 Archive & Cloud Sandbox =====
+  # ===== Episodic memory, archive, and cloud sandbox =====
   /api/v1/assistants/{id}/episodic-memories:
     get:
       security: [{ bearerAuth: [] }]
@@ -550,7 +550,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Retire the existing sandbox and start from a clean workspace on next use
       responses: { "200": { description: Reset sandbox instance } }
-  # ===== Phase 2 Round 2: Low-Frequency Admin Audit Query & Risk Control Policy Dispatch =====
+  # ===== Admin audit queries and risk policy dispatch =====
   /api/v1/admin/audit-logs:
     get:
       security: [{ bearerAuth: [] }]

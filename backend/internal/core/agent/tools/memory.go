@@ -27,9 +27,9 @@ func NewEpisodicCuratorTools(ep agent.EpisodicMemoryService) []agent.Tool {
 	}
 }
 
-// NewPhase2MemoryTools builds all L2 episodic, L3 archive, and media_inspect tools for the Main Agent.
+// NewMemoryAndMediaTools builds the episodic memory, archive, and media inspection tools for the main agent.
 // Note: L2 and L3 are strictly tool-invoked on demand (NEVER auto-stuffed into context).
-func NewPhase2MemoryTools(ep agent.EpisodicMemoryService, ar agent.ArchiveMemoryService, mediaReader agent.MediaAssetReader) []agent.Tool {
+func NewMemoryAndMediaTools(ep agent.EpisodicMemoryService, ar agent.ArchiveMemoryService, mediaReader agent.MediaAssetReader) []agent.Tool {
 	var out []agent.Tool
 	if ep != nil {
 		out = append(out,

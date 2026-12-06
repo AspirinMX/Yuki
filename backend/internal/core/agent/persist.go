@@ -119,8 +119,8 @@ func (e *Engine) persistStep(
 		})
 	}
 
-	// 5. Phase 2 media_inspect assets: store ONLY lightweight asset_id refs in context_items so the
-	//    next Step 1 hydrates them from RustFS into strict Base64 Data URIs (Platform Invariant #3).
+	// 5. Store only media_inspect asset IDs in context_items. The next context assembly
+	//    hydrates them from RustFS into Base64 Data URIs (Platform Invariant #3).
 	for _, ref := range execRes.InspectAssets {
 		aID := ref.AssetID
 		part := ContentPart{

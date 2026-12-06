@@ -279,7 +279,7 @@ func TestMediaInspectHydratesImageToBase64OnNextStepAndRejectsAudio(t *testing.T
 		},
 	}
 
-	allTools := append([]agent.Tool{}, tools.NewPhase2MemoryTools(nil, nil, reader)...)
+	allTools := append([]agent.Tool{}, tools.NewMemoryAndMediaTools(nil, nil, reader)...)
 	allTools = append(allTools, tools.NewSandboxTools(sbx)...)
 
 	engine := agent.NewEngine(agent.EngineDeps{

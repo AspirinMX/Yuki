@@ -36,7 +36,7 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		_ = e.realtime.SetAssistantStatus(ctx, userID, assistantID, domain.StatusCompacting, "compacting context window")
 	}
 
-	// Phase 2 safety hook: flush unarchived dialogue verbatim into L3 archive BEFORE compacting context.
+	// Archive any remaining dialogue verbatim before compacting context.
 	if e.archive != nil && assembled.Assistant.LastSeq > 0 {
 		_, _ = e.archive.ArchiveTimelineRange(ctx, userID, assistantID, assembled.Assistant.LastSeq, 1)
 	}

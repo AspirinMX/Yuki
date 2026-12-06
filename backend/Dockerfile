@@ -3,7 +3,7 @@
 # One image per backend command. Pick the command with --build-arg SERVICE=...
 ARG SERVICE=api
 
-# ===== Stage 1: Build the selected static Linux binary =====
+# ===== Build the selected static Linux binary =====
 FROM golang:1.27-bookworm AS builder
 ARG SERVICE
 WORKDIR /src
@@ -18,7 +18,7 @@ RUN case "$SERVICE" in \
     && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
        go build -trimpath -ldflags="-s -w" -o /out/yuki "./cmd/$SERVICE"
 
-# ===== Stage 2: Minimal runtime image =====
+# ===== Minimal runtime image =====
 FROM debian:bookworm-slim
 ARG SERVICE
 

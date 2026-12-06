@@ -201,7 +201,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMemoryCurator),
 		cfg.CuratorModel,
 		cfg.CuratorReasoningEffort,
-	).WithPhase2Memory(episodicSvc, archiveSvc, tools.NewEpisodicCuratorTools(episodicSvc)...).
+	).WithLongTermMemory(episodicSvc, archiveSvc, tools.NewEpisodicCuratorTools(episodicSvc)...).
 		WithModelResolver(runtimeSettings.CuratorModel)
 
 	userMeta := userMetaBridge{accounts: accountSvc}
@@ -211,7 +211,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		tools.NewHotNewsTool(newsClient),
 	}
 	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
-	agentTools = append(agentTools, tools.NewPhase2MemoryTools(episodicSvc, archiveSvc, mediaSvc)...)
+	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
 	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
 	if codeExecSvc != nil {

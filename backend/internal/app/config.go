@@ -68,7 +68,7 @@ type Config struct {
 	OpenAIEmbeddingModel    string
 	OpenAIEmbeddingDims     int
 
-	// Phase 2: Elasticsearch + Kafka KRaft
+	// Memory indexing (Elasticsearch and Kafka KRaft)
 	ElasticsearchURLs     []string
 	ElasticsearchUsername string
 	ElasticsearchPassword string
@@ -79,7 +79,7 @@ type Config struct {
 	KafkaMemoryDLQTopic   string
 	KafkaConsumerGroup    string
 
-	// Phase 2: CubeSandbox (KVM / PagetableVM)
+	// CubeSandbox (KVM / PagetableVM)
 	CubeSandboxAPIURL     string
 	CubeSandboxProxyURL   string
 	CubeSandboxAPIKey     string
@@ -97,7 +97,7 @@ type Config struct {
 	JSWorkerMaxCodeBytes int
 	AgentPTCMode         agent.PTCMode
 
-	// Phase 2 Round 2: Audit Data Lake (ClickHouse + RustFS) & Kafka Risk Policy
+	// Audit storage (ClickHouse and RustFS) and Kafka risk policies
 	ClickHouseAddr          string
 	ClickHouseDB            string
 	ClickHouseUser          string
