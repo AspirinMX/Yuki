@@ -179,10 +179,13 @@ func (s *Service) ListAssistants(ctx context.Context, userID uuid.UUID, includeA
 		ids = append(ids, a.ID)
 	}
 	latest, _ := s.repo.GetLatestMessagesByAssistants(ctx, userID, ids)
+	var statuses map[uuid.UUID]domain.AssistantStatus
+	if s.status != nil && len(ids) > 0 {
+		statuses = s.status.GetAssistantStatuses(ctx, ids)
+	}
 	for i := range list {
-		if s.status != nil {
-			list[i].Status = s.status.GetAssistantStatus(ctx, list[i].ID)
-		} else {
+		list[i].Status = statuses[list[i].ID]
+		if list[i].Status == "" {
 			list[i].Status = domain.StatusIdle
 		}
 		if msg, ok := latest[list[i].ID]; ok {

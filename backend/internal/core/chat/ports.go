@@ -59,6 +59,7 @@ type EventPublisher interface {
 // StatusReader reads ephemeral assistant runtime statuses from Redis.
 type StatusReader interface {
 	GetAssistantStatus(ctx context.Context, assistantID uuid.UUID) domain.AssistantStatus
+	GetAssistantStatuses(ctx context.Context, assistantIDs []uuid.UUID) map[uuid.UUID]domain.AssistantStatus
 }
 
 // LoopDispatcher signals the Temporal durable AssistantLoopWorkflow for an assistant.

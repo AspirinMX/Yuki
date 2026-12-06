@@ -106,6 +106,12 @@ func TestBusinessSoftDeletes(t *testing.T) {
 	msg := chat.Message{ID: id.New(), UserID: uid, AssistantID: aid, Role: chat.RoleUser, SenderType: chat.SenderUser, ContentText: "retained message", CreatedAt: now, UpdatedAt: now}
 	_, _, err = chatRepo.AppendMessage(ctx, msg)
 	require.NoError(t, err)
+	previews, err := chatRepo.GetLatestMessagesByAssistants(ctx, uid, []uuid.UUID{aid})
+	require.NoError(t, err)
+	require.Equal(t, msg.ID, previews[aid].ID)
+	previews, err = chatRepo.GetLatestMessagesByAssistants(ctx, otherID, []uuid.UUID{aid})
+	require.NoError(t, err)
+	require.Empty(t, previews)
 	agentRepo := postgres.NewAgentRepository(db)
 	run := agent.Run{ID: id.New(), UserID: uid, AssistantID: aid, WorkflowID: "fixture", TriggerType: "user_message", Status: "running", StartedAt: now}
 	_, err = agentRepo.CreateRun(ctx, run)
@@ -122,6 +128,9 @@ func TestBusinessSoftDeletes(t *testing.T) {
 	messages, err := chatRepo.ListMessages(ctx, uid, aid, nil, nil, 40)
 	require.NoError(t, err)
 	require.Empty(t, messages)
+	previews, err = chatRepo.GetLatestMessagesByAssistants(ctx, uid, []uuid.UUID{aid})
+	require.NoError(t, err)
+	require.Empty(t, previews)
 	_, err = agentRepo.GetRun(ctx, uid, run.ID)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 	require.ErrorIs(t, chatRepo.MarkScheduleTriggered(ctx, schedule.ID), domain.ErrNotFound)

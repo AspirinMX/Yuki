@@ -106,6 +106,32 @@ func (c *Client) GetAssistantStatus(ctx context.Context, assistantID uuid.UUID) 
 	if err != nil {
 		return domain.StatusIdle
 	}
+	return decodeAssistantStatus(raw)
+}
+
+// GetAssistantStatuses reads all requested states in one Redis round trip.
+func (c *Client) GetAssistantStatuses(ctx context.Context, assistantIDs []uuid.UUID) map[uuid.UUID]domain.AssistantStatus {
+	if len(assistantIDs) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(assistantIDs))
+	for _, assistantID := range assistantIDs {
+		keys = append(keys, assistantStatusKey(assistantID))
+	}
+	values, err := c.RDB.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil
+	}
+	statuses := make(map[uuid.UUID]domain.AssistantStatus, len(assistantIDs))
+	for i, value := range values {
+		if raw, ok := value.(string); ok {
+			statuses[assistantIDs[i]] = decodeAssistantStatus([]byte(raw))
+		}
+	}
+	return statuses
+}
+
+func decodeAssistantStatus(raw []byte) domain.AssistantStatus {
 	var parsed struct {
 		Status domain.AssistantStatus `json:"status"`
 	}

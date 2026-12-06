@@ -365,12 +365,15 @@ func (r *ChatRepository) GetLatestMessagesByAssistants(ctx context.Context, user
 		return out, nil
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT DISTINCT ON (assistant_id)
-		       id, user_id, assistant_id, seq, client_msg_id, role, sender_type, run_id, tool_call_id, content_text, parts, reply_to_seq, metadata, created_at, updated_at
-		FROM messages
-		WHERE user_id = $1 AND assistant_id = ANY($2)
- AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = messages.assistant_id AND a.deleted_at IS NULL)
-		ORDER BY assistant_id, seq DESC
+		SELECT m.id, m.user_id, m.assistant_id, m.seq, m.client_msg_id, m.role, m.sender_type,
+		       m.run_id, m.tool_call_id, m.content_text, m.parts, m.reply_to_seq, m.metadata, m.created_at, m.updated_at
+		FROM assistants a
+		CROSS JOIN LATERAL (
+			SELECT * FROM messages
+			WHERE user_id = $1 AND assistant_id = a.id
+			ORDER BY seq DESC LIMIT 1
+		) m
+		WHERE a.user_id = $1 AND a.id = ANY($2) AND a.deleted_at IS NULL
 	`, userID, assistantIDs)
 	if err != nil {
 		return nil, err
