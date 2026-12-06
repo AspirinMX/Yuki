@@ -8,10 +8,12 @@ on:
       - "v*"
     paths:
       - "backend/**"
+      - "!backend/js-worker/**"
       - ".github/workflows/backend.yml"
   pull_request:
     paths:
       - "backend/**"
+      - "!backend/js-worker/**"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
 
@@ -23,13 +25,15 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Vet & test
+  build:
+    name: Vet, test & build images
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: backend
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CGO_ENABLED: "0"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,34 +45,26 @@ jobs:
           cache-dependency-path: backend/go.sum
 
       - name: go vet
+        working-directory: backend
         run: go vet ./...
 
       - name: go test
+        working-directory: backend
         run: go test -count=1 ./...
 
-  image:
-    name: Build ${{ matrix.service }} image
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        service:
-          - api
-          - worker
-          - migrate
-          - indexer
-          - audit-sink
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Build static Linux binaries
+        working-directory: backend
+        run: |
+          BIN_DIR="${RUNNER_TEMP}/backend-bin"
+          mkdir -p "$BIN_DIR"
+          cp Dockerfile "${BIN_DIR}/Dockerfile"
+          for service in api worker migrate indexer audit-sink; do
+            GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
+              -o "${BIN_DIR}/${service}" "./cmd/${service}"
+          done
 
-      - name: Resolve GHCR image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/yuki-${{ matrix.service }}" >> "$GITHUB_ENV"
+      - name: Resolve GHCR owner
+        run: echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -85,23 +81,68 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE }}
+          images: ghcr.io/${{ env.OWNER }}/yuki-service-placeholder
           tags: |
             type=ref,event=branch
             type=sha,format=short
             type=semver,pattern={{version}}
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and push image
-        uses: docker/build-push-action@v6
+      - name: Generate Docker Bake definition
+        env:
+          META_JSON: ${{ steps.meta.outputs.json }}
+          PUSH_IMAGES: ${{ github.event_name != 'pull_request' }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+
+          meta = json.loads(os.environ["META_JSON"])
+          push = os.environ["PUSH_IMAGES"].lower() == "true"
+          bin_dir = os.path.join(os.environ["RUNNER_TEMP"], "backend-bin")
+          services = ["api", "worker", "migrate", "indexer", "audit-sink"]
+          output = ["type=registry"] if push else ["type=cacheonly"]
+
+          targets = {}
+          for svc in services:
+              targets[svc] = {
+                  "context": bin_dir,
+                  "dockerfile": "Dockerfile",
+                  "target": "prebuilt",
+                  "args": {"SERVICE": svc},
+                  "platforms": ["linux/amd64"],
+                  "tags": [
+                      tag.replace("yuki-service-placeholder", f"yuki-{svc}")
+                      for tag in meta.get("tags", [])
+                  ],
+                  "labels": meta.get("labels", {}),
+                  "cache-from": ["type=gha,scope=backend-runtime"],
+                  "output": output,
+              }
+
+          default_targets = list(services)
+          if push:
+              targets["runtime-cache"] = {
+                  "context": bin_dir,
+                  "dockerfile": "Dockerfile",
+                  "target": "runtime-media",
+                  "platforms": ["linux/amd64"],
+                  "cache-from": ["type=gha,scope=backend-runtime"],
+                  "cache-to": ["type=gha,mode=max,scope=backend-runtime"],
+                  "output": ["type=cacheonly"],
+              }
+              default_targets.append("runtime-cache")
+
+          bake = {
+              "group": {"default": {"targets": default_targets}},
+              "target": targets,
+          }
+          out_path = os.path.join(os.environ["RUNNER_TEMP"], "docker-bake.json")
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(bake, fh, indent=2)
+          PYTHON
+
+      - name: Build and push backend images
+        uses: docker/bake-action@v6
         with:
-          context: backend
-          file: backend/Dockerfile
-          build-args: |
-            SERVICE=${{ matrix.service }}
-          platforms: linux/amd64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=backend-${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=backend-${{ matrix.service }}
+          files: ${{ runner.temp }}/docker-bake.json
