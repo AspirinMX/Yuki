@@ -68,6 +68,7 @@ func NewAuditSinkConsumer(cfg AuditSinkConfig, logger *slog.Logger) (*AuditSinkC
 		kgo.ConsumerGroup(cfg.ConsumerGroup),
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
 		kgo.AllowAutoTopicCreation(),
 	)
 	if err != nil {
@@ -87,7 +88,7 @@ func NewAuditSinkConsumer(cfg AuditSinkConfig, logger *slog.Logger) (*AuditSinkC
 // Close shuts down the Kafka client cleanly.
 func (c *AuditSinkConsumer) Close() {
 	if c != nil && c.client != nil {
-		c.client.Close()
+		c.client.CloseAllowingRebalance()
 	}
 }
 
@@ -120,80 +121,32 @@ func (c *AuditSinkConsumer) PublishEvents(ctx context.Context, events []audit.Ev
 
 // Run loops until ctx is cancelled, batching Kafka audit records and flushing them to sink.
 func (c *AuditSinkConsumer) Run(ctx context.Context, sink audit.BatchSink) error {
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		fetchCtx, cancel := context.WithTimeout(ctx, c.flushWindow)
-		fetches := c.client.PollRecords(fetchCtx, c.maxBatchSize)
-		cancel()
-
-		if errs := fetches.Errors(); len(errs) > 0 {
-			for _, fe := range errs {
-				if fe.Err == context.DeadlineExceeded || fe.Err == context.Canceled {
-					continue
-				}
-				c.logger.Warn("kafka audit fetch error", "topic", fe.Topic, "partition", fe.Partition, "error", fe.Err)
-			}
-		}
-
-		var (
-			events  []audit.Event
-			rawRecs []*kgo.Record
-			dlqRecs []*kgo.Record
-		)
-
-		iter := fetches.RecordIter()
-		for !iter.Done() {
-			rec := iter.Next()
-			rawRecs = append(rawRecs, rec)
+	if sink == nil {
+		return fmt.Errorf("audit sink is required")
+	}
+	return consumeBatches(ctx, c.client, c.logger, c.maxBatchSize, c.flushWindow, func(ctx context.Context, records []*kgo.Record) error {
+		var events []audit.Event
+		var dlqRecs []*kgo.Record
+		for _, rec := range records {
 			ev, err := DecodeAuditEvent(rec.Value)
 			if err != nil {
-				c.logger.Warn("invalid audit kafka record routed to dlq", "offset", rec.Offset, "error", err)
-				dlqRecs = append(dlqRecs, c.buildDLQRecord(rec.Key, rec.Value, "decode: "+err.Error()))
+				dlqRecs = append(dlqRecs, undecodableRecord(c.dlqTopic, rec, err))
 				continue
 			}
 			events = append(events, ev)
 		}
-
-		if len(rawRecs) == 0 {
-			continue
-		}
-
-		if len(events) > 0 && sink != nil {
-			if err := sink.WriteBatch(ctx, events); err != nil {
-				c.logger.Error("audit sink batch write failed; routing batch to dlq", "count", len(events), "error", err)
-				for _, ev := range events {
-					raw, _ := json.Marshal(ev)
-					dlqRecs = append(dlqRecs, c.buildDLQRecord([]byte(ev.ActorID), raw, "sink: "+err.Error()))
-				}
-			}
-		}
-
 		if len(dlqRecs) > 0 {
 			if err := c.client.ProduceSync(ctx, dlqRecs...).FirstErr(); err != nil {
-				c.logger.Error("publish audit dlq failed", "count", len(dlqRecs), "error", err)
+				return fmt.Errorf("publish invalid audit records to dead-letter topic: %w", err)
 			}
 		}
-
-		if err := c.client.CommitRecords(ctx, rawRecs...); err != nil {
-			c.logger.Error("kafka commit audit records failed", "error", err)
+		if len(events) > 0 {
+			if err := sink.WriteBatch(ctx, events); err != nil {
+				return fmt.Errorf("write audit batch: %w", err)
+			}
 		}
-	}
-}
-
-func (c *AuditSinkConsumer) buildDLQRecord(key, raw []byte, reason string) *kgo.Record {
-	body, _ := json.Marshal(map[string]any{
-		"error":     reason,
-		"failed_at": time.Now().UTC(),
-		"raw":       string(raw),
+		return nil
 	})
-	return &kgo.Record{
-		Topic: c.dlqTopic,
-		Key:   key,
-		Value: body,
-	}
 }
 
 // DecodeAuditEvent unwraps plain JSON, Debezium StringConverter double-encoded JSON strings,

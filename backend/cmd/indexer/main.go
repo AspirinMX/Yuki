@@ -21,6 +21,10 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	reindexMode := flag.Bool("reindex", false, "scan authoritative PostgreSQL tables and rebuild Elasticsearch indices")
 	userIDFlag := flag.String("user-id", "", "optional user UUID filter when running --reindex")
 	flag.Parse()
@@ -31,14 +35,14 @@ func main() {
 	cfg, err := app.LoadConfig()
 	if err != nil {
 		slog.Error("load config failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		logger.Error("open postgres failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	defer db.Close()
 
@@ -52,7 +56,7 @@ func main() {
 	})
 	if err != nil {
 		logger.Error("init elasticsearch client failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	if err := esClient.EnsureIndices(ctx); err != nil {
 		logger.Warn("ensure elasticsearch indices failed (will retry on writes)", "error", err)
@@ -75,7 +79,7 @@ func main() {
 			parsed, err := uuid.Parse(*userIDFlag)
 			if err != nil {
 				logger.Error("invalid --user-id", "error", err)
-				os.Exit(1)
+				return 1
 			}
 			filterUID = &parsed
 		}
@@ -89,16 +93,16 @@ func main() {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
 			logger.Error("episodic reindex failed", "error", err)
-			os.Exit(1)
+			return 1
 		}
 		if err := arRepo.ScanChunksForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
 			logger.Error("archive reindex failed", "error", err)
-			os.Exit(1)
+			return 1
 		}
 		logger.Info("memory reindex completed")
-		return
+		return 0
 	}
 
 	consumer, err := kafka.NewMemoryConsumer(kafka.Config{
@@ -109,7 +113,7 @@ func main() {
 	}, logger)
 	if err != nil {
 		logger.Error("init kafka memory consumer failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	defer consumer.Close()
 
@@ -117,8 +121,9 @@ func main() {
 	logger.Info("starting Yuki memory Kafka -> OpenAI Embeddings -> Elasticsearch indexer",
 		"topic", cfg.KafkaMemoryTopic, "dlq", cfg.KafkaMemoryDLQTopic, "group", cfg.KafkaConsumerGroup)
 
-	if err := consumer.Run(ctx, proc); err != nil && err != context.Canceled {
+	if err := consumer.Run(ctx, proc); err != nil && ctx.Err() == nil {
 		logger.Error("memory indexer stopped with error", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }

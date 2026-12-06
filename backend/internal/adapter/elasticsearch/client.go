@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 
 	es8 "github.com/elastic/go-elasticsearch/v8"
@@ -285,11 +286,20 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 			Errors bool                       `json:"errors"`
 			Items  []map[string]bulkItemReply `json:"items"`
 		}
-		if err := json.Unmarshal(raw, &parsed); err == nil && parsed.Errors {
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return nil, fmt.Errorf("decode es bulk response: %w", err)
+		}
+		if len(parsed.Items) != len(bulkOps) {
+			return nil, fmt.Errorf("es bulk returned %d results for %d operations", len(parsed.Items), len(bulkOps))
+		}
+		if parsed.Errors {
 			for i, itemMap := range parsed.Items {
 				for _, reply := range itemMap {
+					if retryableIndexStatus(reply.Status) {
+						return nil, fmt.Errorf("retryable es bulk item status %d", reply.Status)
+					}
 					// A state patch can run before the initial upsert.
-					if reply.Status >= 400 && i < len(bulkOps) &&
+					if reply.Status >= 400 &&
 						!(reply.Status == 404 && bulkOps[i].Event.EventType == search.EventEpisodicPatchState) {
 						errMsg := fmt.Sprintf("status %d", reply.Status)
 						if reply.Error != nil && reply.Error.Reason != "" {
@@ -328,16 +338,22 @@ func (c *Client) BulkApply(ctx context.Context, ops []indexer.BulkOp) ([]indexer
 			c.es.UpdateByQuery.WithRouting(delOp.Event.UserID.String()),
 		)
 		if err != nil {
-			failed = append(failed, indexer.FailedOp{Event: delOp.Event, Error: err.Error()})
-			continue
+			return nil, fmt.Errorf("es update_by_query: %w", err)
 		}
 		res.Body.Close()
+		if retryableIndexStatus(res.StatusCode) {
+			return nil, fmt.Errorf("retryable es update_by_query status %s", res.Status())
+		}
 		if res.IsError() && res.StatusCode != 404 {
 			failed = append(failed, indexer.FailedOp{Event: delOp.Event, Error: "update_by_query status " + res.Status()})
 		}
 	}
 
 	return failed, nil
+}
+
+func retryableIndexStatus(status int) bool {
+	return status == http.StatusConflict || status == http.StatusTooManyRequests || status >= 500
 }
 
 type bulkItemReply struct {

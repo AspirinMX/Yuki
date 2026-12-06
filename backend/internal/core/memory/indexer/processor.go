@@ -73,14 +73,6 @@ func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEven
 		}
 		vecs, err := p.embedder.EmbedBatch(ctx, embedTexts)
 		if err != nil {
-			// If embedding fails for the entire batch, publish to DLQ when available or return for retry.
-			if p.dlq != nil {
-				failed := make([]FailedOp, 0, len(events))
-				for _, ev := range events {
-					failed = append(failed, FailedOp{Event: ev, Error: "embed_batch: " + err.Error()})
-				}
-				_ = p.dlq.PublishDLQ(ctx, failed)
-			}
 			return fmt.Errorf("embed batch: %w", err)
 		}
 		if len(vecs) != len(embedIndices) {
@@ -93,17 +85,13 @@ func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEven
 
 	failedOps, err := p.writer.BulkApply(ctx, ops)
 	if err != nil {
-		if p.dlq != nil {
-			failed := make([]FailedOp, 0, len(events))
-			for _, ev := range events {
-				failed = append(failed, FailedOp{Event: ev, Error: "es_bulk: " + err.Error()})
-			}
-			_ = p.dlq.PublishDLQ(ctx, failed)
-		}
 		return fmt.Errorf("es bulk apply: %w", err)
 	}
 
-	if len(failedOps) > 0 && p.dlq != nil {
+	if len(failedOps) > 0 {
+		if p.dlq == nil {
+			return fmt.Errorf("dead-letter publisher is unavailable for %d failed operations", len(failedOps))
+		}
 		if dlqErr := p.dlq.PublishDLQ(ctx, failedOps); dlqErr != nil {
 			return fmt.Errorf("publish %d failed ops to dlq: %w", len(failedOps), dlqErr)
 		}

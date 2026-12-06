@@ -21,13 +21,17 @@ import (
 )
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	cfg, err := app.LoadConfig()
 	if err != nil {
 		slog.Error("load config failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 
@@ -43,7 +47,7 @@ func main() {
 		})
 		if err != nil {
 			logger.Error("connect clickhouse failed", "addr", cfg.ClickHouseAddr, "error", err)
-			os.Exit(1)
+			return 1
 		}
 		defer chSink.Close()
 		if err := chSink.EnsureSchema(ctx); err != nil {
@@ -69,6 +73,10 @@ func main() {
 		sinks = append(sinks, rustfs.NewAuditArchiveSink(rfs, "audit/archive"))
 	}
 
+	if len(sinks) == 0 {
+		logger.Error("no audit batch destination is available")
+		return 1
+	}
 	multiSink := clickhouse.NewMultiSink(sinks...)
 
 	auditConsumer, err := kafka.NewAuditSinkConsumer(kafka.AuditSinkConfig{
@@ -79,7 +87,7 @@ func main() {
 	}, logger)
 	if err != nil {
 		logger.Error("init kafka audit sink consumer failed", "error", err)
-		os.Exit(1)
+		return 1
 	}
 	defer auditConsumer.Close()
 
@@ -111,6 +119,7 @@ func main() {
 	}
 
 	var wg sync.WaitGroup
+	consumerErr := make(chan error, 1)
 
 	// Worker A: Kafka yuki.audit.events.v1 -> ClickHouse + RustFS cold archive
 	wg.Add(1)
@@ -119,9 +128,7 @@ func main() {
 		logger.Info("starting Yuki audit data lake sink",
 			"topic", cfg.KafkaAuditTopic, "dlq", cfg.KafkaAuditDLQTopic,
 			"group", cfg.KafkaAuditConsumerGroup, "clickhouse_enabled", cfg.ClickHouseEnabled)
-		if err := auditConsumer.Run(ctx, multiSink); err != nil && err != context.Canceled {
-			logger.Error("audit sink loop stopped with error", "error", err)
-		}
+		consumerErr <- auditConsumer.Run(ctx, multiSink)
 	}()
 
 	// Worker B: Periodic Xray gRPC StatsService collector -> Kafka yuki.audit.events.v1
@@ -192,7 +199,16 @@ func main() {
 		}
 	}
 
-	<-ctx.Done()
+	exitCode := 0
+	select {
+	case <-ctx.Done():
+	case err := <-consumerErr:
+		if ctx.Err() == nil {
+			logger.Error("audit sink loop stopped with error", "error", err)
+			exitCode = 1
+		}
+	}
+	stop()
 	wg.Wait()
-	logger.Info("yuki audit-sink stopped cleanly")
+	return exitCode
 }

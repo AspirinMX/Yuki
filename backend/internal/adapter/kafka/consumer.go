@@ -68,6 +68,7 @@ func NewMemoryConsumer(cfg Config, logger *slog.Logger) (*MemoryConsumer, error)
 		kgo.ConsumerGroup(cfg.ConsumerGroup),
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
 		kgo.AllowAutoTopicCreation(),
 	)
 	if err != nil {
@@ -86,24 +87,24 @@ func NewMemoryConsumer(cfg Config, logger *slog.Logger) (*MemoryConsumer, error)
 // Close closes the underlying Kafka connections cleanly.
 func (c *MemoryConsumer) Close() {
 	if c.client != nil {
-		c.client.Close()
+		c.client.CloseAllowingRebalance()
 	}
 }
 
 // PublishDLQ implements indexer.DLQPublisher, sending failed events to yuki.memory.index.dlq keyed by user_id.
 func (c *MemoryConsumer) PublishDLQ(ctx context.Context, failed []indexer.FailedOp) error {
-	if len(failed) == 0 || c.client == nil {
+	if len(failed) == 0 {
 		return nil
 	}
 	records := make([]*kgo.Record, 0, len(failed))
 	for _, f := range failed {
 		payload, err := json.Marshal(map[string]any{
-			"error":      f.Error,
-			"failed_at":  time.Now().UTC(),
-			"event":      f.Event,
+			"error":     f.Error,
+			"failed_at": time.Now().UTC(),
+			"event":     f.Event,
 		})
 		if err != nil {
-			continue
+			return fmt.Errorf("encode memory dead letter: %w", err)
 		}
 		records = append(records, &kgo.Record{
 			Topic: c.dlqTopic,
@@ -111,69 +112,41 @@ func (c *MemoryConsumer) PublishDLQ(ctx context.Context, failed []indexer.Failed
 			Value: payload,
 		})
 	}
-	if len(records) == 0 {
-		return nil
-	}
 	return c.client.ProduceSync(ctx, records...).FirstErr()
 }
 
 // Run loops until ctx is cancelled, micro-batching Kafka records and driving proc.ProcessBatch.
 func (c *MemoryConsumer) Run(ctx context.Context, proc *indexer.Processor) error {
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		fetchCtx, cancel := context.WithTimeout(ctx, c.flushWindow)
-		fetches := c.client.PollRecords(fetchCtx, c.maxBatchSize)
-		cancel()
-
-		if errs := fetches.Errors(); len(errs) > 0 {
-			for _, fe := range errs {
-				if fe.Err == context.DeadlineExceeded || fe.Err == context.Canceled {
-					continue
-				}
-				c.logger.Warn("kafka fetch error", "topic", fe.Topic, "partition", fe.Partition, "error", fe.Err)
-			}
-		}
-
-		var (
-			events   []search.OutboxEvent
-			rawRecs  []*kgo.Record
-			poisoned []indexer.FailedOp
-		)
-
-		iter := fetches.RecordIter()
-		for !iter.Done() {
-			rec := iter.Next()
-			rawRecs = append(rawRecs, rec)
+	return consumeBatches(ctx, c.client, c.logger, c.maxBatchSize, c.flushWindow, func(ctx context.Context, records []*kgo.Record) error {
+		var events []search.OutboxEvent
+		var poisoned []*kgo.Record
+		for _, rec := range records {
 			ev, err := DecodeOutboxPayload(rec.Value)
 			if err != nil {
-				c.logger.Warn("invalid outbox kafka record routed to dlq", "offset", rec.Offset, "error", err)
-				poisoned = append(poisoned, indexer.FailedOp{Error: "decode: " + err.Error()})
+				poisoned = append(poisoned, undecodableRecord(c.dlqTopic, rec, err))
 				continue
 			}
 			events = append(events, ev)
 		}
-
-		if len(rawRecs) == 0 {
-			continue
-		}
-
 		if len(poisoned) > 0 {
-			_ = c.PublishDLQ(ctx, poisoned)
-		}
-
-		if len(events) > 0 {
-			if err := proc.ProcessBatch(ctx, events); err != nil {
-				c.logger.Error("memory indexer batch failed", "count", len(events), "error", err)
+			if err := c.client.ProduceSync(ctx, poisoned...).FirstErr(); err != nil {
+				return fmt.Errorf("publish invalid memory records to dead-letter topic: %w", err)
 			}
 		}
+		return proc.ProcessBatch(ctx, events)
+	})
+}
 
-		if err := c.client.CommitRecords(ctx, rawRecs...); err != nil {
-			c.logger.Error("kafka commit records failed", "error", err)
-		}
-	}
+func undecodableRecord(topic string, rec *kgo.Record, cause error) *kgo.Record {
+	body, _ := json.Marshal(map[string]any{
+		"error":     "decode: " + cause.Error(),
+		"failed_at": time.Now().UTC(),
+		"raw":       string(rec.Value),
+		"topic":     rec.Topic,
+		"partition": rec.Partition,
+		"offset":    rec.Offset,
+	})
+	return &kgo.Record{Topic: topic, Key: rec.Key, Value: body}
 }
 
 // DecodeOutboxPayload parses both plain OutboxEvent JSON and Debezium EventRouter double-encoded JSON strings

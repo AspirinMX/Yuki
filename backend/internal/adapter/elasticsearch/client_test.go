@@ -38,7 +38,10 @@ func TestElasticsearchClientBulkRoutingAndHybridSearch(t *testing.T) {
 			bulkRaw = string(b)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"errors": false,
-				"items":  []map[string]any{},
+				"items": []map[string]any{
+					{"update": map[string]any{"status": 200}},
+					{"update": map[string]any{"status": 200}},
+				},
 			})
 
 		case strings.HasSuffix(r.URL.Path, "/_search"):
