@@ -326,25 +326,25 @@ func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 
 	// Idempotent send via client_msg_id.
 	cid := "client-1"
-	m1, err := svc.SendUserMessage(ctx, userA, asst.ID, chat.SendUserMessageInput{
+	userMessage, err := svc.SendUserMessage(ctx, userA, asst.ID, chat.SendUserMessageInput{
 		ClientMsgID: &cid,
 		ContentText: "hello",
 	})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), m1.Seq)
+	require.Equal(t, int64(1), userMessage.Seq)
 
-	m1Dup, err := svc.SendUserMessage(ctx, userA, asst.ID, chat.SendUserMessageInput{
+	retriedMessage, err := svc.SendUserMessage(ctx, userA, asst.ID, chat.SendUserMessageInput{
 		ClientMsgID: &cid,
 		ContentText: "hello",
 	})
 	require.NoError(t, err)
-	require.Equal(t, m1.ID, m1Dup.ID)
+	require.Equal(t, userMessage.ID, retriedMessage.ID)
 
 	// Assistant replies via send_message tool path -> seq=2, unread=1.
-	m2, err := svc.CreateAssistantMessage(ctx, userA, asst.ID, nil, nil, "hi there!", nil, &m1.Seq)
+	assistantReply, err := svc.CreateAssistantMessage(ctx, userA, asst.ID, nil, nil, "hi there!", nil, &userMessage.Seq)
 	require.NoError(t, err)
-	require.Equal(t, int64(2), m2.Seq)
-	require.Equal(t, chat.SenderSendMessage, m2.SenderType)
+	require.Equal(t, int64(2), assistantReply.Seq)
+	require.Equal(t, chat.SenderSendMessage, assistantReply.SenderType)
 
 	// SyncDelta returns only messages after cursor seq=1.
 	deltas, err := svc.SyncDelta(ctx, userA, map[uuid.UUID]int64{asst.ID: 1}, 50)

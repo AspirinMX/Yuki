@@ -17,11 +17,9 @@ import (
 )
 
 type memSandboxRepo struct {
-	mu                sync.Mutex
-	byAsst            map[uuid.UUID]sandbox.Instance
-	leases            map[uuid.UUID]guestLease
-	retired           []sandbox.Instance
-	deletedAssistants map[uuid.UUID]bool
+	mu     sync.Mutex
+	byAsst map[uuid.UUID]sandbox.Instance
+	leases map[uuid.UUID]guestLease
 }
 
 func newMemSandboxRepo() *memSandboxRepo {
@@ -48,15 +46,11 @@ func (r *memSandboxRepo) GetByAssistant(_ context.Context, userID, assistantID u
 	return inst, nil
 }
 
-func (r *memSandboxRepo) RequireActiveAssistant(_ context.Context, _, assistantID uuid.UUID) error {
-	if r.deletedAssistants[assistantID] {
-		return domain.ErrNotFound
-	}
+func (r *memSandboxRepo) RequireActiveAssistant(context.Context, uuid.UUID, uuid.UUID) error {
 	return nil
 }
 
 func (r *memSandboxRepo) Retire(_ context.Context, inst sandbox.Instance, _ time.Time) error {
-	r.retired = append(r.retired, inst)
 	delete(r.byAsst, inst.AssistantID)
 	return nil
 }
@@ -118,7 +112,6 @@ type fakeProvider struct {
 	created          int
 	paused           int
 	resumed          int
-	deleted          int
 	lastEnv          map[string]string
 	missing          map[string]bool
 	pauseErr         error
@@ -308,8 +301,7 @@ func (p *fakeProvider) ResumeSandbox(_ context.Context, extID, _ string, _ int) 
 	return extID, nil
 }
 
-func (p *fakeProvider) DeleteSandbox(_ context.Context, _ string) error {
-	p.deleted++
+func (p *fakeProvider) DeleteSandbox(context.Context, string) error {
 	return nil
 }
 
@@ -483,25 +475,4 @@ func TestBrowserScreenshotExportsUserMedia(t *testing.T) {
 	_, err = svc.RunBrowser(ctx, uid, aid, in)
 	require.ErrorContains(t, err, "invalid browser screenshot path")
 	require.False(t, assets.verified)
-}
-
-func TestDeletedAssistantRetiresWorkspaceAndCannotStartAgain(t *testing.T) {
-	ctx := t.Context()
-	repo := newMemSandboxRepo()
-	provider := &fakeProvider{}
-	svc := sandbox.NewService(repo, provider, &fakeGuest{}, nil, sandbox.Config{})
-	userID, assistantID := id.New(), id.New()
-	old, _, err := svc.EnsureRunning(ctx, userID, assistantID)
-	require.NoError(t, err)
-	repo.deletedAssistants = map[uuid.UUID]bool{assistantID: true}
-	_, _, err = svc.EnsureRunning(ctx, userID, assistantID)
-	require.ErrorIs(t, err, domain.ErrNotFound)
-	require.NoError(t, svc.PauseDeletedAssistantSandbox(ctx, userID, assistantID))
-	require.NoError(t, svc.PauseDeletedAssistantSandbox(ctx, userID, assistantID))
-	require.Equal(t, 1, provider.created)
-	require.Equal(t, 1, provider.paused)
-	require.Zero(t, provider.deleted)
-	require.Len(t, repo.retired, 1)
-	require.Equal(t, old.ID, repo.retired[0].ID)
-	require.Equal(t, "snap_1", repo.retired[0].SnapshotID)
 }

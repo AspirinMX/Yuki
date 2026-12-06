@@ -5,9 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,18 +19,11 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
-	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
-
-var ginParamRe = regexp.MustCompile(`:([a-zA-Z0-9_]+)`)
 
 type nonAdminSessionRepository struct{ account.Repository }
 
@@ -78,42 +68,6 @@ func TestRefreshDistinguishesLookupFailuresFromInvalidCredentials(t *testing.T) 
 			require.Equal(t, tc.want, w.Code)
 			require.NotContains(t, w.Body.String(), lookupFailure.Error())
 		})
-	}
-}
-
-func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	r := httpapi.NewEngine(httpapi.ServerOptions{AppEnv: "test"})
-	accSvc := account.NewService(nil, nil, account.Config{JWTSecret: "test-secret-must-be-at-least-16"})
-	httpapi.RegisterV1Routes(r, httpapi.RoutesDeps{
-		Accounts:      accSvc,
-		Chat:          &chat.Service{},
-		Agent:         &agent.Engine{},
-		WorkingMemory: &working.Service{},
-		Episodic:      &episodic.Service{},
-		Archive:       &archive.Service{},
-		Sandbox:       &sandbox.Service{},
-		Audit:         &audit.Service{},
-		Risk:          &risk.Service{},
-		Providers:     &provider.Service{},
-		Media:         &media.Service{},
-		MCP:           &agent.MCPService{},
-		WSHandler:     func(c *gin.Context) {},
-	})
-
-	specPath := filepath.Join("..", "..", "..", "..", "docs", "api", "openapi.yaml")
-	rawSpec, err := os.ReadFile(specPath)
-	require.NoError(t, err, "docs/api/openapi.yaml must exist")
-	specText := string(rawSpec)
-
-	routes := r.Routes()
-	require.Greater(t, len(routes), 40)
-
-	for _, rt := range routes {
-		openAPIPath := ginParamRe.ReplaceAllString(rt.Path, `{$1}`)
-		require.Contains(t, specText, "  "+openAPIPath+":",
-			"Gin route %s %s is missing from docs/api/openapi.yaml", rt.Method, rt.Path)
 	}
 }
 

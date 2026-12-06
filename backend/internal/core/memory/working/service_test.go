@@ -36,7 +36,7 @@ func (m *memWorkingRepo) GetTree(ctx context.Context, userID, assistantID uuid.U
 		if s.UserID == userID && s.AssistantID == assistantID {
 			cp := s
 			for _, e := range m.entries {
-				if e.SectionID == s.ID && !e.IsDeleted {
+				if e.SectionID == s.ID {
 					cp.Entries = append(cp.Entries, e)
 				}
 			}
@@ -186,9 +186,7 @@ func (m *memWorkingRepo) DeleteEntry(ctx context.Context, userID, assistantID, e
 	}
 	sec := m.sections[e.SectionID]
 	m.rev++
-	e.IsDeleted = true
-	e.CurrentRev = m.rev
-	m.entries[entryID] = e
+	delete(m.entries, entryID)
 	eid := e.ID
 	m.changelog = append(m.changelog, working.ChangelogEntry{
 		AssistantID:  assistantID,
@@ -265,7 +263,7 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 		AssistantID: aid,
 		SectionSlug: "active_goals",
 		EntryKey:    "ship_yuki",
-		Content:     "Finish M0-M4 backend",
+		Content:     "Prepare the next release",
 		UpdatedBy:   working.UpdatedByUser,
 	})
 	require.NoError(t, err)
@@ -276,7 +274,7 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 
 	rendered := svc.RenderDeltaReminder(deltasExternal, rev1+1, rev2)
 	require.Contains(t, rendered, "Prefers Go 1.27 + Gin + PostgreSQL")
-	require.Contains(t, rendered, "Finish M0-M4 backend")
+	require.Contains(t, rendered, "Prepare the next release")
 	require.NotContains(t, rendered, "用户画像") // untouched section never dumped!
 
 	// Subsequent call at rev2 with no new edits produces empty delta -> zero reminder injection!

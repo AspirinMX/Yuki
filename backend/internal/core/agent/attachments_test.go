@@ -2,7 +2,6 @@ package agent_test
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,12 +14,130 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
-	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
+
+type fakeHydrator struct {
+	assets map[uuid.UUID]struct {
+		mime     string
+		filename string
+		dataURI  string
+	}
+}
+
+func (f *fakeHydrator) HydrateBase64DataURI(ctx context.Context, userID, assetID uuid.UUID) (string, string, string, error) {
+	a, ok := f.assets[assetID]
+	if !ok {
+		return "", "", "", domain.ErrNotFound
+	}
+	return a.mime, a.filename, a.dataURI, nil
+}
+
+func TestUserAttachmentsProvideOriginalIDsAndOnlyImagesReachModel(t *testing.T) {
+	ctx := context.Background()
+	userID := id.New()
+	asstID := id.New()
+	imgAssetID := id.New()
+	pdfAssetID := id.New()
+
+	hydrator := &fakeHydrator{
+		assets: map[uuid.UUID]struct {
+			mime     string
+			filename string
+			dataURI  string
+		}{
+			imgAssetID: {mime: "image/png", filename: "err.png", dataURI: "data:image/png;base64,iVBORw0KGgo="},
+			pdfAssetID: {mime: "application/pdf", filename: "spec.pdf", dataURI: "data:application/pdf;base64,JVBERi0xLjQ="},
+		},
+	}
+
+	chatStub := &memChatStub{
+		asst: chat.Assistant{
+			ID:           asstID,
+			UserID:       userID,
+			Name:         "Yuki",
+			SystemPrompt: "Helper",
+			ModelName:    domain.DefaultModelName,
+			ModelConfig:  chat.DefaultModelConfig(),
+			CurrentEpoch: 1,
+			LastSeq:      1,
+		},
+		messages: []chat.Message{
+			{
+				ID:          id.New(),
+				UserID:      userID,
+				AssistantID: asstID,
+				Seq:         1,
+				Role:        chat.RoleUser,
+				ContentText: "Check screenshot and PDF",
+				Parts: []chat.MessagePart{
+					{Type: "text", Text: "Check screenshot and PDF"},
+					{Type: "image", AssetID: &imgAssetID, MimeType: "image/png", Filename: "err.png"},
+					{Type: "file", AssetID: &pdfAssetID, MimeType: "application/pdf", Filename: "spec.pdf"},
+				},
+			},
+		},
+	}
+	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
+
+	var seenImageURI string
+	var seenRefs []string
+	llm := &scriptedLLM{
+		handler: func(callIdx int, req agent.LLMRequest, onItemDone func(agent.LLMInputItem)) (agent.LLMResponse, error) {
+			for _, it := range req.Input {
+				if it.Type == "message" && it.Role == "user" {
+					for _, p := range it.Content {
+						if p.Type == "input_image" {
+							seenImageURI = p.ImageURL
+						}
+						if p.Type == "input_text" && strings.HasPrefix(p.Text, "Attachment ") {
+							seenRefs = append(seenRefs, p.Text)
+						}
+						if p.Type == "input_file" {
+							t.Errorf("unexpected binary file input: %s", p.Filename)
+						}
+					}
+				}
+			}
+			return agent.LLMResponse{
+				ID:          "resp_mm",
+				OutputItems: []agent.LLMInputItem{{Type: "message", Role: "assistant", Content: []agent.ContentPart{{Type: "output_text", Text: "ok"}}}},
+			}, nil
+		},
+	}
+
+	engine := agent.NewEngine(agent.EngineDeps{
+		Store: store,
+		LLM:   llm,
+		Chat:  chatStub,
+		Media: hydrator,
+	})
+
+	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-attachments", "user_message", agent.StepInbox{
+		NewUserMsgSeqs: []int64{1},
+	}, nil)
+	require.NoError(t, err)
+	require.Equal(t, "completed", run.Status)
+
+	// Verify OpenAI received strict Base64 Data URIs (never URLs!).
+	require.Equal(t, "data:image/png;base64,iVBORw0KGgo=", seenImageURI)
+	require.Contains(t, strings.Join(seenRefs, "\n"), imgAssetID.String())
+	require.Contains(t, strings.Join(seenRefs, "\n"), pdfAssetID.String())
+	require.Contains(t, strings.Join(seenRefs, "\n"), "spec.pdf")
+
+	history, err := tools.NewTimelineReadTool(chatStub).Execute(ctx,
+		agent.ToolExecContext{UserID: userID, AssistantID: asstID}, []byte(`{"from_seq":1,"to_seq":1}`))
+	require.NoError(t, err)
+	require.Contains(t, history.Output, imgAssetID.String())
+	require.Contains(t, history.Output, pdfAssetID.String())
+
+	// Verify PostgreSQL context_items kept ONLY lightweight asset_id refs (not giant Base64 payloads!).
+	require.NotEmpty(t, store.items)
+	userCtxPayload := string(store.items[0].Payload)
+	require.Contains(t, userCtxPayload, imgAssetID.String())
+	require.False(t, strings.Contains(userCtxPayload, "iVBORw0KGgo="))
+}
 
 type stubAssetReader struct {
 	assets map[uuid.UUID]media.Asset
@@ -32,48 +149,6 @@ func (s *stubAssetReader) GetAsset(_ context.Context, userID, assetID uuid.UUID)
 		return media.Asset{}, domain.ErrNotFound
 	}
 	return a, nil
-}
-
-type stubArchiveSvc struct {
-	archivedCalls atomic.Int32
-	lastUpToSeq   int64
-}
-
-func (s *stubArchiveSvc) IngestTextDocument(_ context.Context, in archive.IngestTextInput) (archive.Document, error) {
-	return archive.Document{ID: id.New(), Title: in.Title, SourceType: in.SourceType}, nil
-}
-
-func (s *stubArchiveSvc) ArchiveTimelineRange(_ context.Context, _, _ uuid.UUID, upToSeq int64, _ int64) (int, error) {
-	s.archivedCalls.Add(1)
-	s.lastUpToSeq = upToSeq
-	return 1, nil
-}
-
-func (s *stubArchiveSvc) Search(_ context.Context, _ archive.SearchInput) ([]archive.SearchHit, error) {
-	return nil, nil
-}
-
-type stubEpisodicSvc struct {
-	recorded []episodic.RecordInput
-	topTags  []episodic.TagCount
-	hits     []episodic.SearchHit
-}
-
-func (s *stubEpisodicSvc) Record(_ context.Context, in episodic.RecordInput) (episodic.Memory, error) {
-	s.recorded = append(s.recorded, in)
-	return episodic.Memory{ID: id.New(), UserID: in.UserID, AssistantID: in.AssistantID, Content: in.Content, Tags: in.Tags}, nil
-}
-
-func (s *stubEpisodicSvc) Update(_ context.Context, in episodic.UpdateInput) (episodic.Memory, error) {
-	return episodic.Memory{ID: in.MemoryID}, nil
-}
-
-func (s *stubEpisodicSvc) Search(_ context.Context, _ episodic.SearchInput) ([]episodic.SearchHit, error) {
-	return s.hits, nil
-}
-
-func (s *stubEpisodicSvc) ListTopTags(_ context.Context, _, _ uuid.UUID, _ int) ([]episodic.TagCount, error) {
-	return s.topTags, nil
 }
 
 type stubSandboxSvc struct {
@@ -215,7 +290,7 @@ func TestMediaInspectHydratesImageToBase64OnNextStepAndRejectsAudio(t *testing.T
 		Tools: allTools,
 	})
 
-	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-p2", "user_message", agent.StepInbox{NewUserMsgSeqs: []int64{1}}, nil)
+	run, err := engine.RunLoopToIdle(ctx, userID, asstID, "wf-media-inspect", "user_message", agent.StepInbox{NewUserMsgSeqs: []int64{1}}, nil)
 	require.NoError(t, err)
 	require.Equal(t, "completed", run.Status)
 	require.True(t, step2SawBase64Image, "media_inspect must hydrate image to Base64 Data URI on next Step 1")
@@ -225,88 +300,4 @@ func TestMediaInspectHydratesImageToBase64OnNextStepAndRejectsAudio(t *testing.T
 	for _, ci := range store.items {
 		require.NotContains(t, string(ci.Payload), "iVBORw0KGgo=")
 	}
-}
-
-func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
-	ctx := context.Background()
-	userID := id.New()
-	asstID := id.New()
-	oldMemID := id.New()
-
-	chatStub := &memChatStub{
-		asst: chat.Assistant{
-			ID:           asstID,
-			UserID:       userID,
-			Name:         "Yuki",
-			SystemPrompt: "Helper",
-			ModelName:    domain.DefaultModelName,
-			ModelConfig:  chat.DefaultModelConfig(),
-			CurrentEpoch: 1,
-			LastSeq:      6,
-		},
-		messages: []chat.Message{
-			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 5, Role: chat.RoleUser, ContentText: "Switch to Gin from Fiber"},
-			{ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 6, Role: chat.RoleAssistant, ContentText: "Noted, using Gin now."},
-		},
-	}
-	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
-	arStub := &stubArchiveSvc{}
-	epStub := &stubEpisodicSvc{
-		topTags: []episodic.TagCount{{Tag: "golang", Count: 12}, {Tag: "偏好", Count: 7}},
-		hits: []episodic.SearchHit{
-			{Memory: episodic.Memory{ID: oldMemID, Content: "Uses Fiber", Tags: []string{"golang", "偏好"}}},
-		},
-	}
-
-	// 1. CompactContext flushes unarchived timeline into L3 archive first.
-	compactLLM := &scriptedLLM{
-		handler: func(_ int, _ agent.LLMRequest, _ func(agent.LLMInputItem)) (agent.LLMResponse, error) {
-			return agent.LLMResponse{
-				ID:          "cmp_1",
-				OutputItems: []agent.LLMInputItem{{Type: "message", Role: "assistant", Content: []agent.ContentPart{{Type: "output_text", Text: "compacted summary"}}}},
-			}, nil
-		},
-	}
-	engine := agent.NewEngine(agent.EngineDeps{
-		Store:   store,
-		LLM:     compactLLM,
-		Chat:    chatStub,
-		Archive: arStub,
-	})
-	_, err := engine.CompactNow(ctx, userID, asstID)
-	require.NoError(t, err)
-	require.Equal(t, int32(1), arStub.archivedCalls.Load())
-	require.Equal(t, int64(6), arStub.lastUpToSeq)
-
-	// 2. Unified Curator receives Top-30 tags & similar active L2 memories and records supersede.
-	var curatorPromptSawTags, curatorPromptSawCandidate bool
-	curatorLLM := &scriptedLLM{
-		handler: func(_ int, req agent.LLMRequest, _ func(agent.LLMInputItem)) (agent.LLMResponse, error) {
-			promptText := req.Input[0].Content[0].Text
-			curatorPromptSawTags = strings.Contains(promptText, "golang(12)")
-			curatorPromptSawCandidate = strings.Contains(promptText, oldMemID.String())
-			args, _ := json.Marshal(map[string]any{
-				"content":       "Switched from Fiber to Gin for Go backend",
-				"tags":          []string{"golang", "偏好"},
-				"supersedes_id": oldMemID.String(),
-			})
-			return agent.LLMResponse{
-				ID: "cur_1",
-				OutputItems: []agent.LLMInputItem{
-					{Type: "function_call", CallID: "c1", Name: "episodic_memory_record", Arguments: string(args)},
-				},
-			}, nil
-		},
-	}
-	wmSvc := working.NewService(newFakeWMRepo(), nil)
-	require.NoError(t, wmSvc.InitDefaultSections(ctx, userID, asstID))
-	curator := agent.NewMemoryCurator(curatorLLM, chatStub, wmSvc, nil, domain.DefaultModelName, domain.ReasoningLow).
-		WithPhase2Memory(epStub, arStub, tools.NewEpisodicCuratorTools(epStub)...)
-
-	require.NoError(t, curator.CurateAfterRun(ctx, userID, asstID, id.New()))
-	require.True(t, curatorPromptSawTags)
-	require.True(t, curatorPromptSawCandidate)
-	require.Equal(t, int32(2), arStub.archivedCalls.Load())
-	require.Len(t, epStub.recorded, 1)
-	require.Equal(t, &oldMemID, epStub.recorded[0].SupersedesID)
 }

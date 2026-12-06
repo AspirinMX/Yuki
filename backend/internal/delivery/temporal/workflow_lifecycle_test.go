@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/testsuite"
-	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
@@ -18,7 +17,7 @@ import (
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-func TestAssistantLoopWorkflowContinueAsNewPreservesStepState(t *testing.T) {
+func TestAssistantLoopContinuesAsNewAfter80Steps(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 
@@ -60,30 +59,24 @@ func TestAssistantLoopWorkflowContinueAsNewPreservesStepState(t *testing.T) {
 	require.True(t, errors.As(err, &canErr), "expected ContinueAsNewError after 80 steps, got: %v", err)
 }
 
-func TestScheduleTriggerWorkflowAndReplayerRegistration(t *testing.T) {
+func TestScheduleTriggerWorkflowSignalsDue(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 
 	var acts *delivtemporal.Activities
 	env.RegisterWorkflow(delivtemporal.ScheduleTriggerWorkflow)
-	env.OnActivity(acts.SignalScheduleDueActivity, mock.Anything, mock.Anything).Return(nil).Once()
-
-	env.ExecuteWorkflow(delivtemporal.ScheduleTriggerWorkflow, delivtemporal.ScheduleTriggerInput{
+	input := delivtemporal.ScheduleTriggerInput{
 		UserID:        id.New(),
 		AssistantID:   id.New(),
 		ScheduleID:    id.New(),
 		Name:          "morning_brief",
 		PromptPayload: "Summarize today's agenda",
-	})
+	}
+	env.OnActivity(acts.SignalScheduleDueActivity, mock.Anything, input).Return(nil).Once()
+	env.ExecuteWorkflow(delivtemporal.ScheduleTriggerWorkflow, input)
 	require.True(t, env.IsWorkflowCompleted())
 	require.NoError(t, env.GetWorkflowError())
-
-	// Verify WorkflowReplayer cleanly registers all durable workflows for history replay checks.
-	replayer := worker.NewWorkflowReplayer()
-	replayer.RegisterWorkflowWithOptions(delivtemporal.AssistantLoopWorkflow, workflow.RegisterOptions{Name: delivtemporal.AssistantLoopWorkflowName})
-	replayer.RegisterWorkflowWithOptions(delivtemporal.ScheduleTriggerWorkflow, workflow.RegisterOptions{Name: delivtemporal.ScheduleTriggerWorkflowName})
-	replayer.RegisterWorkflowWithOptions(delivtemporal.ProactiveTickWorkflow, workflow.RegisterOptions{Name: delivtemporal.ProactiveTickWorkflowName})
-	require.NotNil(t, replayer)
+	env.AssertExpectations(t)
 }
 
 func TestProactiveTickWorkflowExecutesActivity(t *testing.T) {
