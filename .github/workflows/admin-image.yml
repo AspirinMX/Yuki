@@ -23,13 +23,13 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Typecheck & lint
+  build:
+    name: Typecheck, lint & build admin image
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: frontend/admin
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -47,25 +47,16 @@ jobs:
           cache-dependency-path: frontend/admin/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        working-directory: frontend/admin
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Typecheck
+        working-directory: frontend/admin
         run: pnpm exec tsc --noEmit
 
       - name: ESLint
+        working-directory: frontend/admin
         run: pnpm exec eslint src
-
-  image:
-    name: Build admin image
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Resolve GHCR image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/yuki-admin" >> "$GITHUB_ENV"
@@ -102,4 +93,4 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=admin
-          cache-to: type=gha,mode=max,scope=admin
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=admin' || '' }}
