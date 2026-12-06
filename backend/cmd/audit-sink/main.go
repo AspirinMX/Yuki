@@ -119,7 +119,7 @@ func run() int {
 	}
 
 	var wg sync.WaitGroup
-	consumerErr := make(chan error, 1)
+	consumerErr := make(chan error, 2)
 
 	// Worker A: Kafka yuki.audit.events.v1 -> ClickHouse + RustFS cold archive
 	wg.Add(1)
@@ -192,9 +192,7 @@ func run() int {
 						"blocked_ips", len(pol.Spec.SandboxEgress.BlockedIPs))
 					return nil
 				})
-				if err != nil && err != context.Canceled {
-					logger.Error("xray policy watcher stopped with error", "error", err)
-				}
+				consumerErr <- err
 			}()
 		}
 	}
@@ -204,7 +202,7 @@ func run() int {
 	case <-ctx.Done():
 	case err := <-consumerErr:
 		if ctx.Err() == nil {
-			logger.Error("audit sink loop stopped with error", "error", err)
+			logger.Error("audit-sink consumer stopped with error", "error", err)
 			exitCode = 1
 		}
 	}

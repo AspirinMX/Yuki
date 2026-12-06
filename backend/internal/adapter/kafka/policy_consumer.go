@@ -58,6 +58,7 @@ func NewPolicyWatcher(cfg PolicyWatcherConfig, logger *slog.Logger) (*PolicyWatc
 		kgo.ConsumerGroup(group),
 		kgo.ConsumeTopics(cfg.Topic),
 		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
 		kgo.AllowAutoTopicCreation(),
 	}
 	if cfg.FromStart {
@@ -81,54 +82,28 @@ func NewPolicyWatcher(cfg PolicyWatcherConfig, logger *slog.Logger) (*PolicyWatc
 // Close shuts down the Kafka watcher client cleanly.
 func (w *PolicyWatcher) Close() {
 	if w != nil && w.client != nil {
-		w.client.Close()
+		w.client.CloseAllowingRebalance()
 	}
 }
 
 // Run consumes policy snapshots from yuki.risk.policy.v1 until ctx is cancelled, invoking onPolicy for each.
 func (w *PolicyWatcher) Run(ctx context.Context, onPolicy func(context.Context, risk.Policy) error) error {
-	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		pollCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		fetches := w.client.PollFetches(pollCtx)
-		cancel()
-
-		if errs := fetches.Errors(); len(errs) > 0 {
-			for _, fe := range errs {
-				if fe.Err == context.DeadlineExceeded || fe.Err == context.Canceled {
-					continue
-				}
-				w.logger.Warn("kafka risk policy fetch error", "topic", fe.Topic, "group", w.group, "error", fe.Err)
-			}
-		}
-
-		var rawRecs []*kgo.Record
-		iter := fetches.RecordIter()
-		for !iter.Done() {
-			rec := iter.Next()
-			rawRecs = append(rawRecs, rec)
-
+	if onPolicy == nil {
+		return fmt.Errorf("risk policy handler is required")
+	}
+	return consumeBatches(ctx, w.client, w.logger, defaultMaxBatchSize, 2*time.Second, func(ctx context.Context, records []*kgo.Record) error {
+		for _, rec := range records {
 			pol, err := DecodeRiskPolicy(rec.Value)
 			if err != nil {
-				w.logger.Warn("invalid risk policy kafka message skipped", "offset", rec.Offset, "error", err)
+				w.logger.Warn("invalid risk policy ignored", "topic", w.topic, "group", w.group, "offset", rec.Offset, "error", err)
 				continue
 			}
-			if onPolicy != nil {
-				if err := onPolicy(ctx, pol); err != nil {
-					w.logger.Error("apply risk policy from kafka failed", "version", pol.Version, "error", err)
-				}
+			if err := onPolicy(ctx, pol); err != nil {
+				return fmt.Errorf("apply risk policy %d: %w", pol.Version, err)
 			}
 		}
-
-		if len(rawRecs) > 0 {
-			if err := w.client.CommitRecords(ctx, rawRecs...); err != nil {
-				w.logger.Error("commit risk policy offsets failed", "group", w.group, "error", err)
-			}
-		}
-	}
+		return nil
+	})
 }
 
 // DecodeRiskPolicy unwraps plain JSON, Debezium double-encoded JSON strings, and Debezium schema/payload envelopes.
@@ -143,6 +118,9 @@ func DecodeRiskPolicy(raw []byte) (risk.Policy, error) {
 	}
 	if pol.Version <= 0 {
 		return risk.Policy{}, fmt.Errorf("risk policy missing positive version")
+	}
+	if err := pol.Spec.Validate(); err != nil {
+		return risk.Policy{}, fmt.Errorf("invalid risk policy spec: %w", err)
 	}
 	return pol, nil
 }

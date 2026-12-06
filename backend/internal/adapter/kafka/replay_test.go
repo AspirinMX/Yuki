@@ -14,6 +14,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/kafka"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
+	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -102,4 +103,30 @@ func TestMemoryBatchReplaysAfterDeadLetterFailure(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(records[0].Value, &payload))
 	require.Equal(t, "invalid JSON", payload.Raw)
+}
+
+func TestPolicyReplaysAfterApplyFailure(t *testing.T) {
+	ctx, broker, producer := testKafkaBroker(t)
+	name := "yuki-test-risk-" + id.New().String()
+	cfg := kafka.PolicyWatcherConfig{Brokers: []string{broker}, Topic: name, ConsumerGroup: name, FromStart: true}
+	require.NoError(t, producer.ProduceSync(ctx, &kgo.Record{Topic: name, Value: []byte(`{"version":4,"spec":{}}`)}).FirstErr())
+
+	applyErr := errors.New("temporary policy destination failure")
+	first, err := kafka.NewPolicyWatcher(cfg, nil)
+	require.NoError(t, err)
+	err = first.Run(ctx, func(context.Context, risk.Policy) error { return applyErr })
+	first.Close()
+	require.ErrorIs(t, err, applyErr)
+
+	second, err := kafka.NewPolicyWatcher(cfg, nil)
+	require.NoError(t, err)
+	defer second.Close()
+	replayed, cancel := context.WithCancel(ctx)
+	defer cancel()
+	err = second.Run(replayed, func(_ context.Context, policy risk.Policy) error {
+		require.Equal(t, int64(4), policy.Version)
+		cancel()
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
 }

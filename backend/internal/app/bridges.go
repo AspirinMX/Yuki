@@ -120,40 +120,44 @@ func startRiskPolicyWatcher(cfg Config, riskSvc *risk.Service, logger *slog.Logg
 	if riskSvc == nil || len(cfg.KafkaBrokers) == 0 || strings.TrimSpace(cfg.KafkaRiskPolicyTopic) == "" {
 		return func() {}
 	}
-	watcher, err := kafka.NewPolicyWatcher(kafka.PolicyWatcherConfig{
+	watchConfig := kafka.PolicyWatcherConfig{
 		Brokers:   cfg.KafkaBrokers,
 		Topic:     cfg.KafkaRiskPolicyTopic,
 		FromStart: true,
-	}, logger)
-	if err != nil {
-		if logger != nil {
-			logger.Warn("init kafka risk policy watcher failed; using PG boot snapshot only", "error", err)
-		}
-		return func() {}
 	}
 
 	watchCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		err := watcher.Run(watchCtx, func(_ context.Context, pol risk.Policy) error {
-			applied, applyErr := riskSvc.ApplyStreamedPolicy(pol)
-			if applyErr != nil {
-				return applyErr
+		for watchCtx.Err() == nil {
+			watcher, err := kafka.NewPolicyWatcher(watchConfig, logger)
+			if err == nil {
+				err = watcher.Run(watchCtx, func(_ context.Context, pol risk.Policy) error {
+					applied, err := riskSvc.ApplyStreamedPolicy(pol)
+					if applied && logger != nil {
+						logger.Info("hot-reloaded risk policy from kafka", "version", pol.Version, "note", pol.Note)
+					}
+					return err
+				})
+				watcher.Close()
 			}
-			if applied && logger != nil {
-				logger.Info("hot-reloaded risk policy from kafka", "version", pol.Version, "note", pol.Note)
+			if watchCtx.Err() != nil {
+				return
 			}
-			return nil
-		})
-		if err != nil && err != context.Canceled && logger != nil {
-			logger.Warn("risk policy watcher exited", "error", err)
+			if logger != nil {
+				logger.Warn("retrying Kafka risk policy watcher", "error", err)
+			}
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
 		}
 	}()
 
 	return func() {
 		cancel()
-		watcher.Close()
 		<-done
 	}
 }
