@@ -24,10 +24,6 @@ func wsTicketKey(ticket string) string {
 	return "ws:session-ticket:" + ticket
 }
 
-func userConnCountKey(userID uuid.UUID) string {
-	return "ws:user:" + userID.String() + ":conns"
-}
-
 func assistantStatusKey(assistantID uuid.UUID) string {
 	return "assistant:" + assistantID.String() + ":status"
 }
@@ -119,31 +115,11 @@ func (c *Client) GetAssistantStatus(ctx context.Context, assistantID uuid.UUID) 
 	return parsed.Status
 }
 
-// IncrUserConnections tracks active WebSocket sessions for offline push detection.
-func (c *Client) IncrUserConnections(ctx context.Context, userID uuid.UUID) error {
-	pipe := c.RDB.Pipeline()
-	pipe.Incr(ctx, userConnCountKey(userID))
-	pipe.Expire(ctx, userConnCountKey(userID), 24*time.Hour)
-	_, err := pipe.Exec(ctx)
-	return err
-}
-
-// DecrUserConnections decrements active WebSocket sessions safely without going negative.
-func (c *Client) DecrUserConnections(ctx context.Context, userID uuid.UUID) error {
-	val, err := c.RDB.Decr(ctx, userConnCountKey(userID)).Result()
-	if err != nil {
-		return err
-	}
-	if val <= 0 {
-		_ = c.RDB.Del(ctx, userConnCountKey(userID)).Err()
-	}
-	return nil
-}
-
 // HasActiveConnections reports whether the user currently has any live WebSocket session.
 func (c *Client) HasActiveConnections(ctx context.Context, userID uuid.UUID) bool {
-	val, err := c.RDB.Get(ctx, userConnCountKey(userID)).Int64()
-	return err == nil && val > 0
+	channel := userEventChannel(userID)
+	counts, err := c.RDB.PubSubNumSub(ctx, channel).Result()
+	return err == nil && counts[channel] > 0
 }
 
 // GetCachedBytes retrieves cached raw bytes (used for Tavily responses and hot RustFS Base64 hydration).

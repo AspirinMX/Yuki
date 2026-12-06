@@ -11,6 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	goredis "github.com/redis/go-redis/v9"
 
 	adapterredis "github.com/AspirinMX/yuki/internal/adapter/redis"
 	"github.com/AspirinMX/yuki/internal/core/account"
@@ -69,6 +70,16 @@ func (h *Hub) HandleWS(c *gin.Context) {
 			break
 		}
 	}
+	var pubsub *goredis.PubSub
+	if h.redis != nil {
+		pubsub = h.redis.SubscribeUserEvents(c.Request.Context(), userID)
+		defer pubsub.Close()
+		if _, err := pubsub.ReceiveTimeout(c.Request.Context(), 5*time.Second); err != nil {
+			h.logger.Warn("ws subscription failed", "user_id", userID, "error", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "event subscription unavailable"})
+			return
+		}
+	}
 	conn, err := websocket.Accept(c.Writer, c.Request, acceptOpts)
 	if err != nil {
 		h.logger.Warn("ws accept failed", "user_id", userID, "error", err)
@@ -98,13 +109,6 @@ func (h *Hub) HandleWS(c *gin.Context) {
 		}
 	}()
 
-	if h.redis != nil {
-		_ = h.redis.IncrUserConnections(ctx, userID)
-		defer func() {
-			_ = h.redis.DecrUserConnections(context.Background(), userID)
-		}()
-	}
-
 	writeCh := make(chan []byte, 64)
 
 	// Writer goroutine serializes all outbound frames.
@@ -114,10 +118,7 @@ func (h *Hub) HandleWS(c *gin.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case msg, ok := <-writeCh:
-				if !ok {
-					return
-				}
+			case msg := <-writeCh:
 				wctx, wcancel := context.WithTimeout(ctx, 10*time.Second)
 				err := conn.Write(wctx, websocket.MessageText, msg)
 				wcancel()
@@ -129,25 +130,21 @@ func (h *Hub) HandleWS(c *gin.Context) {
 	}()
 
 	// Redis Pub/Sub subscriber forwarding user-scoped events to this socket.
-	if h.redis != nil {
-		pubsub := h.redis.SubscribeUserEvents(ctx, userID)
-		defer pubsub.Close()
+	if pubsub != nil {
 		go func() {
 			defer cancel()
-			ch := pubsub.Channel()
 			for {
+				msg, err := pubsub.ReceiveMessage(ctx)
+				if err != nil {
+					return
+				}
 				select {
 				case <-ctx.Done():
 					return
-				case msg, ok := <-ch:
-					if !ok {
-						return
-					}
-					select {
-					case writeCh <- []byte(msg.Payload):
-					default:
-						h.logger.Warn("ws client send buffer full, dropping frame", "user_id", userID)
-					}
+				case writeCh <- []byte(msg.Payload):
+				default:
+					h.logger.Warn("ws client send buffer full, reconnecting", "user_id", userID)
+					return
 				}
 			}
 		}()

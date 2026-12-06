@@ -10,7 +10,7 @@ const PONG_TIMEOUT_MS = 10_000;
 interface WsClientCallbacks {
   onEvent: (event: WSEnvelope) => void;
   onStateChange: (state: WsConnectionState) => void;
-  onReconnected?: () => void;
+  onConnected?: (reconnected: boolean) => void;
 }
 
 export class YukiWsClient {
@@ -181,9 +181,7 @@ export class YukiWsClient {
       this.retryAttempt = 0;
       this.callbacks.onStateChange('connected');
       this.startHeartbeat();
-      if (wasReconnect) {
-        this.callbacks.onReconnected?.();
-      }
+      this.callbacks.onConnected?.(wasReconnect);
     };
 
     socket.onmessage = (msgEvent) => {

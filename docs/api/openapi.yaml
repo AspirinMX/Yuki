@@ -103,7 +103,7 @@ paths:
         "101": { description: Switching Protocols }
         "401": { description: Invalid ticket or inactive device session or account }
         "403": { description: Browser origin is not allowed }
-        "503": { description: Session verification is unavailable }
+        "503": { description: Session verification or the event subscription is unavailable }
   /api/v1/me:
     get:
       security: [{ bearerAuth: [] }]
@@ -132,6 +132,7 @@ paths:
     get:
       security: [{ bearerAuth: [] }]
       summary: Fetch missed atomic messages per assistant after seq cursors
+      description: Messages are returned in ascending sequence order. If the last message in a page has a lower sequence than last_seq, advance that assistant's cursor to the last message and fetch another page.
       responses: { "200": { description: Delta payload } }
   /api/v1/assistant-templates:
     get:

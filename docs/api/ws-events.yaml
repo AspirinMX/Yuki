@@ -8,6 +8,8 @@ auth:
   ttl_seconds: 30
   session: Tickets are bound to the issuing device session. The server checks the account and session on connection and periodically during the connection.
   browser_origin: Same-host origins and origins in CORS_ALLOWED_ORIGINS are allowed.
+delivery:
+  reconnect: The server closes the connection if the event subscription fails or the send buffer fills. Clients reconnect with a fresh ticket and page through /api/v1/sync/delta using the last received message sequence per assistant.
 
 envelope:
   fields:

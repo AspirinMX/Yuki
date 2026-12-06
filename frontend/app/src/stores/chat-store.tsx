@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { yukiApi } from '@/lib/api/yuki';
+import { chatSyncCursor, syncChatDeltaPages } from '@/lib/chat-delta-sync';
 import {
   resetPushTokenSyncState,
   setActiveNotificationChatId,
@@ -192,9 +193,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshBootstrap = useCallback(async () => {
+    const uid = userIdRef.current;
     setBootstrapping(true);
     try {
       const payload = await yukiApi.syncBootstrap();
+      if (userIdRef.current !== uid) return;
       const sorted = sortAssistants(
         (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
       );
@@ -202,15 +205,31 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       for (const assistant of assistantsRef.current) {
         if (!activeIds.has(assistant.id)) removeAssistantLocal(assistant.id);
       }
-      setAssistants(sorted);
-      schedulePersistAssistants(sorted);
+      setAssistants((prev) => {
+        const existing = new Map(prev.map((assistant) => [assistant.id, assistant]));
+        const updated = sortAssistants(sorted.map((assistant) => {
+          const local = existing.get(assistant.id);
+          if (!local || assistant.last_seq >= local.last_seq) return assistant;
+          return {
+            ...assistant,
+            last_seq: local.last_seq,
+            last_read_seq: local.last_read_seq,
+            last_message: local.last_message,
+            last_message_at: local.last_message_at,
+            unread_count: local.unread_count,
+          };
+        }));
+        schedulePersistAssistants(updated);
+        return updated;
+      });
     } finally {
-      setBootstrapping(false);
+      if (userIdRef.current === uid) setBootstrapping(false);
     }
   }, [removeAssistantLocal, schedulePersistAssistants]);
 
   const syncMissedDeltas = useCallback(
     async (
+      isActive: () => boolean,
       overrideAssistants?: Assistant[],
       overrideMessages?: Record<string, Message[]>,
     ) => {
@@ -221,52 +240,53 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const cursors: Record<string, number> = {};
       for (const a of sourceAssistants) {
         const localMsgs = sourceMessages[a.id] ?? messagesRef.current[a.id] ?? [];
-        const localMaxSeq = localMsgs.reduce(
-          (acc, m) => (!m._optimistic && !m._failed && m.seq > acc ? m.seq : acc),
-          0,
-        );
-        // 若本地已有该助手缓存消息，优先以本地消息游标拉齐缺口，避免 bootstrap 推进 last_seq 跳过未缓存消息
-        cursors[a.id] = localMaxSeq > 0 ? Math.min(a.last_seq, localMaxSeq) : a.last_seq;
+        cursors[a.id] = chatSyncCursor(localMsgs, a.last_seq);
       }
       try {
-        const res = await yukiApi.syncDelta(cursors);
-        const deltas = (res.deltas ?? []).filter((delta) => !removedAssistantIds.current.has(delta.assistant_id));
-        if (deltas.length === 0) return;
+        await syncChatDeltaPages(cursors, yukiApi.syncDelta, (page) => {
+          const deltas = page.filter((delta) => !removedAssistantIds.current.has(delta.assistant_id));
+          if (deltas.length === 0) return;
 
-        setMessagesByAssistant((prev) => {
-          const next = { ...prev };
-          for (const d of deltas) {
-            if (d.messages && d.messages.length > 0) {
-              const merged = mergeMessages(next[d.assistant_id] ?? [], d.messages);
-              next[d.assistant_id] = merged;
-              schedulePersistMessages(d.assistant_id, merged);
+          setMessagesByAssistant((prev) => {
+            if (!isActive()) return prev;
+            const next = { ...prev };
+            for (const d of deltas) {
+              if (d.messages?.length && !removedAssistantIds.current.has(d.assistant_id)) {
+                const merged = mergeMessages(next[d.assistant_id] ?? [], d.messages);
+                next[d.assistant_id] = merged;
+                schedulePersistMessages(d.assistant_id, merged);
+              }
             }
-          }
-          return next;
-        });
+            return next;
+          });
 
-        setAssistants((prev) => {
-          const sorted = sortAssistants(
-            prev.map((a) => {
-              const hit = deltas.find((d) => d.assistant_id === a.id);
-              if (!hit) return a;
-              const latestMsg =
-                hit.messages && hit.messages.length > 0
-                  ? hit.messages[hit.messages.length - 1]
+          const byAssistant = new Map(deltas.map((delta) => [delta.assistant_id, delta]));
+          setAssistants((prev) => {
+            if (!isActive()) return prev;
+            const sorted = sortAssistants(
+              prev.map((a) => {
+                const hit = byAssistant.get(a.id);
+                if (!hit) return a;
+                const pageLast = hit.messages?.at(-1);
+                const latestMsg = pageLast && pageLast.seq >= (a.last_message?.seq ?? 0)
+                  ? pageLast
                   : a.last_message;
-              return {
-                ...a,
-                last_seq: Math.max(a.last_seq, hit.last_seq),
-                last_read_seq: Math.max(a.last_read_seq, hit.last_read_seq),
-                unread_count: hit.unread_count,
-                last_message: latestMsg,
-                last_message_at: latestMsg?.created_at ?? a.last_message_at,
-              };
-            }),
-          );
-          schedulePersistAssistants(sorted);
-          return sorted;
-        });
+                return {
+                  ...a,
+                  last_seq: Math.max(a.last_seq, hit.last_seq),
+                  last_read_seq: Math.max(a.last_read_seq, hit.last_read_seq),
+                  unread_count: hit.last_seq >= a.last_seq && hit.last_read_seq >= a.last_read_seq
+                    ? hit.unread_count
+                    : a.unread_count,
+                  last_message: latestMsg,
+                  last_message_at: latestMsg?.created_at ?? a.last_message_at,
+                };
+              }),
+            );
+            schedulePersistAssistants(sorted);
+            return sorted;
+          });
+        }, isActive);
       } catch {
         // ignore background delta errors
       }
@@ -302,6 +322,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           const sorted = sortAssistants(
             prev.map((a) => {
               if (a.id !== aid) return a;
+              if (msg.seq <= a.last_seq) return a;
               const unreadDelta = msg.role === 'assistant' && !isViewing ? 1 : 0;
               return {
                 ...a,
@@ -415,17 +436,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     let active = true;
     let cachedMessagesMap: Record<string, Message[]> | null = null;
     let serverAssistantsList: Assistant[] | null = null;
+    let reconnectSnapshot: { assistants: Assistant[]; messages: Record<string, Message[]> } | undefined;
+    const isActive = () => active && userIdRef.current === uid;
 
     const reconcileCachedGap = () => {
       if (!active || !cachedMessagesMap || !serverAssistantsList) return;
       const hasCachedGap = serverAssistantsList.some((a) => {
         const localMsgs = cachedMessagesMap?.[a.id];
         if (!localMsgs || localMsgs.length === 0) return false;
-        const localMax = localMsgs.reduce((acc, m) => Math.max(acc, m.seq), 0);
-        return localMax < a.last_seq;
+        return chatSyncCursor(localMsgs, a.last_seq) < a.last_seq;
       });
       if (hasCachedGap) {
-        void syncMissedDeltas(serverAssistantsList, cachedMessagesMap);
+        void syncMissedDeltas(isActive, serverAssistantsList, cachedMessagesMap);
       }
     };
 
@@ -471,10 +493,22 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     const ws = new YukiWsClient({
       onEvent: handleWsEvent,
-      onStateChange: setWsState,
-      onReconnected: () => {
-        void refreshBootstrap().catch(() => undefined);
-        void syncMissedDeltas();
+      onStateChange: (state) => {
+        if (state === 'reconnecting' && !reconnectSnapshot) {
+          reconnectSnapshot = {
+            assistants: assistantsRef.current,
+            messages: messagesRef.current,
+          };
+        }
+        setWsState(state);
+      },
+      onConnected: (reconnected) => {
+        if (reconnected) {
+          void refreshBootstrap().catch(() => undefined);
+        }
+        const snapshot = reconnectSnapshot;
+        reconnectSnapshot = undefined;
+        void syncMissedDeltas(isActive, snapshot?.assistants.length ? snapshot.assistants : undefined, snapshot?.messages);
       },
     });
     wsRef.current = ws;
@@ -484,7 +518,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (nextState === 'active') {
         ws.ensureAlive();
         void refreshBootstrap().catch(() => undefined);
-        void syncMissedDeltas();
+        void syncMissedDeltas(isActive);
       }
     });
 
