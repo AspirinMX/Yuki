@@ -58,23 +58,9 @@ export async function readSessionCookies(): Promise<{
   };
 }
 
-export async function refreshSessionTokens(refreshToken: string): Promise<AuthTokens | null> {
-  try {
-    const upstream = await fetch(buildBackendUrl('/auth/refresh'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-      cache: 'no-store',
-    });
-    if (!upstream.ok) {
-      return null;
-    }
-    const tokens = (await upstream.json()) as AuthTokens;
-    if (!tokens.access_token || tokens.user?.role !== 'admin') {
-      return null;
-    }
-    return tokens;
-  } catch {
-    return null;
-  }
+export function fetchCurrentUser(accessToken: string): Promise<Response> {
+  return fetch(buildBackendUrl('/me'), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: 'no-store',
+  });
 }

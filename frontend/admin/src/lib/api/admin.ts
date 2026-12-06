@@ -1,4 +1,4 @@
-import { adminRequest, requestJson } from '@/lib/api/client';
+import { adminRequest, changeSession, requestJson } from '@/lib/api/client';
 import type {
   AdminOverview,
   AgentRun,
@@ -30,17 +30,10 @@ import type {
 
 export const authApi = {
   login: (identifier: string, password: string) =>
-    requestJson<{ user: User }>('/api/auth/login', {
-      method: 'POST',
-      body: { identifier, password },
-      redirectOnUnauthorized: false,
-    }),
+    changeSession<{ user: User }>('/api/auth/login', { identifier, password }),
 
   logout: () =>
-    requestJson<{ ok: boolean }>('/api/auth/logout', {
-      method: 'POST',
-      redirectOnUnauthorized: false,
-    }),
+    changeSession<{ ok: boolean }>('/api/auth/logout'),
 
   me: () =>
     requestJson<{ user: User }>('/api/auth/me', {

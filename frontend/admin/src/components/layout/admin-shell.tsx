@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -38,7 +39,7 @@ import {
   IconUserGroup,
 } from '@arco-design/web-react/icon';
 import { authApi } from '@/lib/api/admin';
-import { registerUnauthorizedHandler } from '@/lib/api/client';
+import { ApiError, registerUnauthorizedHandler } from '@/lib/api/client';
 import type { User } from '@/lib/types/admin';
 
 interface AdminSessionContextValue {
@@ -80,43 +81,42 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
+
+  const redirectToLogin = useCallback(() => {
+    const next = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : '';
+    router.replace(`/login${next}`);
+  }, [pathname, router]);
 
   useEffect(() => {
-    registerUnauthorizedHandler(() => {
-      const next = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : '';
-      router.replace(`/login${next}`);
-    });
+    registerUnauthorizedHandler(redirectToLogin);
     return () => registerUnauthorizedHandler(null);
-  }, [pathname, router]);
+  }, [redirectToLogin]);
 
   useEffect(() => {
     let active = true;
-    authApi
-      .me()
-      .then((res) => {
+    const checkSession = async () => {
+      try {
+        const { user } = await authApi.me();
         if (!active) return;
-        if (res.user?.role !== 'admin') {
-          setForbidden(true);
+        setForbidden(user.role !== 'admin');
+        setCurrentUser(user);
+      } catch (error) {
+        if (!active) return;
+        const status = error instanceof ApiError ? error.status : undefined;
+        if (status === 401) {
+          redirectToLogin();
           return;
         }
-        setCurrentUser(res.user);
-      })
-      .catch((err: { status?: number }) => {
-        if (!active) return;
-        if (err?.status === 403) {
-          setForbidden(true);
-          return;
-        }
-        const next = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : '';
-        router.replace(`/login${next}`);
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
+        if (status === 403) setForbidden(true);
+      }
+      setChecking(false);
+    };
+    void checkSession();
     return () => {
       active = false;
     };
-  }, [pathname, router]);
+  }, [checkAttempt, redirectToLogin]);
 
   const activeNav = useMemo(() => {
     const exact = NAV_ITEMS.find((item) => item.key === pathname);
@@ -159,7 +159,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   if (!currentUser) {
-    return null;
+    return (
+      <div className="flex h-screen w-full items-center justify-center bg-[var(--admin-bg-canvas)]">
+        <Result
+          status="error"
+          title="暂时无法验证登录状态"
+          extra={
+            <Button
+              type="primary"
+              onClick={() => {
+                setChecking(true);
+                setCheckAttempt((previous) => previous + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
+        />
+      </div>
+    );
   }
 
   const displayName = currentUser.display_name?.trim() || currentUser.username || '管理员';

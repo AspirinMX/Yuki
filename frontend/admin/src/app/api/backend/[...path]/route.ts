@@ -1,13 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import {
-  buildBackendUrl,
-  clearAuthCookies,
-  readSessionCookies,
-  refreshSessionTokens,
-  setAuthCookies,
-} from '@/lib/server/backend';
+import { buildBackendUrl, readSessionCookies } from '@/lib/server/backend';
 import { translateApiError, type BackendErrorPayload } from '@/lib/api/error-map';
-import type { AuthTokens } from '@/lib/types/admin';
 
 function isAllowedProxyPath(segments: string[]): boolean {
   if (segments.length === 0) return false;
@@ -30,8 +23,8 @@ async function handleProxy(
     return NextResponse.json({ message: '目标接口不存在' }, { status: 404 });
   }
 
-  const { accessToken, refreshToken } = await readSessionCookies();
-  if (!accessToken && !refreshToken) {
+  const { accessToken } = await readSessionCookies();
+  if (!accessToken) {
     return NextResponse.json({ message: '登录已过期，请重新登录' }, { status: 401 });
   }
 
@@ -40,49 +33,24 @@ async function handleProxy(
   const hasBody = method !== 'GET' && method !== 'HEAD' && method !== 'DELETE';
   const rawBody = hasBody ? await request.text() : undefined;
 
-  const forward = async (token: string) => {
+  try {
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${accessToken}`,
     };
     if (hasBody && rawBody) {
       headers['Content-Type'] = request.headers.get('content-type') ?? 'application/json';
     }
     const reqId = request.headers.get('x-request-id');
     if (reqId) headers['X-Request-Id'] = reqId;
-    return fetch(targetUrl, {
+    const upstream = await fetch(targetUrl, {
       method,
       headers,
       body: hasBody ? rawBody : undefined,
       cache: 'no-store',
     });
-  };
-
-  let rotatedTokens: AuthTokens | null = null;
-  let tokenToUse = accessToken;
-
-  try {
-    if (!tokenToUse && refreshToken) {
-      rotatedTokens = await refreshSessionTokens(refreshToken);
-      if (!rotatedTokens) {
-        const res = NextResponse.json({ message: '登录已过期，请重新登录' }, { status: 401 });
-        clearAuthCookies(res);
-        return res;
-      }
-      tokenToUse = rotatedTokens.access_token;
-    }
-
-    let upstream = await forward(tokenToUse!);
-    if (upstream.status === 401 && refreshToken && !rotatedTokens) {
-      rotatedTokens = await refreshSessionTokens(refreshToken);
-      if (rotatedTokens) {
-        upstream = await forward(rotatedTokens.access_token);
-      }
-    }
 
     if (upstream.status === 204) {
-      const res = new NextResponse(null, { status: 204 });
-      if (rotatedTokens) setAuthCookies(res, rotatedTokens);
-      return res;
+      return new NextResponse(null, { status: 204 });
     }
 
     const contentType = upstream.headers.get('content-type') ?? '';
@@ -94,22 +62,12 @@ async function handleProxy(
         upstream.status,
         isJson ? (data as BackendErrorPayload | null) : null,
       );
-      const res = NextResponse.json({ message }, { status: upstream.status });
-      if (upstream.status === 401) {
-        clearAuthCookies(res);
-      } else if (rotatedTokens) {
-        setAuthCookies(res, rotatedTokens);
-      }
-      return res;
+      return NextResponse.json({ message }, { status: upstream.status });
     }
 
-    const res = isJson
+    return isJson
       ? NextResponse.json(data, { status: upstream.status })
       : new NextResponse(String(data ?? ''), { status: upstream.status });
-    if (rotatedTokens) {
-      setAuthCookies(res, rotatedTokens);
-    }
-    return res;
   } catch {
     return NextResponse.json({ message: '无法连接后端服务，请稍后重试' }, { status: 502 });
   }
