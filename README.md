@@ -6,6 +6,7 @@
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
+    <a href="README_ja.md">日本語</a> ·
     <a href="https://yuki.pagefault.app">Website</a>
   </p>
   <p>
