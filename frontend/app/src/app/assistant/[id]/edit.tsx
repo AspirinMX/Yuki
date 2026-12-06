@@ -14,18 +14,20 @@ import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   effortToThinkingStyle,
-  THINKING_STYLE_OPTIONS,
+  getThinkingStyleOptions,
   thinkingStyleToEffort,
   type ThinkingStyle,
 } from '@/lib/formatters/chat';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const CARD_PAD = 14;
 const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
 export default function EditAssistantScreen() {
+  const { t } = useAppTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
@@ -60,7 +62,7 @@ export default function EditAssistantScreen() {
   const handleSave = async () => {
     if (!assistantId) return;
     if (!name.trim()) {
-      setErrorMsg('名字不能为空');
+      setErrorMsg(t('assistant.nameRequired'));
       return;
     }
     setErrorMsg('');
@@ -78,7 +80,7 @@ export default function EditAssistantScreen() {
       upsertAssistantLocal(updated);
       router.back();
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '保存失败，请稍后重试');
+      setErrorMsg(err instanceof ApiError ? err.message : t('common.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -103,7 +105,7 @@ export default function EditAssistantScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>编辑设定</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('assistant.edit')}</Text>
       </LiquidGlassSurface>
 
       <View style={styles.navPlaceholder} />
@@ -123,10 +125,10 @@ export default function EditAssistantScreen() {
           }}
         >
           <BentoCard padding={0} radius={Radii.card}>
-            <GroupedInputRow label="名字" value={name} onChangeText={setName} />
-            <GroupedInputRow label="简介" value={bio} onChangeText={setBio} />
+            <GroupedInputRow label={t('assistant.name')} value={name} onChangeText={setName} />
+            <GroupedInputRow label={t('assistant.description')} value={bio} onChangeText={setBio} />
             <GroupedInputRow
-              label="性格与设定"
+              label={t('assistant.personality')}
               multiline
               value={prompt}
               onChangeText={setPrompt}
@@ -135,9 +137,9 @@ export default function EditAssistantScreen() {
           </BentoCard>
 
           <BentoCard padding={CARD_PAD} contentStyle={styles.stack}>
-            <Text style={[styles.subLabel, { color: palette.textSecondary }]}>思考风格</Text>
+            <Text style={[styles.subLabel, { color: palette.textSecondary }]}>{t('assistant.thinking')}</Text>
             <SegmentedPills
-              options={THINKING_STYLE_OPTIONS}
+              options={getThinkingStyleOptions(t)}
               value={thinking}
               onChange={setThinking}
               outerRadius={CARD_INNER_RADIUS}
@@ -155,7 +157,7 @@ export default function EditAssistantScreen() {
             style={styles.submitWrap}
           >
             <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
-              <Text style={styles.submitText}>{saving ? '保存中…' : '保存'}</Text>
+              <Text style={styles.submitText}>{saving ? t('common.saving') : t('common.save')}</Text>
             </View>
           </JellyPressable>
         </ScrollView>

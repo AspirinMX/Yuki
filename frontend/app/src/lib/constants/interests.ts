@@ -1,4 +1,5 @@
 import type { AppIconName } from '@/components/ui/app-icon';
+import type { translate, TranslationKey } from '@/lib/i18n';
 import type { InterestTopic } from '@/lib/types/api';
 import type { AppPalette } from '@/theme/tokens';
 
@@ -22,95 +23,96 @@ const VALID_ICONS: ReadonlySet<string> = new Set<AppIconName>([
   'cafe',
 ]);
 
-const TONE_BY_ID: Record<string, InterestCardItem['tone']> = {
-  tech_ai: 'accent',
-  dev_code: 'purple',
-  digital: 'accent',
-  finance: 'warning',
-  social: 'danger',
-  acg_gaming: 'purple',
-  movies_culture: 'warning',
-  science: 'success',
-  lifestyle: 'success',
-};
-
-export const DEFAULT_INTEREST_CARDS: readonly InterestCardItem[] = [
+const BUILT_IN_INTERESTS: readonly (InterestCardItem & {
+  label: TranslationKey;
+  subtitle: TranslationKey;
+})[] = [
   {
     id: 'tech_ai',
-    label: 'AI 与科技',
-    subtitle: '前沿模型、科技动态与产品',
+    label: 'interest.techAi',
+    subtitle: 'interest.techAiDetail',
     icon: 'sparkles',
     tone: 'accent',
   },
   {
     id: 'dev_code',
-    label: '编程与开源',
-    subtitle: 'GitHub 热门、极客社区',
+    label: 'interest.devCode',
+    subtitle: 'interest.devCodeDetail',
     icon: 'code',
     tone: 'purple',
   },
   {
     id: 'digital',
-    label: '数码硬件',
-    subtitle: '手机、效率工具与好物',
+    label: 'interest.digital',
+    subtitle: 'interest.digitalDetail',
     icon: 'phone',
     tone: 'accent',
   },
   {
     id: 'finance',
-    label: '财经与商业',
-    subtitle: '市场快讯、创投与经济',
+    label: 'interest.finance',
+    subtitle: 'interest.financeDetail',
     icon: 'trending',
     tone: 'warning',
   },
   {
     id: 'social',
-    label: '社会与热榜',
-    subtitle: '大家正在讨论的新鲜事',
+    label: 'interest.social',
+    subtitle: 'interest.socialDetail',
     icon: 'flame',
     tone: 'danger',
   },
   {
     id: 'acg_gaming',
-    label: '游戏与二次元',
-    subtitle: '主机、PC、B站热门',
+    label: 'interest.games',
+    subtitle: 'interest.gamesDetail',
     icon: 'game',
     tone: 'purple',
   },
   {
     id: 'movies_culture',
-    label: '影视与书单',
-    subtitle: '高分电影、剧集与热议',
+    label: 'interest.culture',
+    subtitle: 'interest.cultureDetail',
     icon: 'film',
     tone: 'warning',
   },
   {
     id: 'science',
-    label: '科学探索',
-    subtitle: '奇闻趣事、天文与新知',
+    label: 'interest.science',
+    subtitle: 'interest.scienceDetail',
     icon: 'planet',
     tone: 'success',
   },
   {
     id: 'lifestyle',
-    label: '效率与生活',
-    subtitle: '实用技巧、日常灵感',
+    label: 'interest.lifestyle',
+    subtitle: 'interest.lifestyleDetail',
     icon: 'cafe',
     tone: 'success',
   },
 ];
 
-export function mergeServerInterests(remote?: InterestTopic[] | null): InterestCardItem[] {
-  if (!remote || remote.length === 0) {
-    return [...DEFAULT_INTEREST_CARDS];
+export function getInterestCards(
+  remote: readonly InterestTopic[],
+  t: typeof translate,
+): InterestCardItem[] {
+  if (remote.length === 0) {
+    return BUILT_IN_INTERESTS.map((item) => ({
+      ...item,
+      label: t(item.label),
+      subtitle: t(item.subtitle),
+    }));
   }
-  return remote.map((item) => ({
-    id: item.id,
-    label: item.label,
-    subtitle: item.subtitle,
-    icon: VALID_ICONS.has(item.icon) ? (item.icon as AppIconName) : 'sparkles',
-    tone: TONE_BY_ID[item.id] ?? 'accent',
-  }));
+  return remote.map((item) => {
+    const builtIn = BUILT_IN_INTERESTS.find(({ id }) => id === item.id);
+    return {
+      id: item.id,
+      label: builtIn ? t(builtIn.label) : item.label,
+      subtitle: builtIn ? t(builtIn.subtitle) : item.subtitle,
+      icon: VALID_ICONS.has(item.icon) ? (item.icon as AppIconName) : 'sparkles',
+      tone: builtIn?.tone ?? 'accent',
+    };
+  });
 }
 
 export function resolveInterestColors(

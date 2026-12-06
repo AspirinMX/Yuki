@@ -3,12 +3,12 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
-import { toDateKey } from '@/lib/formatters/chat';
+import { formatCalendarMonth, formatWeekday, toDateKey, WEEKDAYS_MONDAY_FIRST } from '@/lib/formatters/chat';
 import { hapticSegment } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
-const WEEKDAY_HEADERS = ['一', '二', '三', '四', '五', '六', '日'] as const;
 const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 function startOfDay(date: Date): Date {
@@ -33,6 +33,7 @@ export function CalendarMonthPicker({
   markedDateKeys,
   onMonthChange,
 }: CalendarMonthPickerProps) {
+  const { t, locale } = useAppTranslation();
   const { palette } = useAppTheme();
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
@@ -93,25 +94,25 @@ export function CalendarMonthPicker({
       {/* 月份切换头 */}
       <View style={styles.monthHeader}>
         <Text style={[styles.monthTitle, { color: palette.text }]}>
-          {viewYear} 年 {viewMonth + 1} 月
+          {formatCalendarMonth(viewYear, viewMonth, locale)}
         </Text>
 
         <View style={styles.monthControls}>
           {!isViewingCurrentMonth || selectedKey !== todayKey ? (
             <JellyPressable compact onPress={goToday}>
               <View style={[styles.todayPill, { backgroundColor: palette.accentSoft }]}>
-                <Text style={[styles.todayPillText, { color: palette.accent }]}>今天</Text>
+                <Text style={[styles.todayPillText, { color: palette.accent }]}>{t('calendar.today')}</Text>
               </View>
             </JellyPressable>
           ) : null}
 
-          <JellyPressable compact onPress={goPrevMonth}>
+          <JellyPressable compact accessibilityLabel={t('calendar.previousMonth')} onPress={goPrevMonth}>
             <View style={[styles.navArrow, { backgroundColor: palette.fillSecondary }]}>
               <AppIcon name="back" size={16} color={palette.text} />
             </View>
           </JellyPressable>
 
-          <JellyPressable compact onPress={goNextMonth}>
+          <JellyPressable compact accessibilityLabel={t('calendar.nextMonth')} onPress={goNextMonth}>
             <View style={[styles.navArrow, { backgroundColor: palette.fillSecondary }]}>
               <AppIcon name="chevron-right" size={16} color={palette.text} />
             </View>
@@ -121,9 +122,11 @@ export function CalendarMonthPicker({
 
       {/* 周历表头 */}
       <View style={styles.weekHeaderRow}>
-        {WEEKDAY_HEADERS.map((w) => (
-          <View key={w} style={styles.dayCell}>
-            <Text style={[styles.weekHeaderText, { color: palette.textTertiary }]}>{w}</Text>
+        {WEEKDAYS_MONDAY_FIRST.map((day) => (
+          <View key={day} style={styles.dayCell}>
+            <Text style={[styles.weekHeaderText, { color: palette.textTertiary }]}>
+              {formatWeekday(day, true, locale)}
+            </Text>
           </View>
         ))}
       </View>
@@ -209,12 +212,13 @@ interface MonthDayGridPickerProps {
  * 每月 1–31 日点选网格（替代低效的加减步进器）。
  */
 export function MonthDayGridPicker({ selectedDay, onSelectDay }: MonthDayGridPickerProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
 
   return (
     <View style={styles.domWrap}>
       <Text style={[styles.domHeader, { color: palette.textSecondary }]}>
-        每月第 {selectedDay} 日触发
+        {t('calendar.monthlyDay', { day: selectedDay })}
       </Text>
       <View style={styles.gridWrap}>
         {MONTH_DAYS.map((day) => {

@@ -21,15 +21,17 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   formatScheduleHuman,
-  SCHEDULE_PRESETS,
+  getSchedulePresets,
   type SchedulePreset,
 } from '@/lib/formatters/chat';
 import { hapticToggle } from '@/lib/haptics';
 import type { AssistantSchedule } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export default function AssistantSchedulesScreen() {
+  const { t, locale } = useAppTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
@@ -128,7 +130,7 @@ export default function AssistantSchedulesScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>定时任务</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('schedule.title')}</Text>
       </LiquidGlassSurface>
 
       <JellyPressable compact onPress={() => openCreate()}>
@@ -171,10 +173,10 @@ export default function AssistantSchedulesScreen() {
             <View style={[styles.emptyIcon, { backgroundColor: palette.warningSoft }]}>
               <AppIcon name="clock" size={26} color={palette.warning} />
             </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('schedule.empty')}</Text>
 
             <View style={styles.quickPresetCol}>
-              {SCHEDULE_PRESETS.map((preset) => (
+              {getSchedulePresets(t).map((preset) => (
                 <JellyPressable
                   key={preset.id}
                   onPress={() => openCreate(preset)}
@@ -202,7 +204,7 @@ export default function AssistantSchedulesScreen() {
 
             <JellyPressable onPress={() => openCreate()}>
               <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.emptyBtnText}>添加定时任务</Text>
+                <Text style={styles.emptyBtnText}>{t('schedule.add')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -234,7 +236,7 @@ export default function AssistantSchedulesScreen() {
                       color="#FFFFFF"
                     />
                     <Text style={styles.swipeActionText}>
-                      {sched.enabled ? '暂停' : '启用'}
+                      {sched.enabled ? t('common.pause') : t('common.enable')}
                     </Text>
                   </Pressable>
                 )}
@@ -247,7 +249,7 @@ export default function AssistantSchedulesScreen() {
                     style={[styles.swipeActionRight, { backgroundColor: palette.danger }]}
                   >
                     <AppIcon name="trash" size={19} color="#FFFFFF" />
-                    <Text style={styles.swipeActionText}>删除</Text>
+                    <Text style={styles.swipeActionText}>{t('common.delete')}</Text>
                   </Pressable>
                 )}
               >
@@ -260,7 +262,7 @@ export default function AssistantSchedulesScreen() {
                           { color: sched.enabled ? palette.text : palette.textTertiary },
                         ]}
                       >
-                        {formatScheduleHuman(sched)}
+                        {formatScheduleHuman(sched, t, locale)}
                       </Text>
                       <Text style={[styles.schedName, { color: palette.text }]}>{sched.name}</Text>
                     </View>
@@ -288,9 +290,9 @@ export default function AssistantSchedulesScreen() {
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
-        title={deleteTarget ? `删除「${deleteTarget.name}」` : '删除定时任务'}
-        message="删除后助手将不再按此计划主动提醒你。"
-        confirmText="删除"
+        title={deleteTarget ? t('common.deleteNamed', { name: deleteTarget.name }) : t('schedule.delete')}
+        message={t('schedule.deleteMessage')}
+        confirmText={t('common.delete')}
         loading={deleting}
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteTarget(null)}

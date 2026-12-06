@@ -15,6 +15,7 @@ import { ApiError, getApiBaseUrl, subscribeApiBaseUrl } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const YUKI_LOGO = require('../../../assets/images/icon.png');
 
@@ -23,6 +24,7 @@ function formatServerDisplay(url: string): string {
 }
 
 export default function LoginScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const { login } = useAuth();
   const router = useRouter();
@@ -38,7 +40,7 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     const idTrim = identifier.trim();
     if (!idTrim || !password) {
-      setErrorMsg('请输入账号和密码');
+      setErrorMsg(t('auth.loginMissing'));
       return;
     }
     setErrorMsg('');
@@ -47,7 +49,7 @@ export default function LoginScreen() {
       await login(idTrim, password);
       router.replace('/(tabs)');
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '登录失败，请稍后重试');
+      setErrorMsg(err instanceof ApiError ? err.message : t('auth.loginFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -96,9 +98,9 @@ export default function LoginScreen() {
           <View style={styles.formContainer}>
             <BentoCard padding={0} radius={Radii.card}>
               <GroupedInputRow
-                label="账号"
+                label={t('auth.account')}
                 icon="mail"
-                placeholder="用户名或邮箱"
+                placeholder={t('auth.usernameOrEmail')}
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={identifier}
@@ -106,9 +108,9 @@ export default function LoginScreen() {
               />
 
               <GroupedInputRow
-                label="密码"
+                label={t('auth.password')}
                 icon="lock"
-                placeholder="请输入密码"
+                placeholder={t('auth.enterPassword')}
                 secureTextEntry
                 value={password}
                 onChangeText={setPassword}
@@ -127,7 +129,7 @@ export default function LoginScreen() {
               haptic="medium"
             >
               <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.submitText}>{submitting ? '登录中…' : '登录'}</Text>
+                <Text style={styles.submitText}>{submitting ? t('auth.signingIn') : t('auth.login')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -137,8 +139,8 @@ export default function LoginScreen() {
             style={styles.switchBtn}
           >
             <Text style={[styles.switchText, { color: palette.textSecondary }]}>
-              还没有账号？{' '}
-              <Text style={{ color: palette.accent, fontWeight: '600' }}>使用邀请码注册</Text>
+              {t('auth.noAccount')}{' '}
+              <Text style={{ color: palette.accent, fontWeight: '600' }}>{t('auth.inviteSignup')}</Text>
             </Text>
           </JellyPressable>
         </ScrollView>
@@ -152,7 +154,7 @@ export default function LoginScreen() {
                 <AppIcon name="globe" size={18} color={palette.accent} />
               </View>
               <View style={styles.menuTextCol}>
-                <Text style={[styles.menuTitle, { color: palette.text }]}>服务器地址</Text>
+                <Text style={[styles.menuTitle, { color: palette.text }]}>{t('auth.serverAddress')}</Text>
                 <Text
                   numberOfLines={1}
                   style={[styles.menuSubtitle, { color: palette.textSecondary }]}
@@ -166,7 +168,7 @@ export default function LoginScreen() {
 
           <JellyPressable onPress={() => setMenuOpen(false)}>
             <View style={[styles.cancelRow, { backgroundColor: palette.fillSecondary }]}>
-              <Text style={[styles.cancelText, { color: palette.text }]}>取消</Text>
+              <Text style={[styles.cancelText, { color: palette.text }]}>{t('common.cancel')}</Text>
             </View>
           </JellyPressable>
         </View>

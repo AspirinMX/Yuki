@@ -23,9 +23,9 @@ import { SegmentedPills } from '@/components/ui/glass-input';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   doesScheduleFireOnDate,
-  formatChineseDate,
+  formatDayWithWeekday,
   formatScheduleHuman,
-  SCHEDULE_PRESETS,
+  getSchedulePresets,
   toDateKey,
   type SchedulePreset,
 } from '@/lib/formatters/chat';
@@ -34,15 +34,16 @@ import type { Assistant, AssistantSchedule } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 type ScheduleViewMode = 'calendar' | 'list';
 
-const VIEW_MODE_OPTIONS: readonly { value: ScheduleViewMode; label: string }[] = [
-  { value: 'calendar', label: '日历' },
-  { value: 'list', label: '全部列表' },
-];
-
 export default function GlobalSchedulesScreen() {
+  const { t, locale } = useAppTranslation();
+  const viewModeOptions: { value: ScheduleViewMode; label: string }[] = [
+    { value: 'calendar', label: t('schedule.calendar') },
+    { value: 'list', label: t('schedule.list') },
+  ];
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -208,7 +209,7 @@ export default function GlobalSchedulesScreen() {
               ]}
             >
               <AppIcon name={sched.enabled ? 'stop' : 'check'} size={19} color="#FFFFFF" />
-              <Text style={styles.swipeActionText}>{sched.enabled ? '暂停' : '启用'}</Text>
+              <Text style={styles.swipeActionText}>{sched.enabled ? t('common.pause') : t('common.enable')}</Text>
             </Pressable>
           )}
           renderRightActions={(_progress, _translation, swipeable) => (
@@ -220,7 +221,7 @@ export default function GlobalSchedulesScreen() {
               style={[styles.swipeActionRight, { backgroundColor: palette.danger }]}
             >
               <AppIcon name="trash" size={19} color="#FFFFFF" />
-              <Text style={styles.swipeActionText}>删除</Text>
+              <Text style={styles.swipeActionText}>{t('common.delete')}</Text>
             </Pressable>
           )}
         >
@@ -233,7 +234,7 @@ export default function GlobalSchedulesScreen() {
                     { color: sched.enabled ? palette.text : palette.textTertiary },
                   ]}
                 >
-                  {formatScheduleHuman(sched)}
+                  {formatScheduleHuman(sched, t, locale)}
                 </Text>
                 <Text numberOfLines={1} style={[styles.schedName, { color: palette.text }]}>
                   {sched.name}
@@ -305,11 +306,11 @@ export default function GlobalSchedulesScreen() {
         {/* 顶栏标题 + 活跃计数 + 全屏新建入口 */}
         <View style={styles.topRow}>
           <View style={styles.titleCluster}>
-            <Text style={[styles.screenTitle, { color: palette.text }]}>定时</Text>
+            <Text style={[styles.screenTitle, { color: palette.text }]}>{t('tabs.schedules')}</Text>
             {enabledCount > 0 ? (
               <View style={[styles.countChip, { backgroundColor: palette.accentSoft }]}>
                 <Text style={[styles.countChipText, { color: palette.accent }]}>
-                  进行中 {enabledCount}
+                  {t('schedule.active')} {enabledCount}
                 </Text>
               </View>
             ) : null}
@@ -326,7 +327,7 @@ export default function GlobalSchedulesScreen() {
 
         {activeAssistants.length > 0 ? (
           <SegmentedPills
-            options={VIEW_MODE_OPTIONS}
+            options={viewModeOptions}
             value={viewMode}
             onChange={setViewMode}
             outerRadius={Radii.control}
@@ -357,7 +358,7 @@ export default function GlobalSchedulesScreen() {
                     { color: filterAssistantId === 'all' ? '#FFFFFF' : palette.text },
                   ]}
                 >
-                  全部 ({items.length})
+                  {t('schedule.all', { count: items.length })}
                 </Text>
               </View>
             </JellyPressable>
@@ -405,10 +406,10 @@ export default function GlobalSchedulesScreen() {
             <View style={[styles.emptyIcon, { backgroundColor: palette.warningSoft }]}>
               <AppIcon name="clock" size={28} color={palette.warning} />
             </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>先创建一位助手</Text>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('assistant.createRequired')}</Text>
             <JellyPressable onPress={() => router.push('/assistant/new')}>
               <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.emptyPrimaryText}>创建助手</Text>
+                <Text style={styles.emptyPrimaryText}>{t('assistant.create')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -432,10 +433,10 @@ export default function GlobalSchedulesScreen() {
             {viewMode === 'calendar' ? (
               <View style={styles.daySectionHeader}>
                 <Text style={[styles.daySectionTitle, { color: palette.textSecondary }]}>
-                  {formatChineseDate(selectedDate)}
+                  {formatDayWithWeekday(selectedDate, locale)}
                 </Text>
                 <JellyPressable compact onPress={() => openCreate()}>
-                  <Text style={[styles.dayAddLink, { color: palette.accent }]}>+ 新建</Text>
+                  <Text style={[styles.dayAddLink, { color: palette.accent }]}>{t('schedule.newShort')}</Text>
                 </JellyPressable>
               </View>
             ) : null}
@@ -443,9 +444,9 @@ export default function GlobalSchedulesScreen() {
             {displayedItems.length === 0 ? (
               assistantScopedItems.length === 0 ? (
                 <View style={styles.emptyBoxCompact}>
-                  <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有定时任务</Text>
+                  <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('schedule.empty')}</Text>
                   <View style={styles.quickPresetCol}>
-                    {SCHEDULE_PRESETS.map((preset) => (
+                    {getSchedulePresets(t).map((preset) => (
                       <JellyPressable
                         key={preset.id}
                         onPress={() => openCreate(preset)}
@@ -480,7 +481,7 @@ export default function GlobalSchedulesScreen() {
               ) : (
                 <View style={styles.dayEmptyBox}>
                   <Text style={[styles.dayEmptyText, { color: palette.textSecondary }]}>
-                    该日暂无安排的定时任务
+                    {t('schedule.emptyDate')}
                   </Text>
                 </View>
               )
@@ -493,9 +494,9 @@ export default function GlobalSchedulesScreen() {
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
-        title={deleteTarget ? `删除「${deleteTarget.name}」` : '删除定时任务'}
-        message="删除后助手将不再按此计划主动提醒你。"
-        confirmText="删除"
+        title={deleteTarget ? t('common.deleteNamed', { name: deleteTarget.name }) : t('schedule.delete')}
+        message={t('schedule.deleteMessage')}
+        confirmText={t('common.delete')}
         loading={deleting}
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteTarget(null)}

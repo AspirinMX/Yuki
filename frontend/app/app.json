@@ -43,7 +43,15 @@
           "imageWidth": 96
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "android": ["en", "ja", "zh-CN", "zh-TW"]
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -4,6 +4,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { hapticTap } from '@/lib/haptics';
 import { PALETTES } from '@/theme/tokens';
+import { translate as t } from '@/lib/i18n';
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -59,10 +60,10 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             <AppIcon name="refresh" size={28} color={palette.accent} />
           </View>
 
-          <Text style={[styles.title, { color: palette.text }]}>页面暂时无法显示</Text>
+          <Text style={[styles.title, { color: palette.text }]}>{t('error.screenTitle')}</Text>
 
           <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
-            你的聊天记录已妥善保存，轻点下方重新加载即可恢复。
+            {t('error.screenBody')}
           </Text>
 
           <Pressable
@@ -75,7 +76,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
               },
             ]}
           >
-            <Text style={styles.reloadBtnText}>重新加载</Text>
+            <Text style={styles.reloadBtnText}>{t('error.reload')}</Text>
           </Pressable>
         </View>
       </View>

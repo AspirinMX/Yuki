@@ -9,6 +9,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { useIme } from '@/components/ui/ime-provider';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export const MODAL_PADDING = 16;
 export const MODAL_INNER_RADIUS = concentric(Radii.modal, MODAL_PADDING);
@@ -152,13 +153,14 @@ export function GlassConfirmModal({
   visible,
   title,
   message,
-  confirmText = '确认',
-  cancelText = '取消',
+  confirmText,
+  cancelText,
   danger = true,
   loading = false,
   onConfirm,
   onCancel,
 }: GlassConfirmModalProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
 
   return (
@@ -169,7 +171,9 @@ export function GlassConfirmModal({
       <View style={styles.confirmActions}>
         <JellyPressable onPress={onCancel} disabled={loading} style={styles.actionFlex}>
           <View style={[styles.actionBtn, { backgroundColor: palette.fillSubtle }]}>
-            <Text style={[styles.actionBtnText, { color: palette.text }]}>{cancelText}</Text>
+            <Text style={[styles.actionBtnText, { color: palette.text }]}>
+              {cancelText ?? t('common.cancel')}
+            </Text>
           </View>
         </JellyPressable>
 
@@ -186,7 +190,7 @@ export function GlassConfirmModal({
             ]}
           >
             <Text style={[styles.actionBtnText, { color: '#FFFFFF' }]}>
-              {loading ? '处理中…' : confirmText}
+              {loading ? t('error.processing') : (confirmText ?? t('common.confirm'))}
             </Text>
           </View>
         </JellyPressable>

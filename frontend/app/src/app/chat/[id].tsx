@@ -36,14 +36,16 @@ import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const QUICK_STARTERS = [
-  '介绍一下你能帮我做什么',
-  '帮我查一下今天值得关注的新闻',
-  '帮我设一个每天早上 8:30 的早报提醒',
+  'chat.suggestIntro',
+  'chat.suggestNews',
+  'chat.suggestReminder',
 ] as const;
 
 export default function ChatScreen() {
+  const { t, locale } = useAppTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
@@ -186,7 +188,7 @@ export default function ChatScreen() {
     try {
       await sendMessage(assistantId, text, parts, replyToSeq);
     } catch {
-      showToast('发送失败，轻点红色图标可重试');
+      showToast(t('chat.sendFailedTip'));
     }
   };
 
@@ -196,7 +198,7 @@ export default function ChatScreen() {
     try {
       await cancelActiveRun(assistantId);
     } catch {
-      showToast('停止失败，请稍后重试');
+      showToast(t('chat.stopFailed'));
     } finally {
       setStopping(false);
     }
@@ -208,7 +210,7 @@ export default function ChatScreen() {
     if (!body) return;
     await Clipboard.setStringAsync(body);
     hapticSuccess();
-    showToast('已复制文字');
+    showToast(t('chat.copiedText'));
   };
 
   const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -226,9 +228,9 @@ export default function ChatScreen() {
   };
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
-  const liveLabel = formatAssistantLiveStatus(assistant?.status, activeRun?.toolName);
+  const liveLabel = formatAssistantLiveStatus(assistant?.status, activeRun?.toolName, t);
   const islandVisible = Boolean(liveLabel) || wsState === 'reconnecting';
-  const islandText = liveLabel || '重新连接中…';
+  const islandText = liveLabel || t('chat.reconnecting');
   const islandTone = liveLabel ? 'accent' : 'warning';
 
   const topHeaderHeight = insets.top + 68;
@@ -268,7 +270,7 @@ export default function ChatScreen() {
               contentStyle={styles.centerPillInner}
             >
               <AvatarBadge
-                name={assistant?.name ?? '助手'}
+                name={assistant?.name ?? t('chat.assistant')}
                 seed={assistantId}
                 size={32}
                 online={Boolean(liveLabel)}
@@ -276,7 +278,7 @@ export default function ChatScreen() {
               />
               <View style={styles.titleMeta}>
                 <Text numberOfLines={1} style={[styles.navName, { color: palette.text }]}>
-                  {assistant?.name ?? '对话'}
+                  {assistant?.name ?? t('chat.conversation')}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -285,7 +287,7 @@ export default function ChatScreen() {
                     { color: liveLabel ? palette.accent : palette.textSecondary },
                   ]}
                 >
-                  {liveLabel || '在线'}
+                  {liveLabel || t('chat.online')}
                 </Text>
               </View>
             </LiquidGlassSurface>
@@ -392,9 +394,9 @@ export default function ChatScreen() {
               { paddingTop: topHeaderHeight + 24, paddingBottom: insets.bottom + 110 },
             ]}
           >
-            <AvatarBadge name={assistant?.name ?? '助手'} seed={assistantId} size={74} />
+            <AvatarBadge name={assistant?.name ?? t('chat.assistant')} seed={assistantId} size={74} />
             <Text style={[styles.welcomeName, { color: palette.text }]}>
-              {assistant?.name ?? '新对话'}
+              {assistant?.name ?? t('chat.newConversation')}
             </Text>
             {assistant?.bio ? (
               <Text style={[styles.welcomeBio, { color: palette.textSecondary }]}>
@@ -406,11 +408,14 @@ export default function ChatScreen() {
               {QUICK_STARTERS.map((starter) => (
                 <JellyPressable
                   key={starter}
-                  onPress={() => void handleSend(starter, [{ type: 'text', text: starter }])}
+                  onPress={() => {
+                    const text = t(starter);
+                    void handleSend(text, [{ type: 'text', text }]);
+                  }}
                   style={styles.starterFull}
                 >
                   <View style={[styles.starterPill, { backgroundColor: palette.cardSurface }]}>
-                    <Text style={[styles.starterText, { color: palette.text }]}>{starter}</Text>
+                    <Text style={[styles.starterText, { color: palette.text }]}>{t(starter)}</Text>
                     <AppIcon name="send" size={14} color={palette.accent} />
                   </View>
                 </JellyPressable>
@@ -459,7 +464,7 @@ export default function ChatScreen() {
               const timestampLabel =
                 item.role !== 'system_event' &&
                 shouldShowChatTimestamp(item.created_at, earlier?.created_at)
-                  ? formatChatTimestamp(item.created_at)
+                  ? formatChatTimestamp(item.created_at, t, locale)
                   : undefined;
 
               return (
@@ -501,7 +506,7 @@ export default function ChatScreen() {
               >
                 <View style={styles.sheetRow}>
                   <AppIcon name="reply" size={19} color={palette.accent} />
-                  <Text style={[styles.sheetRowText, { color: palette.text }]}>回复这条消息</Text>
+                  <Text style={[styles.sheetRowText, { color: palette.text }]}>{t('chat.reply')}</Text>
                 </View>
               </JellyPressable>
             ) : null}
@@ -510,7 +515,7 @@ export default function ChatScreen() {
               <JellyPressable onPress={() => void handleCopyMessage(actionTarget)}>
                 <View style={styles.sheetRow}>
                   <AppIcon name="copy" size={19} color={palette.text} />
-                  <Text style={[styles.sheetRowText, { color: palette.text }]}>复制文字</Text>
+                  <Text style={[styles.sheetRowText, { color: palette.text }]}>{t('chat.copyText')}</Text>
                 </View>
               </JellyPressable>
             ) : null}
@@ -525,7 +530,7 @@ export default function ChatScreen() {
               >
                 <View style={styles.sheetRow}>
                   <AppIcon name="refresh" size={19} color={palette.danger} />
-                  <Text style={[styles.sheetRowText, { color: palette.danger }]}>重新发送</Text>
+                  <Text style={[styles.sheetRowText, { color: palette.danger }]}>{t('chat.resend')}</Text>
                 </View>
               </JellyPressable>
             ) : null}

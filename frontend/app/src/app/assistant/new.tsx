@@ -20,7 +20,7 @@ import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
-  THINKING_STYLE_OPTIONS,
+  getThinkingStyleOptions,
   thinkingStyleToEffort,
   type ThinkingStyle,
 } from '@/lib/formatters/chat';
@@ -29,16 +29,18 @@ import type { AssistantTemplate, MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
+import type { TranslationKey } from '@/lib/i18n';
 
 const CARD_PAD = 14;
 const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
 interface PersonaStarter {
   id: string;
-  label: string;
-  name: string;
-  bio: string;
-  prompt: string;
+  label: TranslationKey;
+  name: TranslationKey;
+  bio: TranslationKey;
+  prompt: TranslationKey;
   webSearch: boolean;
   thinking: ThinkingStyle;
 }
@@ -46,43 +48,44 @@ interface PersonaStarter {
 const PERSONA_STARTERS: readonly PersonaStarter[] = [
   {
     id: 'general',
-    label: '全能搭子',
-    name: '效率搭子',
-    bio: '处理日程、查资料、帮你想清楚每件事',
-    prompt: '你是一个干练、温暖的私人效率助手，回复简短自然，善于把复杂问题拆解成可执行步骤。',
+    label: 'assistant.preset.productivityTitle',
+    name: 'assistant.preset.productivityName',
+    bio: 'assistant.preset.productivityDescription',
+    prompt: 'assistant.preset.productivityPrompt',
     webSearch: true,
     thinking: 'balanced',
   },
   {
     id: 'briefing',
-    label: '每日早报官',
-    name: '早报官',
-    bio: '紧盯科技与行业动态，每天提炼精华',
-    prompt: '你是用户的专属资讯编辑，擅长联网搜集当天重要新闻并分条给出清晰结论与来源。',
+    label: 'assistant.preset.newsTitle',
+    name: 'assistant.preset.newsName',
+    bio: 'assistant.preset.newsDescription',
+    prompt: 'assistant.preset.newsPrompt',
     webSearch: true,
     thinking: 'fast',
   },
   {
     id: 'english',
-    label: '口语陪练',
-    name: 'Alex',
-    bio: '地道日常英文聊天与表达润色',
-    prompt: 'You are a friendly native English conversation partner. Keep replies conversational and gently suggest more natural phrasing when helpful.',
+    label: 'assistant.preset.englishTitle',
+    name: 'assistant.preset.englishName',
+    bio: 'assistant.preset.englishDescription',
+    prompt: 'assistant.preset.englishPrompt',
     webSearch: false,
     thinking: 'fast',
   },
   {
     id: 'coder',
-    label: '代码伙伴',
-    name: '架构师',
-    bio: '系统设计、排错与代码评审',
-    prompt: '你是一位务实的资深软件工程师，回答直击本质，优先给出清晰思路与可落地的简洁方案。',
+    label: 'assistant.preset.codeTitle',
+    name: 'assistant.preset.codeName',
+    bio: 'assistant.preset.codeDescription',
+    prompt: 'assistant.preset.codePrompt',
     webSearch: true,
     thinking: 'deep',
   },
 ];
 
 export default function NewAssistantScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -113,9 +116,9 @@ export default function NewAssistantScreen() {
   }, []);
 
   const applyStarter = (starter: PersonaStarter) => {
-    setName(starter.name);
-    setBio(starter.bio);
-    setPrompt(starter.prompt);
+    setName(t(starter.name));
+    setBio(t(starter.bio));
+    setPrompt(t(starter.prompt));
     setWebSearch(starter.webSearch);
     setThinking(starter.thinking);
     setErrorMsg('');
@@ -129,7 +132,7 @@ export default function NewAssistantScreen() {
       upsertAssistantLocal(created);
       router.replace({ pathname: '/chat/[id]', params: { id: created.id } });
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '添加失败，请稍后重试');
+      setErrorMsg(err instanceof ApiError ? err.message : t('assistant.addFailed'));
     } finally {
       setCreatingTplId(null);
     }
@@ -143,7 +146,7 @@ export default function NewAssistantScreen() {
 
   const handleCreate = async () => {
     if (!name.trim()) {
-      setErrorMsg('请给助手起个名字');
+      setErrorMsg(t('assistant.chooseName'));
       return;
     }
     setErrorMsg('');
@@ -165,7 +168,7 @@ export default function NewAssistantScreen() {
       upsertAssistantLocal(created);
       router.replace({ pathname: '/chat/[id]', params: { id: created.id } });
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '创建失败，请稍后重试');
+      setErrorMsg(err instanceof ApiError ? err.message : t('assistant.createFailed'));
     } finally {
       setSaving(false);
     }
@@ -190,7 +193,7 @@ export default function NewAssistantScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>新建助手</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('assistant.new')}</Text>
       </LiquidGlassSurface>
 
       <View style={styles.navPlaceholder} />
@@ -213,7 +216,7 @@ export default function NewAssistantScreen() {
           {templates.length > 0 ? (
             <View style={styles.sectionGroup}>
               <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
-                精选模板
+                {t('assistant.templates')}
               </Text>
               <ScrollView
                 horizontal
@@ -251,7 +254,7 @@ export default function NewAssistantScreen() {
                         numberOfLines={2}
                         style={[styles.tplBio, { color: palette.textSecondary }]}
                       >
-                        {tpl.bio || '轻点即刻开始聊天'}
+                        {tpl.bio || t('assistant.startFromTemplate')}
                       </Text>
                     </BentoCard>
                   );
@@ -263,7 +266,7 @@ export default function NewAssistantScreen() {
           {/* 快捷人设灵感（一键填入，随时可改） */}
           <View style={styles.sectionGroup}>
             <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
-              快捷灵感
+              {t('assistant.inspiration')}
             </Text>
             <ScrollView
               horizontal
@@ -271,7 +274,7 @@ export default function NewAssistantScreen() {
               contentContainerStyle={styles.starterStrip}
             >
               {PERSONA_STARTERS.map((starter) => {
-                const active = name === starter.name;
+                const active = name === t(starter.name);
                 return (
                   <JellyPressable
                     key={starter.id}
@@ -293,7 +296,7 @@ export default function NewAssistantScreen() {
                           { color: active ? '#FFFFFF' : palette.text },
                         ]}
                       >
-                        {starter.label}
+                        {t(starter.label)}
                       </Text>
                     </View>
                   </JellyPressable>
@@ -304,20 +307,20 @@ export default function NewAssistantScreen() {
 
           <BentoCard padding={0} radius={Radii.card}>
             <GroupedInputRow
-              label="名字"
-              placeholder="如 晨间播报员、旅行搭子"
+              label={t('assistant.name')}
+              placeholder={t('assistant.nameHint')}
               value={name}
               onChangeText={setName}
             />
             <GroupedInputRow
-              label="简介"
-              placeholder="一句话介绍 TA 的专长"
+              label={t('assistant.description')}
+              placeholder={t('assistant.descriptionHint')}
               value={bio}
               onChangeText={setBio}
             />
             <GroupedInputRow
-              label="性格与设定"
-              placeholder="描述你希望 TA 的说话风格与擅长方向"
+              label={t('assistant.personality')}
+              placeholder={t('assistant.personalityHint')}
               multiline
               value={prompt}
               onChangeText={setPrompt}
@@ -327,7 +330,7 @@ export default function NewAssistantScreen() {
 
           <BentoCard padding={CARD_PAD} contentStyle={styles.cardStack}>
             <View style={styles.rowBetween}>
-              <Text style={[styles.rowLabel, { color: palette.text }]}>联网搜索</Text>
+              <Text style={[styles.rowLabel, { color: palette.text }]}>{t('assistant.webSearch')}</Text>
               <Switch
                 value={webSearch}
                 onValueChange={(val) => {
@@ -340,9 +343,9 @@ export default function NewAssistantScreen() {
             </View>
 
             <View style={styles.styleBlock}>
-              <Text style={[styles.subLabel, { color: palette.textSecondary }]}>思考风格</Text>
+              <Text style={[styles.subLabel, { color: palette.textSecondary }]}>{t('assistant.thinking')}</Text>
               <SegmentedPills
-                options={THINKING_STYLE_OPTIONS}
+                options={getThinkingStyleOptions(t)}
                 value={thinking}
                 onChange={setThinking}
                 outerRadius={CARD_INNER_RADIUS}
@@ -353,7 +356,7 @@ export default function NewAssistantScreen() {
           {mcpServers.length > 0 ? (
             <View style={styles.sectionGroup}>
               <Text style={[styles.sectionHeader, { color: palette.textSecondary }]}>
-                启用 MCP 扩展
+                {t('mcp.enable')}
               </Text>
               <BentoCard padding={0} radius={Radii.card} contentStyle={styles.mcpListInner}>
                 {mcpServers.map((srv) => {
@@ -394,7 +397,7 @@ export default function NewAssistantScreen() {
             style={styles.submitWrap}
           >
             <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
-              <Text style={styles.submitText}>{saving ? '创建中…' : '创建并开始聊天'}</Text>
+              <Text style={styles.submitText}>{saving ? t('assistant.creating') : t('assistant.createAndChat')}</Text>
             </View>
           </JellyPressable>
         </ScrollView>

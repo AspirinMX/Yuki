@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import {
   Pressable,
   type GestureResponderEvent,
+  type PressableProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
@@ -17,7 +18,8 @@ import { SPRING_JELLY_PRESS, SPRING_JELLY_SQUISH } from '@/theme/motion';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-interface JellyPressableProps {
+interface JellyPressableProps
+  extends Pick<PressableProps, 'accessibilityLabel' | 'accessibilityRole' | 'accessibilityState'> {
   children: ReactNode;
   onPress?: (event: GestureResponderEvent) => void;
   onLongPress?: (event: GestureResponderEvent) => void;
@@ -38,6 +40,9 @@ export function JellyPressable({
   haptic = 'light',
   style,
   hitSlop,
+  accessibilityLabel,
+  accessibilityRole,
+  accessibilityState,
 }: JellyPressableProps) {
   const reducedMotion = useReducedMotion();
   const scaleX = useSharedValue(1);
@@ -96,6 +101,9 @@ export function JellyPressable({
 
   return (
     <AnimatedPressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
       disabled={disabled}
       hitSlop={hitSlop}
       onPressIn={handlePressIn}

@@ -7,28 +7,27 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
-import {
-  DEFAULT_INTEREST_CARDS,
-  mergeServerInterests,
-  resolveInterestColors,
-  type InterestCardItem,
-} from '@/lib/constants/interests';
+import { getInterestCards, resolveInterestColors } from '@/lib/constants/interests';
 import { hapticConfirm, hapticSegment } from '@/lib/haptics';
+import type { InterestTopic } from '@/lib/types/api';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const CARD_RADIUS = 22;
 const CARD_PAD = 14;
 const ICON_RADIUS = concentric(CARD_RADIUS, CARD_PAD);
 
 export default function InterestOnboardingScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, updateProfile } = useAuth();
 
-  const [topics, setTopics] = useState<InterestCardItem[]>(() => [...DEFAULT_INTEREST_CARDS]);
+  const [remoteTopics, setRemoteTopics] = useState<InterestTopic[]>([]);
+  const topics = getInterestCards(remoteTopics, t);
   const [selected, setSelected] = useState<string[]>(() => user?.settings?.interests ?? []);
   const [saving, setSaving] = useState(false);
 
@@ -38,7 +37,7 @@ export default function InterestOnboardingScreen() {
       .listInterests()
       .then((res) => {
         if (active && res.items?.length) {
-          setTopics(mergeServerInterests(res.items));
+          setRemoteTopics(res.items);
         }
       })
       .catch(() => undefined);
@@ -89,9 +88,9 @@ export default function InterestOnboardingScreen() {
           ]}
         >
           <View style={styles.headerBlock}>
-            <Text style={[styles.title, { color: palette.text }]}>你平时喜欢看些什么？</Text>
+            <Text style={[styles.title, { color: palette.text }]}>{t('onboarding.title')}</Text>
             <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
-              选几个感兴趣的话题，好友刷到新鲜好玩的内容时会顺手发给你
+              {t('onboarding.description')}
             </Text>
           </View>
 
@@ -196,10 +195,10 @@ export default function InterestOnboardingScreen() {
             <View style={[styles.primaryBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.primaryBtnText}>
                 {saving
-                  ? '保存中…'
+                  ? t('common.saving')
                   : count > 0
-                    ? `选好了（${count} 项），开始聊天`
-                    : '直接开始聊天'}
+                    ? t('onboarding.startSelected', { count })
+                    : t('onboarding.start')}
               </Text>
             </View>
           </JellyPressable>
@@ -210,7 +209,7 @@ export default function InterestOnboardingScreen() {
               onPress={() => void handleFinish(true)}
               style={styles.skipBtn}
             >
-              <Text style={[styles.skipText, { color: palette.textSecondary }]}>先跳过</Text>
+              <Text style={[styles.skipText, { color: palette.textSecondary }]}>{t('onboarding.skip')}</Text>
             </JellyPressable>
           ) : null}
         </View>

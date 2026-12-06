@@ -12,6 +12,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { hapticSegment, hapticWheelTick } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const ITEM_HEIGHT = 42;
 const VISIBLE_ROWS = 5;
@@ -171,6 +172,7 @@ interface WheelTimePickerProps {
 }
 
 export function WheelTimePicker({ hour, minute, onChange }: WheelTimePickerProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
 
   return (
@@ -185,7 +187,7 @@ export function WheelTimePicker({ hour, minute, onChange }: WheelTimePickerProps
         <WheelColumn
           values={HOURS}
           value={hour}
-          unitLabel="时"
+          unitLabel={t('calendar.hour')}
           onChange={(nextH) => onChange(nextH, minute)}
         />
 
@@ -196,7 +198,7 @@ export function WheelTimePicker({ hour, minute, onChange }: WheelTimePickerProps
         <WheelColumn
           values={MINUTES}
           value={minute}
-          unitLabel="分"
+          unitLabel={t('calendar.minute')}
           onChange={(nextM) => onChange(hour, nextM)}
         />
       </View>

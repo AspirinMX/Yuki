@@ -25,11 +25,14 @@ import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   buildCronExpression,
-  formatChineseDate,
+  formatDayWithWeekday,
   formatIntervalLabel,
+  formatWeekday,
+  formatWeeklySchedule,
+  getSchedulePresets,
   parseCronToPicker,
   parseDateKey,
-  SCHEDULE_PRESETS,
+  WEEKDAYS_MONDAY_FIRST,
   type ScheduleFrequency,
   type SchedulePreset,
 } from '@/lib/formatters/chat';
@@ -37,29 +40,15 @@ import type { AssistantSchedule } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
+import type { TranslationKey } from '@/lib/i18n';
 
 const CARD_PAD = 14;
 const CARD_INNER_RADIUS = concentric(Radii.card, CARD_PAD);
 
-const FREQ_OPTIONS: readonly { value: ScheduleFrequency; label: string }[] = [
-  { value: 'daily', label: '每天' },
-  { value: 'weekly', label: '每周' },
-  { value: 'monthly', label: '每月' },
-  { value: 'interval', label: '间隔' },
-  { value: 'once', label: '单次' },
-];
+const FREQUENCIES = ['daily', 'weekly', 'monthly', 'interval', 'once'] as const;
 
 const MIN_INTERVAL_MINUTES = 10;
-
-const WEEKDAYS = [
-  { day: 1, label: '一' },
-  { day: 2, label: '二' },
-  { day: 3, label: '三' },
-  { day: 4, label: '四' },
-  { day: 5, label: '五' },
-  { day: 6, label: '六' },
-  { day: 0, label: '日' },
-];
 
 function defaultFutureDate(preferred?: Date | null): Date {
   const now = new Date();
@@ -73,6 +62,7 @@ function defaultFutureDate(preferred?: Date | null): Date {
 }
 
 export default function ScheduleEditorScreen() {
+  const { t, locale } = useAppTranslation();
   const params = useLocalSearchParams<{
     scheduleId?: string;
     assistantId?: string;
@@ -99,10 +89,8 @@ export default function ScheduleEditorScreen() {
     [assistants],
   );
 
-  const initialPreset = useMemo(
-    () => (presetId ? (SCHEDULE_PRESETS.find((p) => p.id === presetId) ?? null) : null),
-    [presetId],
-  );
+  const presets = getSchedulePresets(t);
+  const initialPreset = presets.find((preset) => preset.id === presetId);
   const parsedDateParam = useMemo(() => parseDateKey(dateParam), [dateParam]);
 
   const [editing, setEditing] = useState<AssistantSchedule | null>(null);
@@ -126,7 +114,7 @@ export default function ScheduleEditorScreen() {
   );
   const [onceDate, setOnceDate] = useState<Date>(() => defaultFutureDate(parsedDateParam));
   const [intervalMinutes, setIntervalMinutes] = useState(30);
-  const [formError, setFormError] = useState('');
+  const [formError, setFormError] = useState<TranslationKey | ApiError | null>(null);
   const [saving, setSaving] = useState(false);
 
   const minSelectableDate = useMemo(() => {
@@ -144,7 +132,7 @@ export default function ScheduleEditorScreen() {
         if (!active) return;
         const found = (res.items ?? []).find((s) => s.id === scheduleId);
         if (!found) {
-          setFormError('未找到该定时任务');
+          setFormError('schedule.notFound');
           return;
         }
         setEditing(found);
@@ -172,7 +160,7 @@ export default function ScheduleEditorScreen() {
         }
       })
       .catch(() => {
-        if (active) setFormError('加载定时任务失败');
+        if (active) setFormError('schedule.loadFailed');
       })
       .finally(() => {
         if (active) setLoadingExisting(false);
@@ -198,7 +186,7 @@ export default function ScheduleEditorScreen() {
     if (preset.weekdays) {
       setWeekdays(preset.weekdays);
     }
-    setFormError('');
+    setFormError(null);
   };
 
   const toggleWeekday = (day: number) => {
@@ -213,36 +201,32 @@ export default function ScheduleEditorScreen() {
   const scheduleSummary = useMemo(() => {
     const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
     if (frequency === 'once') {
-      return `${formatChineseDate(onceDate)} ${hhmm}`;
+      return `${formatDayWithWeekday(onceDate, locale)} ${hhmm}`;
     }
     if (frequency === 'interval') {
-      return `每 ${formatIntervalLabel(intervalMinutes)}`;
+      return t('schedule.everyInterval', { interval: formatIntervalLabel(intervalMinutes, t) });
     }
     if (frequency === 'daily') {
-      return `每天 ${hhmm}`;
+      return t('schedule.everyDay', { time: hhmm });
     }
     if (frequency === 'monthly') {
-      return `每月 ${dayOfMonth} 日 ${hhmm}`;
+      return t('schedule.everyMonth', { day: dayOfMonth, time: hhmm });
     }
-    const labels = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     const sorted = [...weekdays].sort((a, b) => a - b);
-    if (sorted.length === 5 && !sorted.includes(0) && !sorted.includes(6)) {
-      return `工作日 ${hhmm}`;
-    }
-    return `每${sorted.map((d) => labels[d]).join('、')} ${hhmm}`;
-  }, [dayOfMonth, frequency, hour, intervalMinutes, minute, onceDate, weekdays]);
+    return formatWeeklySchedule(sorted, hhmm, t, locale);
+  }, [dayOfMonth, frequency, hour, intervalMinutes, locale, minute, onceDate, t, weekdays]);
 
   const handleSave = async () => {
     if (saving) return;
     if (!effectiveAssistantId) {
-      setFormError('请先选择执行任务的助手');
+      setFormError('schedule.chooseAssistant');
       return;
     }
     if (!title.trim() || !prompt.trim()) {
-      setFormError('请填写任务名称和到点执行内容');
+      setFormError('schedule.nameAndPromptRequired');
       return;
     }
-    setFormError('');
+    setFormError(null);
 
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
     let cronExpr: string | undefined;
@@ -259,17 +243,17 @@ export default function ScheduleEditorScreen() {
         0,
       );
       if (target.getTime() <= Date.now() + 60_000) {
-        setFormError('单次提醒时间需晚于当前时间至少 1 分钟');
+        setFormError('schedule.oneMinuteMinimum');
         return;
       }
       runAtIso = target.toISOString();
     } else if (frequency === 'interval') {
       if (!Number.isInteger(intervalMinutes) || intervalMinutes < MIN_INTERVAL_MINUTES) {
-        setFormError('间隔至少 10 分钟');
+        setFormError('schedule.intervalMinimum');
         return;
       }
       if (intervalMinutes > 43200) {
-        setFormError('间隔最多 30 天');
+        setFormError('schedule.intervalMaximum');
         return;
       }
     } else {
@@ -303,7 +287,7 @@ export default function ScheduleEditorScreen() {
       }
       router.back();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : '保存失败，请稍后重试');
+      setFormError(err instanceof ApiError ? err : 'common.saveFailed');
     } finally {
       setSaving(false);
     }
@@ -332,7 +316,7 @@ export default function ScheduleEditorScreen() {
         contentStyle={styles.titlePill}
       >
         <Text style={[styles.titlePillText, { color: palette.text }]}>
-          {scheduleId ? '编辑定时任务' : '新建定时任务'}
+          {scheduleId ? t('schedule.edit') : t('schedule.new')}
         </Text>
       </LiquidGlassSurface>
 
@@ -377,7 +361,7 @@ export default function ScheduleEditorScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.presetStrip}
               >
-                {SCHEDULE_PRESETS.map((preset) => {
+                {presets.map((preset) => {
                   const active = title === preset.name;
                   return (
                     <JellyPressable
@@ -413,7 +397,7 @@ export default function ScheduleEditorScreen() {
             <BentoCard padding={CARD_PAD} contentStyle={styles.scheduleCardStack}>
               <View style={styles.summaryRow}>
                 <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
-                  触发时间
+                  {t('schedule.time')}
                 </Text>
                 <Text style={[styles.summaryValue, { color: palette.accent }]}>
                   {scheduleSummary}
@@ -423,7 +407,7 @@ export default function ScheduleEditorScreen() {
               {frequency === 'interval' ? (
                 <View style={styles.intervalRow}>
                   <Text style={[styles.sectionLabel, { color: palette.textSecondary }]}>
-                    执行间隔
+                    {t('schedule.interval')}
                   </Text>
                   <View style={styles.intervalValueRow}>
                     <AppTextInput
@@ -437,7 +421,7 @@ export default function ScheduleEditorScreen() {
                       style={[styles.intervalInput, { color: palette.text }]}
                     />
                     <Text style={[styles.intervalUnit, { color: palette.textSecondary }]}>
-                      分钟
+                      {t('schedule.minutes')}
                     </Text>
                   </View>
                 </View>
@@ -454,7 +438,7 @@ export default function ScheduleEditorScreen() {
 
               {allowFrequencySwitch ? (
                 <SegmentedPills
-                  options={FREQ_OPTIONS}
+                  options={FREQUENCIES.map((value) => ({ value, label: t(`schedule.frequency.${value}`) }))}
                   value={frequency}
                   onChange={setFrequency}
                   outerRadius={CARD_INNER_RADIUS}
@@ -463,10 +447,10 @@ export default function ScheduleEditorScreen() {
 
               {frequency === 'weekly' ? (
                 <View style={styles.weekRow}>
-                  {WEEKDAYS.map((w) => {
-                    const active = weekdays.includes(w.day);
+                  {WEEKDAYS_MONDAY_FIRST.map((day) => {
+                    const active = weekdays.includes(day);
                     return (
-                      <JellyPressable key={w.day} compact onPress={() => toggleWeekday(w.day)}>
+                      <JellyPressable key={day} compact onPress={() => toggleWeekday(day)}>
                         <View
                           key={active ? 'on' : 'off'}
                           style={[
@@ -480,7 +464,7 @@ export default function ScheduleEditorScreen() {
                               { color: active ? '#FFFFFF' : palette.text },
                             ]}
                           >
-                            {w.label}
+                            {formatWeekday(day, true, locale)}
                           </Text>
                         </View>
                       </JellyPressable>
@@ -509,7 +493,7 @@ export default function ScheduleEditorScreen() {
             {showAssistantPicker ? (
               <View style={styles.sectionGroup}>
                 <Text style={[styles.groupTitle, { color: palette.textSecondary }]}>
-                  执行助手
+                  {t('schedule.assistant')}
                 </Text>
                 <ScrollView
                   horizontal
@@ -554,14 +538,14 @@ export default function ScheduleEditorScreen() {
             {/* 扁平 Inset Grouped 任务内容卡 */}
             <BentoCard padding={0} radius={Radii.card}>
               <GroupedInputRow
-                label="任务名称"
-                placeholder="如 每日早报、提醒喝水"
+                label={t('schedule.name')}
+                placeholder={t('schedule.nameHint')}
                 value={title}
                 onChangeText={setTitle}
               />
               <GroupedInputRow
-                label="到点做什么"
-                placeholder="如 总结今天值得关注的新闻发给我"
+                label={t('schedule.prompt')}
+                placeholder={t('schedule.promptHint')}
                 multiline
                 value={prompt}
                 onChangeText={setPrompt}
@@ -570,7 +554,9 @@ export default function ScheduleEditorScreen() {
             </BentoCard>
 
             {formError ? (
-              <Text style={[styles.errorText, { color: palette.danger }]}>{formError}</Text>
+              <Text style={[styles.errorText, { color: palette.danger }]}>
+                {typeof formError === 'string' ? t(formError) : formError.message}
+              </Text>
             ) : null}
 
             <JellyPressable
@@ -580,7 +566,7 @@ export default function ScheduleEditorScreen() {
             >
               <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
                 <Text style={styles.saveBtnText}>
-                  {saving ? '保存中…' : scheduleId ? '保存修改' : '保存定时任务'}
+                  {saving ? t('common.saving') : scheduleId ? t('schedule.saveChanges') : t('schedule.save')}
                 </Text>
               </View>
             </JellyPressable>

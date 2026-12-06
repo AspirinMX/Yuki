@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { translateClientError, type BackendErrorBody } from '@/lib/api/error-map';
 import type { AuthTokens, User } from '@/lib/types/api';
+import { translate as t } from '@/lib/i18n';
 
 const KEY_ACCESS = 'yuki_client_access_token';
 const KEY_REFRESH = 'yuki_client_refresh_token';
@@ -36,22 +37,22 @@ export function normalizeApiBaseUrl(
 ): { ok: true; url: string } | { ok: false; error: string } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { ok: false, error: '请输入服务器地址' };
+    return { ok: false, error: t('error.serverRequired') };
   }
   if (!/^https?:\/\//i.test(trimmed)) {
-    return { ok: false, error: '请以 https:// 或 http:// 开头' };
+    return { ok: false, error: t('error.serverScheme') };
   }
   try {
     const parsed = new URL(trimmed);
     if (!parsed.hostname) {
-      return { ok: false, error: '服务器地址格式不正确' };
+      return { ok: false, error: t('error.serverInvalid') };
     }
     const cleanPath = parsed.pathname
       .replace(/\/+$/, '')
       .replace(/\/api\/v1$/i, '');
     return { ok: true, url: `${parsed.origin}${cleanPath}` };
   } catch {
-    return { ok: false, error: '服务器地址格式不正确' };
+    return { ok: false, error: t('error.serverInvalid') };
   }
 }
 
@@ -123,7 +124,7 @@ export async function testApiConnection(
       signal: controller.signal,
     });
     if (!res.ok) {
-      return { ok: false, error: '该地址响应异常，请确认是否为有效的 Yuki 服务' };
+      return { ok: false, error: t('error.serverUnexpected') };
     }
     return {
       ok: true,
@@ -132,9 +133,9 @@ export async function testApiConnection(
     };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      return { ok: false, error: '连接超时，请检查地址与网络' };
+      return { ok: false, error: t('error.serverTimeout') };
     }
-    return { ok: false, error: '无法连接到该服务地址，请检查网络或地址是否正确' };
+    return { ok: false, error: t('error.serverUnreachable') };
   } finally {
     clearTimeout(timer);
   }
@@ -316,7 +317,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     res = await perform(token);
   } catch {
-    throw new ApiError(0, '无法连接网络，请检查网络连接');
+    throw new ApiError(0, t('error.offline'));
   }
 
   if (auth && res.status === 401) {
@@ -326,7 +327,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       try {
         res = await perform(token);
       } catch {
-        throw new ApiError(0, '无法连接网络，请检查网络连接');
+        throw new ApiError(0, t('error.offline'));
       }
     }
   }

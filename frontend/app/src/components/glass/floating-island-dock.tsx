@@ -13,6 +13,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { hapticSegment, hapticTap } from '@/lib/haptics';
+import { useAppTranslation } from '@/lib/i18n/provider';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Typography } from '@/theme/tokens';
@@ -21,15 +22,15 @@ export type MainTabKey = 'index' | 'schedules' | 'profile';
 
 interface TabItemDef {
   key: MainTabKey;
-  label: string;
+  label: 'tabs.messages' | 'tabs.schedules' | 'tabs.profile';
   icon: AppIconName;
   activeIcon: AppIconName;
 }
 
 const TAB_ITEMS: readonly TabItemDef[] = [
-  { key: 'index', label: '消息', icon: 'chat', activeIcon: 'chat-filled' },
-  { key: 'schedules', label: '定时', icon: 'clock', activeIcon: 'clock-filled' },
-  { key: 'profile', label: '我的', icon: 'person', activeIcon: 'person-filled' },
+  { key: 'index', label: 'tabs.messages', icon: 'chat', activeIcon: 'chat-filled' },
+  { key: 'schedules', label: 'tabs.schedules', icon: 'clock', activeIcon: 'clock-filled' },
+  { key: 'profile', label: 'tabs.profile', icon: 'person', activeIcon: 'person-filled' },
 ];
 
 const ITEM_WIDTH = 94;
@@ -51,6 +52,7 @@ export function FloatingIslandDock({
   totalUnread = 0,
   onSelect,
 }: FloatingIslandDockProps) {
+  const { t } = useAppTranslation();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
 
@@ -223,7 +225,7 @@ export function FloatingIslandDock({
                       },
                     ]}
                   >
-                    {item.label}
+                    {t(item.label)}
                   </Text>
                 </Pressable>
               );

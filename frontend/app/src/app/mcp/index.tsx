@@ -29,6 +29,7 @@ import { hapticToggle } from '@/lib/haptics';
 import type { MCPServer, ToolSpec } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const CARD_PAD = 14;
 const SRV_ICON_RADIUS = concentric(Radii.card, CARD_PAD);
@@ -41,6 +42,7 @@ function slugifyServerName(name: string): string {
 }
 
 export default function MCPServersScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -134,12 +136,12 @@ export default function MCPServersScreen() {
 
   const handleSave = async () => {
     if (!name.trim() || !endpoint.trim()) {
-      setFormError('请填写扩展名称和服务地址');
+      setFormError(t('mcp.required'));
       return;
     }
     const trimmedUrl = endpoint.trim();
     if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) {
-      setFormError('服务地址需以 http:// 或 https:// 开头');
+      setFormError(t('mcp.urlScheme'));
       return;
     }
 
@@ -174,7 +176,7 @@ export default function MCPServersScreen() {
       setEditorOpen(false);
       await loadData();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : '保存失败，请检查地址后重试');
+      setFormError(err instanceof ApiError ? err.message : t('mcp.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -218,7 +220,7 @@ export default function MCPServersScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>自定义 MCP</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('mcp.custom')}</Text>
       </LiquidGlassSurface>
 
       <JellyPressable compact onPress={openCreate}>
@@ -261,10 +263,10 @@ export default function MCPServersScreen() {
             <View style={[styles.emptyIcon, { backgroundColor: palette.purpleSoft }]}>
               <AppIcon name="extension" size={26} color={palette.purple} />
             </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>还没有 MCP 扩展</Text>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('mcp.empty')}</Text>
             <JellyPressable onPress={openCreate}>
               <View style={[styles.emptyBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.emptyBtnText}>添加 MCP 扩展</Text>
+                <Text style={styles.emptyBtnText}>{t('mcp.add')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -285,7 +287,7 @@ export default function MCPServersScreen() {
                       style={[styles.swipeDeleteBtn, { backgroundColor: palette.danger }]}
                     >
                       <AppIcon name="trash" size={19} color="#FFFFFF" />
-                      <Text style={styles.swipeDeleteText}>删除</Text>
+                      <Text style={styles.swipeDeleteText}>{t('common.delete')}</Text>
                     </Pressable>
                   )}
                 >
@@ -308,7 +310,7 @@ export default function MCPServersScreen() {
                             >
                               <AppIcon name="lock" size={11} color={palette.success} />
                               <Text style={[styles.authTagText, { color: palette.success }]}>
-                                已授权
+                                {t('mcp.authorized')}
                               </Text>
                             </View>
                           ) : null}
@@ -361,18 +363,18 @@ export default function MCPServersScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[styles.modalTitle, { color: palette.text }]}>
-            {editing ? '编辑 MCP 扩展' : '添加 MCP 扩展'}
+            {editing ? t('mcp.edit') : t('mcp.add')}
           </Text>
 
           <GlassInput
-            label="名称"
-            placeholder="如 Notion、个人日历"
+            label={t('common.name')}
+            placeholder={t('mcp.nameHint')}
             value={name}
             onChangeText={setName}
           />
 
           <GlassInput
-            label="服务地址"
+            label={t('mcp.url')}
             placeholder="https://example.com/mcp"
             autoCapitalize="none"
             autoCorrect={false}
@@ -382,8 +384,8 @@ export default function MCPServersScreen() {
           />
 
           <GlassInput
-            label="访问令牌"
-            placeholder={editing?.has_auth ? '留空保持原有密钥' : '选填，将加密保存'}
+            label={t('mcp.token')}
+            placeholder={editing?.has_auth ? t('mcp.keepSecret') : t('mcp.secretHint')}
             secureTextEntry
             autoCapitalize="none"
             value={bearerToken}
@@ -393,8 +395,8 @@ export default function MCPServersScreen() {
           <View style={styles.customHeaderRow}>
             <View style={styles.flexOne}>
               <GlassInput
-                label="自定义请求头"
-                placeholder="如 X-API-Key"
+                label={t('mcp.header')}
+                placeholder={t('mcp.headerHint')}
                 autoCapitalize="none"
                 value={customHeaderKey}
                 onChangeText={setCustomHeaderKey}
@@ -402,8 +404,8 @@ export default function MCPServersScreen() {
             </View>
             <View style={styles.flexOne}>
               <GlassInput
-                label="值"
-                placeholder="选填"
+                label={t('mcp.headerValue')}
+                placeholder={t('common.optional')}
                 secureTextEntry
                 autoCapitalize="none"
                 value={customHeaderVal}
@@ -418,7 +420,7 @@ export default function MCPServersScreen() {
 
           <JellyPressable onPress={() => void handleSave()} disabled={saving} haptic="medium">
             <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
-              <Text style={styles.saveBtnText}>{saving ? '保存中…' : '保存'}</Text>
+              <Text style={styles.saveBtnText}>{saving ? t('common.saving') : t('common.save')}</Text>
             </View>
           </JellyPressable>
         </ScrollView>
@@ -426,9 +428,9 @@ export default function MCPServersScreen() {
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
-        title={deleteTarget ? `删除「${deleteTarget.name}」` : '删除 MCP 扩展'}
-        message="删除后已绑定该扩展的助手将无法再调用它的能力。"
-        confirmText="删除"
+        title={deleteTarget ? t('common.deleteNamed', { name: deleteTarget.name }) : t('mcp.delete')}
+        message={t('mcp.deleteMessage')}
+        confirmText={t('common.delete')}
         loading={deleting}
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteTarget(null)}

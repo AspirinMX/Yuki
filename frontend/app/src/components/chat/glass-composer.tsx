@@ -26,6 +26,7 @@ import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 // 同心圆角几何推导（无边框悬浮岛）：
 // 1. 底部输入岛：按钮直径 36 (R=18)，均匀内边距 6 -> R_outer = 18 + 6 = 24
@@ -68,6 +69,7 @@ export function GlassComposer({
   onOpenSchedules,
   onError,
 }: GlassComposerProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -107,7 +109,7 @@ export function GlassComposer({
       ]);
     } catch (err) {
       hapticReject();
-      onError?.(err instanceof ApiError ? err.message : '附件上传失败，请稍后重试');
+      onError?.(err instanceof ApiError ? err.message : t('chat.attachmentFailed'));
     } finally {
       setActiveUploads((count) => count - 1);
     }
@@ -119,7 +121,7 @@ export function GlassComposer({
       if (fromCamera) {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
-          onError?.('需要相机权限才能拍照');
+          onError?.(t('chat.cameraPermission'));
           return;
         }
         const res = await ImagePicker.launchCameraAsync({ quality: 1 });
@@ -149,7 +151,7 @@ export function GlassComposer({
         );
       }
     } catch {
-      onError?.('选择图片失败');
+      onError?.(t('chat.imagePickFailed'));
     }
   };
 
@@ -173,7 +175,7 @@ export function GlassComposer({
         }
       }
     } catch {
-      onError?.('选择文件失败');
+      onError?.(t('chat.filePickFailed'));
     }
   };
 
@@ -224,21 +226,21 @@ export function GlassComposer({
               <View style={[styles.trayIcon, { backgroundColor: palette.accentSoft }]}>
                 <AppIcon name="image" size={20} color={palette.accent} />
               </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>相册</Text>
+              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.photoLibrary')}</Text>
             </JellyPressable>
 
             <JellyPressable onPress={() => void handlePickImage(true)} style={styles.trayItem}>
               <View style={[styles.trayIcon, { backgroundColor: palette.successSoft }]}>
                 <AppIcon name="camera" size={20} color={palette.success} />
               </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>拍照</Text>
+              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.takePhoto')}</Text>
             </JellyPressable>
 
             <JellyPressable onPress={() => void handlePickDocument()} style={styles.trayItem}>
               <View style={[styles.trayIcon, { backgroundColor: palette.purpleSoft }]}>
                 <AppIcon name="document" size={20} color={palette.purple} />
               </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>文件</Text>
+              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.file')}</Text>
             </JellyPressable>
 
             <JellyPressable
@@ -251,7 +253,7 @@ export function GlassComposer({
               <View style={[styles.trayIcon, { backgroundColor: palette.warningSoft }]}>
                 <AppIcon name="clock" size={20} color={palette.warning} />
               </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>定提醒</Text>
+              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.remind')}</Text>
             </JellyPressable>
           </LiquidGlassSurface>
         </Animated.View>
@@ -271,13 +273,15 @@ export function GlassComposer({
             <View style={[styles.replyAccentBar, { backgroundColor: palette.accent }]} />
             <View style={styles.replyMeta}>
               <Text numberOfLines={1} style={[styles.replyLabel, { color: palette.accent }]}>
-                回复 {replyTarget.role === 'user' ? '我' : replySenderName || '助手'}
+                {t('chat.replyTo', {
+                  name: replyTarget.role === 'user' ? t('chat.me') : replySenderName || t('chat.assistant'),
+                })}
               </Text>
               <Text
                 numberOfLines={1}
                 style={[styles.replyPreview, { color: palette.textSecondary }]}
               >
-                {formatMessagePreview(replyTarget)}
+                {formatMessagePreview(replyTarget, t)}
               </Text>
             </View>
             <JellyPressable compact onPress={onCancelReply}>
@@ -362,7 +366,7 @@ export function GlassComposer({
 
         <AppTextInput
           ref={inputRef}
-          placeholder="发消息…"
+          placeholder={t('chat.placeholder')}
           placeholderTextColor={palette.textTertiary}
           multiline
           textAlignVertical="center"

@@ -27,8 +27,10 @@ import type { Assistant } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export default function ChatsScreen() {
+  const { t, locale } = useAppTranslation();
   const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -55,10 +57,10 @@ export default function ChatsScreen() {
       return (
         a.name.toLowerCase().includes(q) ||
         a.bio.toLowerCase().includes(q) ||
-        formatMessagePreview(a.last_message).toLowerCase().includes(q)
+        formatMessagePreview(a.last_message, t).toLowerCase().includes(q)
       );
     });
-  }, [assistants, query]);
+  }, [assistants, query, t]);
 
   const pinnedList = useMemo(
     () => visibleList.filter((a) => a.pinned),
@@ -91,9 +93,9 @@ export default function ChatsScreen() {
   };
 
   const renderRow = ({ item, index }: { item: Assistant; index: number }) => {
-    const liveText = formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName);
-    const preview = liveText || formatMessagePreview(item.last_message);
-    const timeText = formatRelativeTime(item.last_message_at ?? item.updated_at);
+    const liveText = formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName, t);
+    const preview = liveText || formatMessagePreview(item.last_message, t);
+    const timeText = formatRelativeTime(item.last_message_at ?? item.updated_at, t, locale);
     const isBusy = Boolean(liveText);
     const isFirst = index === 0;
     const isLast = index === visibleList.length - 1;
@@ -120,7 +122,7 @@ export default function ChatsScreen() {
               style={[styles.swipeBtn, { backgroundColor: palette.accent }]}
             >
               <AppIcon name={item.pinned ? 'pin-filled' : 'pin'} size={19} color="#FFFFFF" />
-              <Text style={styles.swipeBtnText}>{item.pinned ? '取消置顶' : '置顶'}</Text>
+              <Text style={styles.swipeBtnText}>{item.pinned ? t('chats.unpin') : t('chats.pin')}</Text>
             </Pressable>
           )}
           renderRightActions={(_progress, _translation, swipeable) => (
@@ -136,7 +138,7 @@ export default function ChatsScreen() {
                 style={[styles.swipeBtn, { backgroundColor: palette.warning }]}
               >
                 <AppIcon name="clock" size={19} color="#FFFFFF" />
-                <Text style={styles.swipeBtnText}>定时</Text>
+                <Text style={styles.swipeBtnText}>{t('tabs.schedules')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => {
@@ -146,7 +148,7 @@ export default function ChatsScreen() {
                 style={[styles.swipeBtn, { backgroundColor: palette.danger }]}
               >
                 <AppIcon name="trash" size={19} color="#FFFFFF" />
-                <Text style={styles.swipeBtnText}>删除</Text>
+                <Text style={styles.swipeBtnText}>{t('common.delete')}</Text>
               </Pressable>
             </View>
           )}
@@ -211,10 +213,10 @@ export default function ChatsScreen() {
     <View style={styles.headerContainer}>
       <View style={styles.topRow}>
         <View style={styles.titleCluster}>
-          <Text style={[styles.screenTitle, { color: palette.text }]}>消息</Text>
+          <Text style={[styles.screenTitle, { color: palette.text }]}>{t('tabs.messages')}</Text>
           {wsState === 'reconnecting' ? (
             <View style={[styles.statusChip, { backgroundColor: palette.warningSoft }]}>
-              <Text style={[styles.statusChipText, { color: palette.warning }]}>重连中…</Text>
+              <Text style={[styles.statusChipText, { color: palette.warning }]}>{t('chats.reconnecting')}</Text>
             </View>
           ) : null}
         </View>
@@ -229,7 +231,7 @@ export default function ChatsScreen() {
       <View style={[styles.searchBox, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="search" size={17} color={palette.textTertiary} />
         <AppTextInput
-          placeholder="搜索联系人或消息"
+          placeholder={t('chats.search')}
           placeholderTextColor={palette.textTertiary}
           textAlignVertical="center"
           value={query}
@@ -251,7 +253,7 @@ export default function ChatsScreen() {
         >
           {pinnedList.map((item) => {
             const busy = Boolean(
-              formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName),
+              formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName, t),
             );
             return (
               <JellyPressable
@@ -318,12 +320,12 @@ export default function ChatsScreen() {
                 <AppIcon name="chat-filled" size={28} color={palette.accent} />
               </View>
               <Text style={[styles.emptyTitle, { color: palette.text }]}>
-                {query ? '未找到匹配的助手' : '还没有对话'}
+                {query ? t('chats.noMatches') : t('chats.empty')}
               </Text>
               {!query ? (
                 <JellyPressable onPress={() => router.push('/assistant/new')}>
                   <View style={[styles.emptyPrimaryBtn, { backgroundColor: palette.accent }]}>
-                    <Text style={styles.emptyPrimaryText}>创建第一位助手</Text>
+                    <Text style={styles.emptyPrimaryText}>{t('chats.createFirst')}</Text>
                   </View>
                 </JellyPressable>
               ) : null}
@@ -349,7 +351,7 @@ export default function ChatsScreen() {
                   color={palette.accent}
                 />
                 <Text style={[styles.sheetRowText, { color: palette.text }]}>
-                  {menuTarget.pinned ? '取消置顶' : '置顶聊天'}
+                  {menuTarget.pinned ? t('chats.unpin') : t('chats.pinChat')}
                 </Text>
               </View>
             </JellyPressable>
@@ -363,7 +365,7 @@ export default function ChatsScreen() {
             >
               <View style={styles.sheetRow}>
                 <AppIcon name="clock" size={19} color={palette.warning} />
-                <Text style={[styles.sheetRowText, { color: palette.text }]}>定时任务</Text>
+                <Text style={[styles.sheetRowText, { color: palette.text }]}>{t('schedule.title')}</Text>
               </View>
             </JellyPressable>
 
@@ -376,7 +378,7 @@ export default function ChatsScreen() {
             >
               <View style={styles.sheetRow}>
                 <AppIcon name="person" size={19} color={palette.text} />
-                <Text style={[styles.sheetRowText, { color: palette.text }]}>助手资料</Text>
+                <Text style={[styles.sheetRowText, { color: palette.text }]}>{t('assistant.details')}</Text>
               </View>
             </JellyPressable>
 
@@ -389,7 +391,7 @@ export default function ChatsScreen() {
             >
               <View style={styles.sheetRow}>
                 <AppIcon name="trash" size={19} color={palette.danger} />
-                <Text style={[styles.sheetRowText, { color: palette.danger }]}>删除助手</Text>
+                <Text style={[styles.sheetRowText, { color: palette.danger }]}>{t('assistant.delete')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -398,9 +400,9 @@ export default function ChatsScreen() {
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
-        title={deleteTarget ? `删除 ${deleteTarget.name}` : '删除助手'}
-        message="删除后将无法访问该助手和聊天记录，定时任务也会停止。"
-        confirmText="删除"
+        title={deleteTarget ? t('common.deleteNamed', { name: deleteTarget.name }) : t('assistant.delete')}
+        message={t('assistant.deleteMessage')}
+        confirmText={t('common.delete')}
         loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}

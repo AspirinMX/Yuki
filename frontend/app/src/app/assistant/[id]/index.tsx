@@ -26,11 +26,13 @@ import type { MCPServer } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const CARD_PAD = 14;
 const TILE_ICON_RADIUS = concentric(Radii.card, CARD_PAD);
 
 export default function AssistantDetailScreen() {
+  const { t } = useAppTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
@@ -147,7 +149,7 @@ export default function AssistantDetailScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>助手资料</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('assistant.details')}</Text>
       </LiquidGlassSurface>
 
       <JellyPressable
@@ -208,7 +210,7 @@ export default function AssistantDetailScreen() {
               }
             >
               <AppIcon name="chat-filled" size={20} color={palette.accent} />
-              <Text style={[styles.quickLabel, { color: palette.accent }]}>发消息</Text>
+              <Text style={[styles.quickLabel, { color: palette.accent }]}>{t('assistant.send')}</Text>
             </BentoCard>
 
             <BentoCard
@@ -229,7 +231,7 @@ export default function AssistantDetailScreen() {
                   { color: assistant.pinned ? palette.accent : palette.text },
                 ]}
               >
-                {assistant.pinned ? '已置顶' : '置顶'}
+                {assistant.pinned ? t('chats.pinned') : t('chats.pin')}
               </Text>
             </BentoCard>
 
@@ -243,7 +245,7 @@ export default function AssistantDetailScreen() {
               }
             >
               <AppIcon name="edit" size={20} color={palette.text} />
-              <Text style={[styles.quickLabel, { color: palette.text }]}>设定</Text>
+              <Text style={[styles.quickLabel, { color: palette.text }]}>{t('assistant.settings')}</Text>
             </BentoCard>
           </View>
 
@@ -265,7 +267,7 @@ export default function AssistantDetailScreen() {
                 </View>
                 <View>
                   <Text style={[styles.tileMetric, { color: palette.text }]}>{scheduleCount}</Text>
-                  <Text style={[styles.tileTitle, { color: palette.textSecondary }]}>定时任务</Text>
+                  <Text style={[styles.tileTitle, { color: palette.textSecondary }]}>{t('schedule.title')}</Text>
                 </View>
               </BentoCard>
             </View>
@@ -283,7 +285,7 @@ export default function AssistantDetailScreen() {
                   <Text style={[styles.tileMetric, { color: palette.text }]}>
                     {boundMcpIds.length}
                   </Text>
-                  <Text style={[styles.tileTitle, { color: palette.textSecondary }]}>MCP 扩展</Text>
+                  <Text style={[styles.tileTitle, { color: palette.textSecondary }]}>{t('mcp.extensions')}</Text>
                 </View>
               </BentoCard>
             </View>
@@ -304,7 +306,7 @@ export default function AssistantDetailScreen() {
                     thumbColor="#FFFFFF"
                   />
                 </View>
-                <Text style={[styles.tileTitleStrong, { color: palette.text }]}>联网搜索</Text>
+                <Text style={[styles.tileTitleStrong, { color: palette.text }]}>{t('assistant.webSearch')}</Text>
               </BentoCard>
             </View>
 
@@ -323,7 +325,7 @@ export default function AssistantDetailScreen() {
                   <AppIcon name="brain" size={20} color={palette.success} />
                 </View>
                 <View style={styles.memoryFooter}>
-                  <Text style={[styles.tileTitleStrong, { color: palette.text }]}>助手记忆</Text>
+                  <Text style={[styles.tileTitleStrong, { color: palette.text }]}>{t('assistant.memory')}</Text>
                   <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
                 </View>
               </BentoCard>
@@ -335,7 +337,7 @@ export default function AssistantDetailScreen() {
             <JellyPressable onPress={() => setDeleteOpen(true)}>
               <View style={styles.actionRow}>
                 <AppIcon name="trash" size={18} color={palette.danger} />
-                <Text style={[styles.actionRowText, { color: palette.danger }]}>删除助手</Text>
+                <Text style={[styles.actionRowText, { color: palette.danger }]}>{t('assistant.delete')}</Text>
               </View>
             </JellyPressable>
           </BentoCard>
@@ -348,12 +350,12 @@ export default function AssistantDetailScreen() {
         position="bottom"
       >
         <View style={styles.sheetBox}>
-          <Text style={[styles.sheetTitle, { color: palette.text }]}>MCP 扩展</Text>
+          <Text style={[styles.sheetTitle, { color: palette.text }]}>{t('mcp.extensions')}</Text>
 
           {enabledMcpServers.length === 0 ? (
             <View style={styles.emptyMcp}>
               <Text style={[styles.emptyMcpText, { color: palette.textSecondary }]}>
-                尚未添加可用的 MCP 扩展
+                {t('mcp.noneAvailable')}
               </Text>
               <JellyPressable
                 onPress={() => {
@@ -363,7 +365,7 @@ export default function AssistantDetailScreen() {
                 style={styles.fullWidth}
               >
                 <View style={[styles.goMcpBtn, { backgroundColor: palette.accent }]}>
-                  <Text style={styles.goMcpText}>前往添加</Text>
+                  <Text style={styles.goMcpText}>{t('mcp.goAdd')}</Text>
                 </View>
               </JellyPressable>
             </View>
@@ -405,7 +407,7 @@ export default function AssistantDetailScreen() {
               >
                 <View style={styles.manageMcpLink}>
                   <Text style={[styles.manageMcpText, { color: palette.accent }]}>
-                    管理全部 MCP 扩展
+                    {t('mcp.manageAll')}
                   </Text>
                 </View>
               </JellyPressable>
@@ -416,9 +418,9 @@ export default function AssistantDetailScreen() {
 
       <GlassConfirmModal
         visible={deleteOpen}
-        title={assistant ? `删除 ${assistant.name}` : '删除助手'}
-        message="删除后将无法访问该助手和聊天记录，定时任务也会停止。"
-        confirmText="删除"
+        title={assistant ? t('common.deleteNamed', { name: assistant.name }) : t('assistant.delete')}
+        message={t('assistant.deleteMessage')}
+        confirmText={t('common.delete')}
         loading={deleting}
         onConfirm={() => void handleDelete()}
         onCancel={() => setDeleteOpen(false)}

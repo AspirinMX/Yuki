@@ -22,6 +22,7 @@ import {
 import { hapticReject, hapticSuccess } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 type TestStatus =
   | { kind: 'idle' }
@@ -32,6 +33,7 @@ type TestStatus =
 type ServerAction = 'test' | 'save';
 
 export default function ServerConfigScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -51,7 +53,7 @@ export default function ServerConfigScreen() {
     if (result.ok) {
       hapticSuccess();
       setUrlInput(result.url);
-      setStatus({ kind: 'ok', message: `连接正常 · ${result.latencyMs} ms` });
+      setStatus({ kind: 'ok', message: t('server.connected', { latency: result.latencyMs }) });
     } else {
       hapticReject();
       setStatus({ kind: 'error', message: result.error });
@@ -68,7 +70,7 @@ export default function ServerConfigScreen() {
       hapticReject();
       setStatus({
         kind: 'error',
-        message: err instanceof Error ? err.message : '保存失败，请重试',
+        message: err instanceof Error ? err.message : t('server.saveFailed'),
       });
     } finally {
       setSaving(false);
@@ -112,7 +114,7 @@ export default function ServerConfigScreen() {
       setUrlInput(next);
       setConfirmedHttpUrl(null);
       hapticSuccess();
-      setStatus({ kind: 'ok', message: '已恢复默认服务器地址' });
+      setStatus({ kind: 'ok', message: t('server.restored') });
     } finally {
       setSaving(false);
     }
@@ -137,7 +139,7 @@ export default function ServerConfigScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.navTitle, { color: palette.text }]}>服务器地址</Text>
+        <Text style={[styles.navTitle, { color: palette.text }]}>{t('auth.serverAddress')}</Text>
       </LiquidGlassSurface>
 
       <View style={styles.navPlaceholder} />
@@ -160,7 +162,7 @@ export default function ServerConfigScreen() {
           <View style={styles.container}>
             <BentoCard padding={0} radius={Radii.card}>
               <GroupedInputRow
-                label="地址"
+                label={t('server.address')}
                 icon="globe"
                 placeholder={DEFAULT_API_BASE_URL}
                 keyboardType="url"
@@ -181,7 +183,7 @@ export default function ServerConfigScreen() {
 
             <View style={styles.hintRow}>
               <Text style={[styles.hintText, { color: palette.textTertiary }]}>
-                默认：{defaultUrl}
+                {t('server.defaultAddress', { address: defaultUrl })}
               </Text>
             </View>
 
@@ -205,7 +207,7 @@ export default function ServerConfigScreen() {
                 haptic="medium"
               >
                 <View style={[styles.primaryBtn, { backgroundColor: palette.accent }]}>
-                  <Text style={styles.primaryBtnText}>{saving ? '保存中…' : '保存'}</Text>
+                  <Text style={styles.primaryBtnText}>{saving ? t('common.saving') : t('common.save')}</Text>
                 </View>
               </JellyPressable>
 
@@ -221,7 +223,7 @@ export default function ServerConfigScreen() {
                     <AppIcon name="refresh" size={17} color={palette.accent} />
                   )}
                   <Text style={[styles.secondaryBtnText, { color: palette.accent }]}>
-                    {status.kind === 'testing' ? '正在测试连接…' : '测试连接'}
+                    {status.kind === 'testing' ? t('server.testing') : t('server.test')}
                   </Text>
                 </View>
               </JellyPressable>
@@ -233,7 +235,7 @@ export default function ServerConfigScreen() {
                   style={styles.resetBtn}
                 >
                   <Text style={[styles.resetBtnText, { color: palette.textSecondary }]}>
-                    恢复默认地址
+                    {t('server.restore')}
                   </Text>
                 </JellyPressable>
               ) : null}
@@ -243,10 +245,10 @@ export default function ServerConfigScreen() {
       </ImeAwareView>
       <GlassConfirmModal
         visible={pendingHttp !== null}
-        title="使用未加密的连接？"
-        message="此地址使用 HTTP，网络中的其他人可能看到你发送的数据。"
-        confirmText="继续使用"
-        cancelText="返回修改"
+        title={t('server.insecureTitle')}
+        message={t('server.insecureMessage')}
+        confirmText={t('server.continue')}
+        cancelText={t('server.editAddress')}
         danger={false}
         onConfirm={confirmHttp}
         onCancel={() => setPendingHttp(null)}

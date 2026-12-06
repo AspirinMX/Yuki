@@ -2,6 +2,7 @@ import { File as ExpoFile, FileMode, type FileHandle } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { ApiError, apiRequest } from '@/lib/api/client';
 import type { MediaAsset } from '@/lib/types/api';
+import { translate as t } from '@/lib/i18n';
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 const UPLOAD_ATTEMPTS = 3;
@@ -34,7 +35,7 @@ async function readPart(handle: FileHandle, length: number): Promise<ArrayBuffer
   while (offset < length) {
     const chunk = await handle.readBytes(length - offset);
     if (!chunk.byteLength) {
-      throw new ApiError(0, '本地文件读取不完整，请重新选择');
+      throw new ApiError(0, t('error.fileIncomplete'));
     }
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
@@ -62,7 +63,7 @@ async function putPart(path: string, number: number, body: Blob | ArrayBuffer): 
     const signed = await apiRequest<SignedPart>(`${path}/parts/${number}`, { method: 'POST' });
     const response = await fetch(signed.url, { method: 'PUT', headers: signed.headers, body, credentials: 'omit' });
     if (!response.ok) {
-      throw new ApiError(response.status, '附件分片上传失败，请稍后重试');
+      throw new ApiError(response.status, t('error.uploadPart'));
     }
   }, (error) => retryable(error) || (error instanceof ApiError && error.status === 403));
 }
@@ -77,7 +78,7 @@ export async function uploadMedia(file: UploadFile): Promise<MediaAsset> {
       blob = file.webFile;
       if (!blob) {
         const response = await fetch(file.uri);
-        if (!response.ok) throw new ApiError(0, '无法读取所选文件');
+        if (!response.ok) throw new ApiError(0, t('error.fileUnreadable'));
         blob = await response.blob();
       }
     } else {
@@ -85,9 +86,9 @@ export async function uploadMedia(file: UploadFile): Promise<MediaAsset> {
       handle = new ExpoFile(uri).open(FileMode.ReadOnly);
     }
     const size = blob?.size ?? handle?.size;
-    if (size == null) throw new ApiError(0, '无法读取所选文件大小');
-    if (size <= 0) throw new ApiError(400, '所选文件为空，无法上传');
-    if (size > MAX_UPLOAD_BYTES) throw new ApiError(413, '单个附件大小不能超过 2 GiB');
+    if (size == null) throw new ApiError(0, t('error.fileSizeUnreadable'));
+    if (size <= 0) throw new ApiError(400, t('error.fileEmpty'));
+    if (size > MAX_UPLOAD_BYTES) throw new ApiError(413, t('error.fileTooLarge'));
 
     const session = await apiRequest<UploadSession>('/media/uploads/init', {
       method: 'POST',
@@ -100,7 +101,7 @@ export async function uploadMedia(file: UploadFile): Promise<MediaAsset> {
     path = `/media/uploads/${session.asset.id}`;
     const partBytes = session.part_bytes;
     if (!Number.isSafeInteger(partBytes) || partBytes <= 0 || partBytes > 16 * 1024 * 1024) {
-      throw new ApiError(0, '附件上传初始化失败，请稍后重试');
+      throw new ApiError(0, t('error.uploadInit'));
     }
     for (let offset = 0, number = 1; offset < size; offset += partBytes, number += 1) {
       const end = Math.min(offset + partBytes, size);
@@ -114,7 +115,7 @@ export async function uploadMedia(file: UploadFile): Promise<MediaAsset> {
       void apiRequest<void>(path, { method: 'DELETE' }).catch(() => undefined);
     }
     if (error instanceof ApiError) throw error;
-    throw new ApiError(0, '附件上传失败，请检查网络连接后重试');
+    throw new ApiError(0, t('error.uploadNetwork'));
   } finally {
     handle?.close();
   }

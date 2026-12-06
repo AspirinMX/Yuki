@@ -21,8 +21,10 @@ import { yukiApi } from '@/lib/api/yuki';
 import type { WorkingMemoryEntry, WorkingMemorySection } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export default function AssistantMemoryScreen() {
+  const { t } = useAppTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
@@ -104,7 +106,7 @@ export default function AssistantMemoryScreen() {
         floating
         contentStyle={styles.titlePill}
       >
-        <Text style={[styles.titlePillText, { color: palette.text }]}>助手记忆</Text>
+        <Text style={[styles.titlePillText, { color: palette.text }]}>{t('assistant.memory')}</Text>
       </LiquidGlassSurface>
 
       <View style={styles.navPlaceholder} />
@@ -138,7 +140,7 @@ export default function AssistantMemoryScreen() {
             <View style={[styles.emptyIcon, { backgroundColor: palette.successSoft }]}>
               <AppIcon name="brain" size={26} color={palette.success} />
             </View>
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>暂无记住的内容</Text>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('memory.empty')}</Text>
           </View>
         ) : (
           sections.map((sec) => (
@@ -159,7 +161,7 @@ export default function AssistantMemoryScreen() {
                           style={[styles.swipeDelete, { backgroundColor: palette.danger }]}
                         >
                           <AppIcon name="trash" size={17} color="#FFFFFF" />
-                          <Text style={styles.swipeDeleteText}>移除</Text>
+                          <Text style={styles.swipeDeleteText}>{t('memory.remove')}</Text>
                         </Pressable>
                       )}
                     >
@@ -179,9 +181,9 @@ export default function AssistantMemoryScreen() {
 
       <GlassConfirmModal
         visible={deleteTarget !== null}
-        title="忘记这条记忆"
-        message="移除后助手将不再主动记住此内容。"
-        confirmText="移除"
+        title={t('memory.forget')}
+        message={t('memory.forgetMessage')}
+        confirmText={t('memory.remove')}
         loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}

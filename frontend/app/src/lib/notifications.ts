@@ -16,6 +16,7 @@ import {
 } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { yukiApi } from '@/lib/api/yuki';
+import { translate as t } from '@/lib/i18n';
 
 export const PUSH_PREF_KEY = 'yuki_app_push_enabled';
 
@@ -121,7 +122,7 @@ export function configureNotificationHandler(): void {
 export async function ensureAndroidNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await setNotificationChannelAsync('default', {
-    name: '消息通知',
+    name: t('profile.notifications'),
     importance: AndroidImportance.HIGH,
     vibrationPattern: [0, 150],
   });

@@ -5,8 +5,10 @@ import {
 } from '@/components/glass/floating-island-dock';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { useChat } from '@/stores/chat-store';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export default function TabsLayout() {
+  const { t } = useAppTranslation();
   const { totalUnread } = useChat();
   const pathname = usePathname();
   const router = useRouter();
@@ -45,9 +47,9 @@ export default function TabsLayout() {
         }}
         tabBar={() => null}
       >
-        <Tabs.Screen name="index" options={{ title: '消息' }} />
-        <Tabs.Screen name="schedules" options={{ title: '定时' }} />
-        <Tabs.Screen name="profile" options={{ title: '我的' }} />
+        <Tabs.Screen name="index" options={{ title: t('tabs.messages') }} />
+        <Tabs.Screen name="schedules" options={{ title: t('tabs.schedules') }} />
+        <Tabs.Screen name="profile" options={{ title: t('tabs.profile') }} />
       </Tabs>
     </GlassStage>
   );

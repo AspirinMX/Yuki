@@ -1,6 +1,8 @@
+import Constants from 'expo-constants';
+import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -15,12 +17,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { yukiApi } from '@/lib/api/yuki';
-import {
-  DEFAULT_INTEREST_CARDS,
-  mergeServerInterests,
-  resolveInterestColors,
-  type InterestCardItem,
-} from '@/lib/constants/interests';
+import { getInterestCards, resolveInterestColors } from '@/lib/constants/interests';
 import { hapticConfirm, hapticSegment, hapticToggle } from '@/lib/haptics';
 import {
   disablePushNotifications,
@@ -28,17 +25,25 @@ import {
   getPushEnabledPreference,
 } from '@/lib/notifications';
 import { useAuth } from '@/stores/auth-store';
+import type { InterestTopic } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tokens';
+import { APP_LANGUAGES, type AppLanguage } from '@/lib/i18n';
+import {
+  hasAndroidLanguageSettings,
+  refreshSystemLanguage,
+  useAppTranslation,
+  useLanguageSettings,
+  type LanguagePreference,
+} from '@/lib/i18n/provider';
 
 const GROUP_PAD_H = 14;
 const SEGMENT_OUTER_RADIUS = concentric(Radii.card, GROUP_PAD_H);
 
-const APPEARANCE_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
+const LANGUAGE_OPTIONS: readonly LanguagePreference[] = [
+  'system',
+  ...(Object.keys(APP_LANGUAGES) as AppLanguage[]),
 ];
 
 interface SettingsLinkRowProps {
@@ -65,7 +70,7 @@ function SettingsLinkRow({
         <View style={[styles.iconBadge, { backgroundColor: badgeColor }]}>
           <AppIcon name={icon} size={17} color="#FFFFFF" />
         </View>
-        <Text numberOfLines={1} style={[styles.rowTitle, { color: palette.text }]}>
+        <Text style={[styles.rowTitle, { color: palette.text }]}>
           {title}
         </Text>
         {value ? (
@@ -78,6 +83,8 @@ function SettingsLinkRow({
 }
 
 export default function ProfileScreen() {
+  const { t, locale } = useAppTranslation();
+  const language = useLanguageSettings();
   const { palette, preference, setPreference } = useAppTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -88,14 +95,16 @@ export default function ProfileScreen() {
   const [activeSchedulesCount, setActiveSchedulesCount] = useState(0);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [languageBusy, setLanguageBusy] = useState(false);
+  const changingLanguage = useRef(false);
 
   const [editOpen, setEditOpen] = useState(false);
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  const [interestTopics, setInterestTopics] = useState<InterestCardItem[]>(() => [
-    ...DEFAULT_INTEREST_CARDS,
-  ]);
+  const [remoteInterests, setRemoteInterests] = useState<InterestTopic[]>([]);
+  const interestTopics = getInterestCards(remoteInterests, t);
   const [interestsOpen, setInterestsOpen] = useState(false);
   const [draftInterests, setDraftInterests] = useState<string[]>([]);
   const [savingInterests, setSavingInterests] = useState(false);
@@ -103,6 +112,48 @@ export default function ProfileScreen() {
 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const appearanceOptions: { value: ThemePreference; label: string }[] = [
+    { value: 'system', label: t('common.system') },
+    { value: 'light', label: t('profile.light') },
+    { value: 'dark', label: t('profile.dark') },
+  ];
+
+  const openLanguageSettings = async () => {
+    if (!hasAndroidLanguageSettings) {
+      setLanguageOpen(true);
+      return;
+    }
+    if (changingLanguage.current) return;
+    changingLanguage.current = true;
+    try {
+      const packageName = Constants.expoConfig?.android?.package;
+      if (!packageName) throw new Error('Missing Android package name');
+      await startActivityAsync(ActivityAction.APP_LOCALE_SETTINGS, {
+        data: `package:${packageName}`,
+      });
+      refreshSystemLanguage();
+    } catch {
+      Alert.alert(t('profile.languageError'));
+    } finally {
+      changingLanguage.current = false;
+    }
+  };
+
+  const selectLanguage = async (next: LanguagePreference) => {
+    if (changingLanguage.current) return;
+    changingLanguage.current = true;
+    setLanguageBusy(true);
+    try {
+      await language.setPreference(next);
+      setLanguageOpen(false);
+    } catch {
+      Alert.alert(t('profile.languageError'));
+    } finally {
+      changingLanguage.current = false;
+      setLanguageBusy(false);
+    }
+  };
 
   useEffect(() => {
     getPushEnabledPreference()
@@ -112,7 +163,7 @@ export default function ProfileScreen() {
       .listInterests()
       .then((res) => {
         if (res.items?.length) {
-          setInterestTopics(mergeServerInterests(res.items));
+          setRemoteInterests(res.items);
         }
       })
       .catch(() => undefined);
@@ -228,7 +279,7 @@ export default function ProfileScreen() {
   const proactiveEnabled = user?.settings?.proactive_enabled ?? true;
 
   const activeAssistantsCount = assistants.filter((a) => !a.archived).length;
-  const userTitle = user?.display_name || user?.username || 'Yuki 用户';
+  const userTitle = user?.display_name || user?.username || t('profile.defaultUser');
   const userHandle = [user?.username ? `@${user.username}` : '', user?.email || '']
     .filter(Boolean)
     .join(' · ');
@@ -261,34 +312,34 @@ export default function ProfileScreen() {
         <JellyPressable compact onPress={openEditProfile} style={styles.editPillWrap}>
           <View style={[styles.editPill, { backgroundColor: palette.cardSurface }]}>
             <AppIcon name="edit" size={14} color={palette.accent} />
-            <Text style={[styles.editPillText, { color: palette.accent }]}>编辑资料</Text>
+            <Text style={[styles.editPillText, { color: palette.accent }]}>{t('profile.edit')}</Text>
           </View>
         </JellyPressable>
       </View>
 
       {/* 分组 1：功能与扩展（无分割线纯留白分组列表） */}
       <View style={styles.groupBlock}>
-        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>功能与扩展</Text>
+        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>{t('profile.features')}</Text>
         <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
           <SettingsLinkRow
             icon="extension"
             badgeColor={palette.purple}
-            title="自定义 MCP 扩展"
-            value={`已启用 ${mcpEnabledCount} 项`}
+            title={t('profile.customMcp')}
+            value={t('profile.mcpEnabled', { count: mcpEnabledCount })}
             onPress={() => router.push('/mcp')}
           />
           <SettingsLinkRow
             icon="clock"
             badgeColor={palette.warning}
-            title="定时任务"
-            value={`进行中 ${activeSchedulesCount} 项`}
+            title={t('schedule.title')}
+            value={t('profile.activeSchedules', { count: activeSchedulesCount })}
             onPress={() => router.replace('/(tabs)/schedules')}
           />
           <SettingsLinkRow
             icon="chat-filled"
             badgeColor={palette.accent}
-            title="我的助手"
-            value={`${activeAssistantsCount} 位`}
+            title={t('profile.assistants')}
+            value={t('profile.assistantCount', { count: activeAssistantsCount })}
             onPress={() => router.replace('/(tabs)')}
           />
         </BentoCard>
@@ -296,13 +347,13 @@ export default function ProfileScreen() {
 
       {/* 分组 2：偏好设置 */}
       <View style={styles.groupBlock}>
-        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>偏好设置</Text>
+        <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>{t('profile.preferences')}</Text>
         <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
           <SettingsLinkRow
             icon="sparkles"
             badgeColor={palette.accent}
-            title="兴趣话题"
-            value={selectedInterestsCount > 0 ? `已选 ${selectedInterestsCount} 项` : '去选择'}
+            title={t('profile.interests')}
+            value={selectedInterestsCount > 0 ? t('profile.selected', { count: selectedInterestsCount }) : t('profile.pickInterests')}
             onPress={openInterestsModal}
           />
 
@@ -310,7 +361,7 @@ export default function ProfileScreen() {
             <View style={[styles.iconBadge, { backgroundColor: palette.purple }]}>
               <AppIcon name="chat" size={17} color="#FFFFFF" />
             </View>
-            <Text style={[styles.rowTitle, { color: palette.text }]}>好友主动聊与分享</Text>
+            <Text style={[styles.rowTitle, { color: palette.text }]}>{t('profile.proactive')}</Text>
             <Switch
               value={proactiveEnabled}
               disabled={proactiveBusy}
@@ -324,7 +375,7 @@ export default function ProfileScreen() {
             <View style={[styles.iconBadge, { backgroundColor: palette.success }]}>
               <AppIcon name="bell" size={17} color="#FFFFFF" />
             </View>
-            <Text style={[styles.rowTitle, { color: palette.text }]}>消息通知</Text>
+            <Text style={[styles.rowTitle, { color: palette.text }]}>{t('profile.notifications')}</Text>
             <Switch
               value={pushEnabled}
               disabled={pushBusy}
@@ -339,24 +390,64 @@ export default function ProfileScreen() {
               <View style={[styles.iconBadge, { backgroundColor: palette.accent }]}>
                 <AppIcon name="contrast" size={17} color="#FFFFFF" />
               </View>
-              <Text style={[styles.rowTitle, { color: palette.text }]}>外观</Text>
+              <Text style={[styles.rowTitle, { color: palette.text }]}>{t('profile.appearance')}</Text>
             </View>
             <SegmentedPills
-              options={APPEARANCE_OPTIONS}
+              options={appearanceOptions}
               value={preference}
               onChange={setPreference}
               outerRadius={SEGMENT_OUTER_RADIUS}
             />
           </View>
+          {Platform.OS === 'android' ? (
+            <SettingsLinkRow
+              icon="globe"
+              badgeColor={palette.accent}
+              title={t('profile.language')}
+              value={hasAndroidLanguageSettings || language.preference !== 'system'
+                ? APP_LANGUAGES[locale]
+                : t('common.system')}
+              onPress={() => void openLanguageSettings()}
+            />
+          ) : null}
         </BentoCard>
       </View>
 
       {/* 分组 3：账户操作 */}
       <BentoCard padding={0} radius={Radii.card} onPress={() => setLogoutOpen(true)}>
         <View style={styles.logoutRow}>
-          <Text style={[styles.logoutText, { color: palette.danger }]}>退出登录</Text>
+          <Text style={[styles.logoutText, { color: palette.danger }]}>{t('profile.logout')}</Text>
         </View>
       </BentoCard>
+
+      <GlassModal
+        visible={languageOpen}
+        onClose={() => {
+          if (!languageBusy) setLanguageOpen(false);
+        }}
+        position="bottom"
+      >
+        <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.language')}</Text>
+        {LANGUAGE_OPTIONS.map((option) => {
+          const selected = language.preference === option;
+          return (
+            <JellyPressable
+              key={option}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: selected, disabled: languageBusy }}
+              disabled={languageBusy}
+              onPress={() => void selectLanguage(option)}
+            >
+              <View style={styles.listRow}>
+                <Text style={[styles.rowTitle, { color: palette.text }]}>
+                  {option === 'system' ? t('common.system') : APP_LANGUAGES[option]}
+                </Text>
+                {selected ? <AppIcon name="check" color={palette.accent} size={20} /> : null}
+              </View>
+            </JellyPressable>
+          );
+        })}
+      </GlassModal>
 
       <GlassModal
         visible={editOpen}
@@ -364,12 +455,12 @@ export default function ProfileScreen() {
         position="bottom"
       >
         <View style={styles.modalStack}>
-          <Text style={[styles.modalTitle, { color: palette.text }]}>编辑昵称</Text>
+          <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.editName')}</Text>
           <GlassInput
-            label="昵称"
+            label={t('auth.nickname')}
             value={displayName}
             onChangeText={setDisplayName}
-            placeholder="输入你的昵称"
+            placeholder={t('profile.enterName')}
           />
           <JellyPressable
             onPress={() => void handleSaveProfile()}
@@ -377,7 +468,7 @@ export default function ProfileScreen() {
             haptic="medium"
           >
             <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
-              <Text style={styles.saveBtnText}>{savingProfile ? '保存中…' : '保存'}</Text>
+              <Text style={styles.saveBtnText}>{savingProfile ? t('common.saving') : t('common.save')}</Text>
             </View>
           </JellyPressable>
         </View>
@@ -389,7 +480,7 @@ export default function ProfileScreen() {
         position="bottom"
       >
         <View style={styles.modalStack}>
-          <Text style={[styles.modalTitle, { color: palette.text }]}>感兴趣的话题</Text>
+          <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.chooseInterests')}</Text>
           <View style={styles.interestChipGrid}>
             {interestTopics.map((topic) => {
               const selected = draftInterests.includes(topic.id);
@@ -435,7 +526,7 @@ export default function ProfileScreen() {
           >
             <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
               <Text style={styles.saveBtnText}>
-                {savingInterests ? '保存中…' : '保存'}
+                {savingInterests ? t('common.saving') : t('common.save')}
               </Text>
             </View>
           </JellyPressable>
@@ -444,9 +535,9 @@ export default function ProfileScreen() {
 
       <GlassConfirmModal
         visible={logoutOpen}
-        title="退出登录"
-        message="退出后将停止接收消息推送，重新登录即可恢复全部聊天记录。"
-        confirmText="退出"
+        title={t('profile.logout')}
+        message={t('profile.logoutMessage')}
+        confirmText={t('profile.logoutConfirm')}
         loading={loggingOut}
         onConfirm={() => void handleConfirmLogout()}
         onCancel={() => setLogoutOpen(false)}
@@ -517,6 +608,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   rowValue: {
+    flexShrink: 1,
+    textAlign: 'right',
     fontSize: 14.5,
     ...Typography.tabular,
   },

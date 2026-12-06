@@ -15,6 +15,7 @@ import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const MEDIA_INSET = 4;
 const MEDIA_INNER_RADIUS = concentric(Radii.bubble, MEDIA_INSET);
@@ -100,6 +101,7 @@ function RemoteImageBubble({
   assetId: string;
   onPreview: (url: string) => void;
 }) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const [imageState, setImageState] = useState<{
     assetId: string;
@@ -218,7 +220,7 @@ function RemoteImageBubble({
             <>
               <AppIcon name="refresh" size={22} color={palette.textSecondary} />
               <Text style={[styles.imageRetryText, { color: palette.textSecondary }]}>
-                图片加载失败，轻点重试
+                {t('chat.imageRetry')}
               </Text>
             </>
           )}
@@ -256,6 +258,7 @@ function FileAttachmentChip({
   isMine: boolean;
   onNotify?: (msg: string) => void;
 }) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const [opening, setOpening] = useState(false);
 
@@ -263,14 +266,14 @@ function FileAttachmentChip({
     if (opening) return;
     if (!part.asset_id) {
       hapticReject();
-      onNotify?.('附件暂不可打开');
+      onNotify?.(t('chat.attachmentUnavailable'));
       return;
     }
 
     setOpening(true);
     try {
       const assetId = part.asset_id;
-      const filename = part.filename || '附件文件';
+      const filename = part.filename || t('chat.attachmentFile');
       const mimeType = part.mime_type?.trim() || undefined;
 
       if (Platform.OS === 'web') {
@@ -321,10 +324,10 @@ function FileAttachmentChip({
       }
 
       hapticReject();
-      onNotify?.('当前设备暂不支持直接打开此文件');
+      onNotify?.(t('chat.fileUnsupported'));
     } catch {
       hapticReject();
-      onNotify?.('附件下载失败，请稍后重试');
+      onNotify?.(t('chat.downloadFailed'));
     } finally {
       setOpening(false);
     }
@@ -350,7 +353,7 @@ function FileAttachmentChip({
             numberOfLines={1}
             style={[styles.fileName, { color: isMine ? '#FFFFFF' : palette.text }]}
           >
-            {part.filename || '附件文件'}
+            {part.filename || t('chat.attachmentFile')}
           </Text>
           {opening ? (
             <Text
@@ -359,7 +362,7 @@ function FileAttachmentChip({
                 { color: isMine ? 'rgba(255,255,255,0.78)' : palette.textSecondary },
               ]}
             >
-              正在准备文件…
+              {t('chat.preparingFile')}
             </Text>
           ) : null}
         </View>
@@ -393,7 +396,7 @@ interface MessageBubbleProps {
 
 export const MessageBubble = memo(function MessageBubble({
   message,
-  assistantName = '助手',
+  assistantName,
   replyToMessage,
   prevSameSender,
   nextSameSender,
@@ -403,6 +406,7 @@ export const MessageBubble = memo(function MessageBubble({
   onOpenActions,
   onNotify,
 }: MessageBubbleProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
 
   // 无限单流聊天：静默隐藏历史上下文边界项，仅展示真实系统提示文本
@@ -484,7 +488,7 @@ export const MessageBubble = memo(function MessageBubble({
                     { color: isMine ? '#FFFFFF' : palette.accent },
                   ]}
                 >
-                  {replyToMessage.role === 'user' ? '我' : assistantName}
+                  {replyToMessage.role === 'user' ? t('chat.me') : (assistantName ?? t('chat.assistant'))}
                 </Text>
                 <Text
                   numberOfLines={1}
@@ -493,7 +497,7 @@ export const MessageBubble = memo(function MessageBubble({
                     { color: isMine ? 'rgba(255,255,255,0.82)' : palette.textSecondary },
                   ]}
                 >
-                  {formatMessagePreview(replyToMessage)}
+                  {formatMessagePreview(replyToMessage, t)}
                 </Text>
               </View>
             </View>
@@ -519,7 +523,7 @@ export const MessageBubble = memo(function MessageBubble({
               <MarkdownText
                 text={textBody}
                 textColor={palette.bubblePeerText}
-                onCopyCode={onNotify ? () => onNotify('已复制代码') : undefined}
+                onCopyCode={onNotify ? () => onNotify(t('chat.copiedCode')) : undefined}
               />
             )
           ) : null}
@@ -533,7 +537,7 @@ export const MessageBubble = memo(function MessageBubble({
                 },
               ]}
             >
-              {message._failed ? '发送失败' : '发送中…'}
+              {message._failed ? t('chat.sendFailed') : t('chat.sending')}
             </Text>
           ) : null}
         </View>

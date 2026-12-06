@@ -16,6 +16,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const EXPANDED_RADIUS = 24;
 const EXPANDED_PAD = 10;
@@ -38,6 +39,7 @@ export function LiveIsland({
   stopping = false,
   onStop,
 }: LiveIslandProps) {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const [expanded, setExpanded] = useState(false);
   const pulse = useSharedValue(1);
@@ -116,7 +118,7 @@ export function LiveIsland({
                 <View style={[styles.stopBtn, { backgroundColor: palette.dangerSoft }]}>
                   <AppIcon name="stop" size={15} color={palette.danger} />
                   <Text style={[styles.stopText, { color: palette.danger }]}>
-                    {stopping ? '正在停止…' : '停止回答'}
+                    {stopping ? t('chat.stopping') : t('chat.stop')}
                   </Text>
                 </View>
               </JellyPressable>

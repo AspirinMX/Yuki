@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ModalPortalProvider } from '@/components/glass/modal-portal';
 import { AppErrorBoundary } from '@/components/ui/error-boundary';
 import { ImeProvider } from '@/components/ui/ime-provider';
+import { AppLanguageProvider } from '@/lib/i18n/provider';
 import {
   clearInitialNotificationResponse,
   configureNotificationHandler,
@@ -139,17 +140,19 @@ export default function RootLayout() {
     <AppErrorBoundary>
       <GestureHandlerRootView style={styles.root}>
         <SafeAreaProvider>
-          <ImeProvider>
-            <AppThemeProvider>
-              <AuthProvider>
-                <ChatProvider>
-                  <ModalPortalProvider>
-                    <RootNavigator />
-                  </ModalPortalProvider>
-                </ChatProvider>
-              </AuthProvider>
-            </AppThemeProvider>
-          </ImeProvider>
+          <AppLanguageProvider>
+            <ImeProvider>
+              <AppThemeProvider>
+                <AuthProvider>
+                  <ChatProvider>
+                    <ModalPortalProvider>
+                      <RootNavigator />
+                    </ModalPortalProvider>
+                  </ChatProvider>
+                </AuthProvider>
+              </AppThemeProvider>
+            </ImeProvider>
+          </AppLanguageProvider>
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </AppErrorBoundary>

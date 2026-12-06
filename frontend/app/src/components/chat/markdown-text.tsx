@@ -8,6 +8,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { hapticSuccess, hapticTap } from '@/lib/haptics';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type AppPalette } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 const CODE_BLOCK_RADIUS = concentric(Radii.bubble, 10);
 const MIN_CODE_BLOCK_WIDTH = 200;
@@ -479,6 +480,7 @@ function CodeBlockCard({
   palette: AppPalette;
   onCopyCode?: () => void;
 }) {
+  const { t } = useAppTranslation();
   const [copied, setCopied] = useState(false);
   const { width: windowWidth } = useWindowDimensions();
   const codeBlockWidth = Math.max(
@@ -511,7 +513,7 @@ function CodeBlockCard({
     <View style={[styles.codeBlock, { width: codeBlockWidth, backgroundColor: surfaceBg }]}>
       <View style={[styles.codeHeader, { backgroundColor: headerBg }]}>
         <Text numberOfLines={1} style={[styles.codeLang, { color: palette.textSecondary }]}>
-          {lang || '代码'}
+          {lang || t('chat.code')}
         </Text>
         <JellyPressable compact onPress={() => void handleCopy()} haptic="none">
           <View style={styles.copyAction}>
@@ -526,7 +528,7 @@ function CodeBlockCard({
                 { color: copied ? palette.success : palette.textSecondary },
               ]}
             >
-              {copied ? '已复制' : '复制'}
+              {copied ? t('chat.copied') : t('chat.copy')}
             </Text>
           </View>
         </JellyPressable>

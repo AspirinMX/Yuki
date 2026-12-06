@@ -12,8 +12,10 @@ import { ApiError } from '@/lib/api/client';
 import { useAuth } from '@/stores/auth-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
+import { useAppTranslation } from '@/lib/i18n/provider';
 
 export default function RegisterScreen() {
+  const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const { register } = useAuth();
   const router = useRouter();
@@ -29,7 +31,7 @@ export default function RegisterScreen() {
 
   const handleRegister = async () => {
     if (!inviteCode.trim() || !email.trim() || !username.trim() || !password) {
-      setErrorMsg('请完整填写必填项');
+      setErrorMsg(t('auth.registrationMissing'));
       return;
     }
     setErrorMsg('');
@@ -44,7 +46,7 @@ export default function RegisterScreen() {
       });
       router.replace('/(auth)/onboarding');
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : '注册失败，请稍后重试');
+      setErrorMsg(err instanceof ApiError ? err.message : t('auth.registrationFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -61,15 +63,15 @@ export default function RegisterScreen() {
           ]}
         >
           <View style={styles.headerBlock}>
-            <Text style={[styles.title, { color: palette.text }]}>创建 Yuki 账号</Text>
+            <Text style={[styles.title, { color: palette.text }]}>{t('auth.createAccount')}</Text>
           </View>
 
           <View style={styles.formContainer}>
             <BentoCard padding={0} radius={Radii.card}>
               <GroupedInputRow
-                label="邀请码"
+                label={t('auth.inviteCode')}
                 icon="key"
-                placeholder="输入邀请码"
+                placeholder={t('auth.enterInviteCode')}
                 autoCapitalize="characters"
                 autoCorrect={false}
                 value={inviteCode}
@@ -77,7 +79,7 @@ export default function RegisterScreen() {
               />
 
               <GroupedInputRow
-                label="邮箱"
+                label={t('auth.email')}
                 icon="mail"
                 placeholder="name@example.com"
                 keyboardType="email-address"
@@ -88,9 +90,9 @@ export default function RegisterScreen() {
               />
 
               <GroupedInputRow
-                label="用户名"
+                label={t('auth.username')}
                 icon="person"
-                placeholder="2 至 64 位字母或数字"
+                placeholder={t('auth.usernameHint')}
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={username}
@@ -98,17 +100,17 @@ export default function RegisterScreen() {
               />
 
               <GroupedInputRow
-                label="昵称"
+                label={t('auth.nickname')}
                 icon="sparkles"
-                placeholder="选填，默认使用用户名"
+                placeholder={t('auth.nicknameHint')}
                 value={displayName}
                 onChangeText={setDisplayName}
               />
 
               <GroupedInputRow
-                label="密码"
+                label={t('auth.password')}
                 icon="lock"
-                placeholder="至少 6 位"
+                placeholder={t('auth.passwordHint')}
                 secureTextEntry
                 value={password}
                 onChangeText={setPassword}
@@ -127,7 +129,7 @@ export default function RegisterScreen() {
               haptic="medium"
             >
               <View style={[styles.submitBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.submitText}>{submitting ? '注册中…' : '加入 Yuki'}</Text>
+                <Text style={styles.submitText}>{submitting ? t('auth.signingUp') : t('auth.join')}</Text>
               </View>
             </JellyPressable>
           </View>
@@ -137,8 +139,8 @@ export default function RegisterScreen() {
             style={styles.switchBtn}
           >
             <Text style={[styles.switchText, { color: palette.textSecondary }]}>
-              已有账号？{' '}
-              <Text style={{ color: palette.accent, fontWeight: '600' }}>返回登录</Text>
+              {t('auth.hasAccount')}{' '}
+              <Text style={{ color: palette.accent, fontWeight: '600' }}>{t('auth.backToLogin')}</Text>
             </Text>
           </JellyPressable>
         </ScrollView>
