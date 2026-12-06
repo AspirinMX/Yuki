@@ -161,6 +161,18 @@ func (r *AccountRepository) CreateSession(ctx context.Context, s account.Session
 	return err
 }
 
+func (r *AccountRepository) GetSessionUserState(ctx context.Context, userID, sessionID uuid.UUID) (role, status string, err error) {
+	err = r.db.Pool.QueryRow(ctx, `
+		SELECT u.role, u.status
+		FROM user_sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+	`, sessionID, userID).Scan(&role, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", domain.ErrUnauthorized
+	}
+	return role, status, err
+}
+
 func (r *AccountRepository) GetSessionByRefreshHash(ctx context.Context, hash string) (account.Session, error) {
 	var s account.Session
 	err := r.db.Pool.QueryRow(ctx, `

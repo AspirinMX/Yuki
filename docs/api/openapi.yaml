@@ -14,6 +14,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: Access tokens require an active device session and account. Authorization uses the current account role.
   parameters:
     MediaAssetID:
       name: id
@@ -93,12 +94,16 @@ paths:
   /api/v1/auth/ws-ticket:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Issue 30-second one-time WebSocket handshake ticket
+      summary: Issue 30-second one-time WebSocket handshake ticket for the current device session
       responses: { "200": { description: Ticket issued } }
   /api/v1/ws:
     get:
       summary: Upgrade to multiplexed client WebSocket using ?ticket=...
-      responses: { "101": { description: Switching Protocols } }
+      responses:
+        "101": { description: Switching Protocols }
+        "401": { description: Invalid ticket or inactive device session or account }
+        "403": { description: Browser origin is not allowed }
+        "503": { description: Session verification is unavailable }
   /api/v1/me:
     get:
       security: [{ bearerAuth: [] }]

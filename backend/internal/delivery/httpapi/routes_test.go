@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,9 +9,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/core/account"
@@ -29,6 +32,12 @@ import (
 )
 
 var ginParamRe = regexp.MustCompile(`:([a-zA-Z0-9_]+)`)
+
+type nonAdminSessionRepository struct{ account.Repository }
+
+func (nonAdminSessionRepository) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
+	return account.RoleUser, account.StatusActive, nil
+}
 
 func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -70,12 +79,12 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	const secret = "test-secret-must-be-at-least-16"
-	accSvc := account.NewService(nil, nil, account.Config{JWTSecret: secret})
+	accSvc := account.NewService(nonAdminSessionRepository{}, nil, account.Config{JWTSecret: secret})
 	r := httpapi.NewEngine(httpapi.ServerOptions{AppEnv: "test"})
 	httpapi.RegisterV1Routes(r, httpapi.RoutesDeps{
-		Accounts: accSvc,
-		Chat:     &chat.Service{},
-		Agent:    &agent.Engine{},
+		Accounts:  accSvc,
+		Chat:      &chat.Service{},
+		Agent:     &agent.Engine{},
 		Audit:     &audit.Service{},
 		Risk:      &risk.Service{},
 		Providers: &provider.Service{},
@@ -98,7 +107,8 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 	userTok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":  id.New().String(),
 		"sid":  id.New().String(),
-		"role": account.RoleUser,
+		"role": account.RoleAdmin,
+		"exp":  time.Now().Add(time.Minute).Unix(),
 	}).SignedString([]byte(secret))
 	require.NoError(t, err)
 
@@ -108,7 +118,7 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 		r.ServeHTTP(w1, httptest.NewRequest(ep.method, ep.path, nil))
 		require.Equal(t, http.StatusUnauthorized, w1.Code, "unauthed %s %s", ep.method, ep.path)
 
-		// 2. Valid JWT with role="user" -> 403 Forbidden.
+		// 2. A previously issued admin token cannot override the live role.
 		req2 := httptest.NewRequest(ep.method, ep.path, nil)
 		req2.Header.Set("Authorization", "Bearer "+strings.TrimSpace(userTok))
 		w2 := httptest.NewRecorder()

@@ -6,6 +6,8 @@ auth:
   issue_endpoint: POST /api/v1/auth/ws-ticket
   query_param: ticket
   ttl_seconds: 30
+  session: Tickets are bound to the issuing device session. The server checks the account and session on connection and periodically during the connection.
+  browser_origin: Same-host origins and origins in CORS_ALLOWED_ORIGINS are allowed.
 
 envelope:
   fields:

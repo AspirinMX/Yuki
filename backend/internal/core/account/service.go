@@ -20,10 +20,10 @@ import (
 
 // Config configures token lifetimes and signing secret for the account service.
 type Config struct {
-	JWTSecret     string
-	AccessTTL     time.Duration
-	RefreshTTL    time.Duration
-	WSTicketTTL   time.Duration
+	JWTSecret   string
+	AccessTTL   time.Duration
+	RefreshTTL  time.Duration
+	WSTicketTTL time.Duration
 }
 
 // Service implements multi-user registration (invite-gated), authentication,
@@ -216,14 +216,11 @@ func (s *Service) Logout(ctx context.Context, sessionID, userID uuid.UUID) error
 	return s.repo.RevokeSession(ctx, sessionID, userID)
 }
 
-// ParseAccessToken validates a JWT access token and returns its claims.
-func (s *Service) ParseAccessToken(tokenString string) (AuthClaims, error) {
-	tok, err := jwt.Parse(tokenString, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-		}
+// ParseAccessToken validates the JWT and resolves the current session and account state.
+func (s *Service) ParseAccessToken(ctx context.Context, tokenString string) (AuthClaims, error) {
+	tok, err := jwt.Parse(tokenString, func(*jwt.Token) (any, error) {
 		return []byte(s.cfg.JWTSecret), nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil || !tok.Valid {
 		return AuthClaims{}, domain.ErrUnauthorized
 	}
@@ -233,8 +230,6 @@ func (s *Service) ParseAccessToken(tokenString string) (AuthClaims, error) {
 	}
 	subStr, _ := mapClaims["sub"].(string)
 	sidStr, _ := mapClaims["sid"].(string)
-	roleStr, _ := mapClaims["role"].(string)
-
 	uid, err := id.Parse(subStr)
 	if err != nil {
 		return AuthClaims{}, domain.ErrUnauthorized
@@ -243,15 +238,23 @@ func (s *Service) ParseAccessToken(tokenString string) (AuthClaims, error) {
 	if err != nil {
 		return AuthClaims{}, domain.ErrUnauthorized
 	}
-	return AuthClaims{
-		UserID:    uid,
-		SessionID: sid,
-		Role:      roleStr,
-	}, nil
+	return s.ValidateSession(ctx, uid, sid)
+}
+
+// ValidateSession resolves the live role for a session belonging to the given account.
+func (s *Service) ValidateSession(ctx context.Context, userID, sessionID uuid.UUID) (AuthClaims, error) {
+	role, status, err := s.repo.GetSessionUserState(ctx, userID, sessionID)
+	if err != nil {
+		return AuthClaims{}, err
+	}
+	if status != StatusActive {
+		return AuthClaims{}, domain.ErrUserSuspended
+	}
+	return AuthClaims{UserID: userID, SessionID: sessionID, Role: role}, nil
 }
 
 // IssueWSTicket generates a 30-second one-time WebSocket handshake ticket stored in Redis.
-func (s *Service) IssueWSTicket(ctx context.Context, userID uuid.UUID) (string, time.Time, error) {
+func (s *Service) IssueWSTicket(ctx context.Context, session AuthClaims) (string, time.Time, error) {
 	if s.tickets == nil {
 		return "", time.Time{}, errors.New("ws ticket store is not configured")
 	}
@@ -259,22 +262,22 @@ func (s *Service) IssueWSTicket(ctx context.Context, userID uuid.UUID) (string, 
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	if err := s.tickets.SaveWSTicket(ctx, ticket, userID, s.cfg.WSTicketTTL); err != nil {
+	if err := s.tickets.SaveWSTicket(ctx, ticket, session, s.cfg.WSTicketTTL); err != nil {
 		return "", time.Time{}, err
 	}
 	return ticket, time.Now().UTC().Add(s.cfg.WSTicketTTL), nil
 }
 
-// ConsumeWSTicket atomically consumes a one-time WebSocket ticket and returns the owning user ID.
-func (s *Service) ConsumeWSTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
+// ConsumeWSTicket atomically consumes a one-time WebSocket ticket and verifies its session.
+func (s *Service) ConsumeWSTicket(ctx context.Context, ticket string) (AuthClaims, error) {
 	if s.tickets == nil || strings.TrimSpace(ticket) == "" {
-		return uuid.Nil, domain.ErrUnauthorized
+		return AuthClaims{}, domain.ErrUnauthorized
 	}
-	uid, err := s.tickets.ConsumeWSTicket(ctx, strings.TrimSpace(ticket))
+	session, err := s.tickets.ConsumeWSTicket(ctx, strings.TrimSpace(ticket))
 	if err != nil {
-		return uuid.Nil, domain.ErrUnauthorized
+		return AuthClaims{}, err
 	}
-	return uid, nil
+	return s.ValidateSession(ctx, session.UserID, session.SessionID)
 }
 
 // GetMe returns the authenticated user's profile.

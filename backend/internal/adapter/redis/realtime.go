@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
 
+	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -19,7 +21,7 @@ func userEventChannel(userID uuid.UUID) string {
 }
 
 func wsTicketKey(ticket string) string {
-	return "ws:ticket:" + ticket
+	return "ws:session-ticket:" + ticket
 }
 
 func userConnCountKey(userID uuid.UUID) string {
@@ -31,17 +33,27 @@ func assistantStatusKey(assistantID uuid.UUID) string {
 }
 
 // SaveWSTicket persists a short-lived one-time WebSocket handshake ticket.
-func (c *Client) SaveWSTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error {
-	return c.RDB.Set(ctx, wsTicketKey(ticket), userID.String(), ttl).Err()
+func (c *Client) SaveWSTicket(ctx context.Context, ticket string, session account.AuthClaims, ttl time.Duration) error {
+	value := session.UserID.String() + ":" + session.SessionID.String()
+	return c.RDB.Set(ctx, wsTicketKey(ticket), value, ttl).Err()
 }
 
 // ConsumeWSTicket atomically fetches and deletes a one-time WebSocket ticket.
-func (c *Client) ConsumeWSTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
+func (c *Client) ConsumeWSTicket(ctx context.Context, ticket string) (account.AuthClaims, error) {
 	raw, err := c.RDB.GetDel(ctx, wsTicketKey(ticket)).Result()
-	if err != nil {
-		return uuid.Nil, domain.ErrUnauthorized
+	if errors.Is(err, goredis.Nil) {
+		return account.AuthClaims{}, domain.ErrUnauthorized
 	}
-	return id.Parse(raw)
+	if err != nil {
+		return account.AuthClaims{}, err
+	}
+	user, session, _ := strings.Cut(raw, ":")
+	userID, userErr := id.Parse(user)
+	sessionID, sessionErr := id.Parse(session)
+	if userErr != nil || sessionErr != nil {
+		return account.AuthClaims{}, domain.ErrUnauthorized
+	}
+	return account.AuthClaims{UserID: userID, SessionID: sessionID}, nil
 }
 
 // PublishEvent publishes a canonical real-time event to all active WebSocket connections of event.UserID.

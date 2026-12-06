@@ -74,7 +74,7 @@ func (h *accountHandler) logout(c *gin.Context) {
 
 func (h *accountHandler) issueWSTicket(c *gin.Context) {
 	claims := mustClaims(c)
-	ticket, exp, err := h.svc.IssueWSTicket(c.Request.Context(), claims.UserID)
+	ticket, exp, err := h.svc.IssueWSTicket(c.Request.Context(), claims)
 	if err != nil {
 		writeError(c, err)
 		return

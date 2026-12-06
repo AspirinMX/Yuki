@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -14,6 +15,7 @@ import (
 	adapterredis "github.com/AspirinMX/yuki/internal/adapter/redis"
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -49,14 +51,23 @@ type clientFrame struct {
 // HandleWS upgrades GET /api/v1/ws?ticket=... into a multiplexed user event WebSocket.
 func (h *Hub) HandleWS(c *gin.Context) {
 	ticket := c.Query("ticket")
-	userID, err := h.accounts.ConsumeWSTicket(c.Request.Context(), ticket)
+	session, err := h.accounts.ConsumeWSTicket(c.Request.Context(), ticket)
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired ws ticket"})
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, domain.ErrUnauthorized) || errors.Is(err, domain.ErrUserSuspended) {
+			status = http.StatusUnauthorized
+		}
+		c.JSON(status, gin.H{"error": http.StatusText(status)})
 		return
 	}
+	userID := session.UserID
 
-	acceptOpts := &websocket.AcceptOptions{
-		InsecureSkipVerify: true, // Origin already validated by CORS/auth ticket
+	acceptOpts := &websocket.AcceptOptions{OriginPatterns: h.origins}
+	for _, origin := range h.origins {
+		if origin == "*" {
+			acceptOpts.InsecureSkipVerify = true
+			break
+		}
 	}
 	conn, err := websocket.Accept(c.Writer, c.Request, acceptOpts)
 	if err != nil {
@@ -67,6 +78,25 @@ func (h *Hub) HandleWS(c *gin.Context) {
 
 	ctx, cancel := context.WithCancel(c.Request.Context())
 	defer cancel()
+
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+				_, err := h.accounts.ValidateSession(checkCtx, userID, session.SessionID)
+				stop()
+				if err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 
 	if h.redis != nil {
 		_ = h.redis.IncrUserConnections(ctx, userID)

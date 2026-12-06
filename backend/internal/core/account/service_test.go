@@ -131,6 +131,17 @@ func (m *memAccountRepo) CreateSession(ctx context.Context, sess account.Session
 	return nil
 }
 
+func (m *memAccountRepo) GetSessionUserState(_ context.Context, userID, sessionID uuid.UUID) (string, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[sessionID]
+	u, userExists := m.users[userID]
+	if !ok || !userExists || s.UserID != userID || s.RevokedAt != nil || !s.ExpiresAt.After(time.Now()) {
+		return "", "", domain.ErrUnauthorized
+	}
+	return u.Role, u.Status, nil
+}
+
 func (m *memAccountRepo) GetSessionByRefreshHash(ctx context.Context, hash string) (account.Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -278,25 +289,25 @@ func (m *memAccountRepo) UpsertSettings(ctx context.Context, updates map[string]
 
 type memTickets struct {
 	mu      sync.Mutex
-	tickets map[string]uuid.UUID
+	tickets map[string]account.AuthClaims
 }
 
-func (t *memTickets) SaveWSTicket(ctx context.Context, ticket string, userID uuid.UUID, ttl time.Duration) error {
+func (t *memTickets) SaveWSTicket(ctx context.Context, ticket string, session account.AuthClaims, ttl time.Duration) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.tickets == nil {
-		t.tickets = make(map[string]uuid.UUID)
+		t.tickets = make(map[string]account.AuthClaims)
 	}
-	t.tickets[ticket] = userID
+	t.tickets[ticket] = session
 	return nil
 }
 
-func (t *memTickets) ConsumeWSTicket(ctx context.Context, ticket string) (uuid.UUID, error) {
+func (t *memTickets) ConsumeWSTicket(ctx context.Context, ticket string) (account.AuthClaims, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	uid, ok := t.tickets[ticket]
 	if !ok {
-		return uuid.Nil, domain.ErrUnauthorized
+		return account.AuthClaims{}, domain.ErrUnauthorized
 	}
 	delete(t.tickets, ticket)
 	return uid, nil
@@ -350,7 +361,7 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrInviteInvalid)
 
 	// Validate access token & rotate refresh token.
-	claims, err := svc.ParseAccessToken(tokens.AccessToken)
+	claims, err := svc.ParseAccessToken(ctx, tokens.AccessToken)
 	require.NoError(t, err)
 	require.Equal(t, tokens.User.ID, claims.UserID)
 
@@ -363,11 +374,39 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 
 	// One-time WS ticket can only be consumed once.
-	wsTicket, _, err := svc.IssueWSTicket(ctx, tokens.User.ID)
+	wsTicket, _, err := svc.IssueWSTicket(ctx, claims)
 	require.NoError(t, err)
-	uid, err := svc.ConsumeWSTicket(ctx, wsTicket)
+	session, err := svc.ConsumeWSTicket(ctx, wsTicket)
 	require.NoError(t, err)
-	require.Equal(t, tokens.User.ID, uid)
+	require.Equal(t, claims, session)
+	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	role := account.RoleAdmin
+	_, err = svc.AdminUpdateUser(ctx, claims.UserID, &role, nil)
+	require.NoError(t, err)
+	live, err := svc.ParseAccessToken(ctx, refreshed.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, account.RoleAdmin, live.Role)
+
+	wsTicket, _, err = svc.IssueWSTicket(ctx, live)
+	require.NoError(t, err)
+	suspended := account.StatusSuspended
+	_, err = svc.AdminUpdateUser(ctx, claims.UserID, nil, &suspended)
+	require.NoError(t, err)
+	_, err = svc.ParseAccessToken(ctx, refreshed.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUserSuspended)
+	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
+	require.ErrorIs(t, err, domain.ErrUserSuspended)
+
+	active := account.StatusActive
+	_, err = svc.AdminUpdateUser(ctx, claims.UserID, nil, &active)
+	require.NoError(t, err)
+	wsTicket, _, err = svc.IssueWSTicket(ctx, live)
+	require.NoError(t, err)
+	require.NoError(t, svc.Logout(ctx, claims.SessionID, claims.UserID))
+	_, err = svc.ParseAccessToken(ctx, refreshed.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
 	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 }

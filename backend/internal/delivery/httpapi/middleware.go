@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -21,9 +22,12 @@ func RequireAuth(accounts *account.Service) gin.HandlerFunc {
 			return
 		}
 		tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-		claims, err := accounts.ParseAccessToken(tokenStr)
+		claims, err := accounts.ParseAccessToken(c.Request.Context(), tokenStr)
 		if err != nil {
-			writeError(c, domain.ErrUnauthorized)
+			if !errors.Is(err, domain.ErrUnauthorized) && !errors.Is(err, domain.ErrUserSuspended) {
+				err = errors.New("unable to verify session")
+			}
+			writeError(c, err)
 			c.Abort()
 			return
 		}
