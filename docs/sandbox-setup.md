@@ -417,6 +417,32 @@ curl -sS -X DELETE http://127.0.0.1:13000/sandboxes/<sandbox-id> \
   -H "Authorization: Bearer $KEY"
 ```
 
+### 6.4 可选的 Xray 出网
+
+默认使用 CubeSandbox 的 IPv4 出口。选择 Xray 的部署可在 CubeSandbox 节点上自行运行 Xray，让沙箱公网流量沿 `CubeVS → cube-router → Xray TPROXY` 出网。模板和实例的 L7 `network.rules` 保持为空，CubeVS 继续提供 IP 层过滤。[CubeSandbox 路由文档](https://cubesandbox.com/guide/route-aware-egress) · [CubeSandbox 网络策略](https://cubesandbox.com/guide/network-policy.html)
+
+1. 在支持 `cube-router` 的 CubeSandbox 节点上，按官方安装或升级流程设置 `CUBE_SANDBOX_CUBE_ROUTER_ENABLE=1`。用 `ip -4 addr show dev cube-router` 确认接口已创建。接入范围是该节点的 `cube-router` 流量，切换时现有沙箱的出站连接需要重连。
+2. 将配置模板用于自行管理的 Xray 实例。先用 `xray run -test -c infra/xray/sandbox-egress.example.json` 检查配置，再按自己的方式启动。默认出口是 `freedom`，从 Xray 所在宿主机访问公网。已有上游代理的部署可替换第一个出站。透明入站绑定 `127.0.0.1:12345`，使用 TPROXY 所需的 `IP_TRANSPARENT` 套接字权限。入站 tag 沿用 `sandbox-socks-in` 以匹配 Yuki 的动态规则，协议为 `tunnel`。[配置模板](../infra/xray/sandbox-egress.example.json)
+3. 将从 `cube-router` 进入的 IPv4 TCP 和 UDP 交给透明入站。下面是使用 iptables 的节点示例。确认路由表 `200`、规则优先级 `12000` 和标记位 `0x20000` 空闲，再在宿主机以 root 执行。将规则纳入现有防火墙和策略路由的持久化配置。[Xray TPROXY 文档](https://xtls.github.io/en/document/level-2/tproxy.html)
+
+   ```bash
+   ip -4 route add local 0.0.0.0/0 dev lo table 200
+   ip -4 rule add pref 12000 iif cube-router fwmark 0x20000/0x20000 lookup 200
+   iptables -w -I FORWARD -i cube-router -j DROP
+   iptables -w -I INPUT -i cube-router -j DROP
+   iptables -w -I INPUT -i cube-router -m mark --mark 0x20000/0x20000 -j ACCEPT
+   iptables -w -t mangle -I PREROUTING -i cube-router -p tcp -j TPROXY \
+     --on-ip 127.0.0.1 --on-port 12345 --tproxy-mark 0x20000/0x20000
+   iptables -w -t mangle -I PREROUTING -i cube-router -p udp -j TPROXY \
+     --on-ip 127.0.0.1 --on-port 12345 --tproxy-mark 0x20000/0x20000
+   ```
+
+   规则阻断该接口的直接转发。测试沙箱中的 HTTPS、DNS、Obscura 和 RustFS 预签名上传与下载，再停掉测试节点的 Xray，确认沙箱公网连接中断。确认 `envd` 和 `yuki-sandboxd` 仍可经 CubeProxy 访问。
+
+4. 需要流量审计和后台动态拦截时，在同节点的 `audit-sink` 设置 `XRAY_API_ADDR=127.0.0.1:10085`，重新创建服务以加载 `.env`。模板包含 `StatsService`、`RoutingService` 和 `block` 出站。Xray 依规则顺序匹配，未命中时使用第一个出站。让默认流量通过该机制选路，追加的动态规则才能生效。Xray 单独重启后重启 `audit-sink`，重新同步数据库中的当前策略。[Xray 路由规则](https://xtls.github.io/en/config/routing.html)
+
+恢复直连时，通过 CubeSandbox 的升级流程将 `CUBE_SANDBOX_CUBE_ROUTER_ENABLE` 设为 `0`。确认节点恢复直连后，移除上面的 TPROXY、防火墙和策略路由规则。若启用了审计，清空 `XRAY_API_ADDR` 并重新创建 `audit-sink`。
+
 ## 7. 部署 Yuki
 
 ```bash
@@ -630,7 +656,7 @@ curl -sS -H 'Host: <storage-domain>' http://127.0.0.1/ -o /dev/null -w '%{http_c
 - 检查 Guest 的 `/var/log/egress-setup.log`
 - 检查 guest 默认路由和 `/etc/resolv.conf`
 - 私网、链路本地、云元数据地址会被 CubeVS/Guest 防火墙拦截
-- 直连模式没有 Xray 流量审计；需要审计时应在宿主机出口做代理/白名单
+- 使用 Xray 的节点可按[可选的 Xray 出网](#64-可选的-xray-出网)检查 `cube-router`、透明入站和审计配置
 
 ### 对象存储 URL 失败
 
