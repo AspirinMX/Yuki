@@ -85,7 +85,11 @@ paths:
   /api/v1/auth/refresh:
     post:
       summary: Rotate refresh token and issue a fresh token pair
-      responses: { "200": { description: Refreshed } }
+      responses:
+        "200": { description: Refreshed }
+        "401": { description: Invalid refresh token or inactive session }
+        "403": { description: Suspended account }
+        "500": { description: Session renewal is temporarily unavailable }
   /api/v1/auth/logout:
     post:
       security: [{ bearerAuth: [] }]

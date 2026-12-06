@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
@@ -37,6 +39,46 @@ type nonAdminSessionRepository struct{ account.Repository }
 
 func (nonAdminSessionRepository) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
 	return account.RoleUser, account.StatusActive, nil
+}
+
+type refreshRepository struct {
+	account.Repository
+	sessionErr error
+	userErr    error
+}
+
+func (r refreshRepository) GetSessionByRefreshHash(context.Context, string) (account.Session, error) {
+	return account.Session{ExpiresAt: time.Now().Add(time.Hour)}, r.sessionErr
+}
+
+func (r refreshRepository) GetUserByID(context.Context, uuid.UUID) (account.User, error) {
+	return account.User{}, r.userErr
+}
+
+func TestRefreshDistinguishesLookupFailuresFromInvalidCredentials(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	lookupFailure := errors.New("database connection failed")
+	for _, tc := range []struct {
+		name string
+		repo refreshRepository
+		want int
+	}{
+		{"missing session", refreshRepository{sessionErr: domain.ErrNotFound}, http.StatusUnauthorized},
+		{"missing account", refreshRepository{userErr: domain.ErrNotFound}, http.StatusUnauthorized},
+		{"session lookup failed", refreshRepository{sessionErr: lookupFailure}, http.StatusInternalServerError},
+		{"account lookup failed", refreshRepository{userErr: lookupFailure}, http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httpapi.NewEngine(httpapi.ServerOptions{AppEnv: "test"})
+			httpapi.RegisterV1Routes(r, httpapi.RoutesDeps{Accounts: account.NewService(tc.repo, nil, account.Config{})})
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", strings.NewReader(`{"refresh_token":"test-token"}`))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			require.Equal(t, tc.want, w.Code)
+			require.NotContains(t, w.Body.String(), lookupFailure.Error())
+		})
+	}
 }
 
 func TestAllRegisteredRoutesMatchOpenAPISpec(t *testing.T) {

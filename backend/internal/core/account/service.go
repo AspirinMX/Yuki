@@ -175,15 +175,21 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (AuthTokens,
 	}
 	oldHash := crypto.SHA256Hex([]byte(raw))
 	sess, err := s.repo.GetSessionByRefreshHash(ctx, oldHash)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return AuthTokens{}, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return AuthTokens{}, fmt.Errorf("load refresh session: %w", err)
 	}
 	if sess.RevokedAt != nil || time.Now().UTC().After(sess.ExpiresAt) {
 		return AuthTokens{}, domain.ErrUnauthorized
 	}
 	user, err := s.repo.GetUserByID(ctx, sess.UserID)
-	if err != nil {
+	if errors.Is(err, domain.ErrNotFound) {
 		return AuthTokens{}, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return AuthTokens{}, fmt.Errorf("load refresh account: %w", err)
 	}
 	if user.Status != StatusActive {
 		return AuthTokens{}, domain.ErrUserSuspended

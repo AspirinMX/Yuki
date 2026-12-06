@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -56,11 +58,15 @@ func (h *accountHandler) refresh(c *gin.Context) {
 		return
 	}
 	res, err := h.svc.Refresh(c.Request.Context(), req.RefreshToken)
-	if err != nil {
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, res)
+	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrUserSuspended):
 		writeError(c, err)
-		return
+	default:
+		slog.ErrorContext(c.Request.Context(), "refresh session failed", "error", err)
+		writeError(c, errors.New("unable to refresh session"))
 	}
-	c.JSON(http.StatusOK, res)
 }
 
 func (h *accountHandler) logout(c *gin.Context) {
