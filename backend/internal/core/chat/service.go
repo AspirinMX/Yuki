@@ -20,7 +20,6 @@ type Service struct {
 	repo                 Repository
 	events               EventPublisher
 	status               StatusReader
-	dispatcher           LoopDispatcher
 	schedules            ScheduleManager
 	memInit              WorkingMemoryInitializer
 	mediaReader          MediaReader
@@ -45,17 +44,15 @@ func NewService(
 	repo Repository,
 	events EventPublisher,
 	status StatusReader,
-	dispatcher LoopDispatcher,
 	schedules ScheduleManager,
 	memInit WorkingMemoryInitializer,
 ) *Service {
 	return &Service{
-		repo:       repo,
-		events:     events,
-		status:     status,
-		dispatcher: dispatcher,
-		schedules:  schedules,
-		memInit:    memInit,
+		repo:      repo,
+		events:    events,
+		status:    status,
+		schedules: schedules,
+		memInit:   memInit,
 	}
 }
 
@@ -287,8 +284,7 @@ type SendUserMessageInput struct {
 // SendUserMessage atomically appends a user message, broadcasts it to all user devices,
 // and signals the Temporal AssistantLoopWorkflow.
 func (s *Service) SendUserMessage(ctx context.Context, userID, assistantID uuid.UUID, in SendUserMessageInput) (Message, error) {
-	asst, err := s.repo.GetAssistant(ctx, userID, assistantID)
-	if err != nil {
+	if _, err := s.repo.GetAssistant(ctx, userID, assistantID); err != nil {
 		return Message{}, err
 	}
 	text := strings.TrimSpace(in.ContentText)
@@ -355,12 +351,11 @@ func (s *Service) SendUserMessage(ctx context.Context, userID, assistantID uuid.
 			Data:        msg,
 		})
 	}
-	if s.dispatcher != nil {
-		if err := s.dispatcher.SignalUserMessage(ctx, userID, assistantID, msg.Seq, asst.ModelConfig.CoalesceMS); err != nil {
-			return msg, fmt.Errorf("signal assistant loop: %w", err)
-		}
-	}
 	return msg, nil
+}
+
+func (s *Service) ListPendingUserMessages(ctx context.Context, userID, assistantID uuid.UUID, seqs []int64) ([]Message, error) {
+	return s.repo.ListPendingUserMessages(ctx, userID, assistantID, seqs)
 }
 
 // CreateAssistantMessage is invoked exclusively by the non-streaming atomic send_message tool.

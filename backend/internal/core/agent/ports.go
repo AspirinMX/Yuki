@@ -140,6 +140,7 @@ type ChatService interface {
 	CreateAssistantMessage(ctx context.Context, userID, assistantID uuid.UUID, runID, toolCallID *uuid.UUID, content string, parts []chat.MessagePart, replyToSeq *int64) (chat.Message, error)
 	CreateSystemMessage(ctx context.Context, userID, assistantID uuid.UUID, content string, parts []chat.MessagePart) (chat.Message, error)
 	ListMessagesRange(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]chat.Message, error)
+	ListPendingUserMessages(ctx context.Context, userID, assistantID uuid.UUID, seqs []int64) ([]chat.Message, error)
 	CreateSchedule(ctx context.Context, userID, assistantID uuid.UUID, in chat.CreateScheduleInput) (chat.AssistantSchedule, error)
 	ListSchedules(ctx context.Context, userID, assistantID uuid.UUID) ([]chat.AssistantSchedule, error)
 	DeleteSchedule(ctx context.Context, userID, scheduleID uuid.UUID) error

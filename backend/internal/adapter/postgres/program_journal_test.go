@@ -36,7 +36,7 @@ export default { complete: true };
 			db, uid, aid := sandboxTestDB(t)
 			ctx := t.Context()
 			journal := &failingProgramJournal{AgentRepository: postgres.NewAgentRepository(db), interrupt: interrupted}
-			chatService := chat.NewService(postgres.NewChatRepository(db), nil, nil, nil, nil, nil)
+			chatService := chat.NewService(postgres.NewChatRepository(db), nil, nil, nil, nil)
 			var worker *jsworker.Client
 			if addr := os.Getenv("YUKI_TEST_JS_WORKER_ADDR"); addr != "" {
 				var err error

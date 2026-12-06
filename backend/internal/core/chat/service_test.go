@@ -190,6 +190,10 @@ func (m *memChatRepo) ListMessagesRange(ctx context.Context, userID, assistantID
 	return out, nil
 }
 
+func (m *memChatRepo) ListPendingUserMessages(context.Context, uuid.UUID, uuid.UUID, []int64) ([]chat.Message, error) {
+	panic("unexpected pending user message lookup")
+}
+
 func (m *memChatRepo) GetLatestMessagesByAssistants(ctx context.Context, userID uuid.UUID, assistantIDs []uuid.UUID) (map[uuid.UUID]chat.Message, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -302,24 +306,10 @@ func (m *memChatRepo) MarkScheduleTriggered(ctx context.Context, scheduleID uuid
 	return nil
 }
 
-type fakeDispatcher struct {
-	signaled []int64
-}
-
-func (f *fakeDispatcher) SignalUserMessage(ctx context.Context, userID, assistantID uuid.UUID, msgSeq int64, coalesceMS int) error {
-	f.signaled = append(f.signaled, msgSeq)
-	return nil
-}
-
-func (f *fakeDispatcher) SignalCancel(ctx context.Context, userID, assistantID uuid.UUID, runID *uuid.UUID) error {
-	return nil
-}
-
 func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemChatRepo()
-	disp := &fakeDispatcher{}
-	svc := chat.NewService(repo, nil, nil, disp, nil, nil)
+	svc := chat.NewService(repo, nil, nil, nil, nil)
 
 	userA := id.New()
 	userB := id.New()
@@ -342,7 +332,6 @@ func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), m1.Seq)
-	require.Equal(t, []int64{1}, disp.signaled)
 
 	m1Dup, err := svc.SendUserMessage(ctx, userA, asst.ID, chat.SendUserMessageInput{
 		ClientMsgID: &cid,
@@ -350,7 +339,6 @@ func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, m1.ID, m1Dup.ID)
-	require.Equal(t, []int64{1}, disp.signaled) // did not re-signal duplicate
 
 	// Assistant replies via send_message tool path -> seq=2, unread=1.
 	m2, err := svc.CreateAssistantMessage(ctx, userA, asst.ID, nil, nil, "hi there!", nil, &m1.Seq)
@@ -369,7 +357,7 @@ func TestTimelineAtomicSeqIdempotencyAndMultiUserIsolation(t *testing.T) {
 func TestListUserSchedulesAcrossAssistantsAndIsolation(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemChatRepo()
-	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+	svc := chat.NewService(repo, nil, nil, nil, nil)
 
 	userA := id.New()
 	userB := id.New()
@@ -418,7 +406,7 @@ func TestListUserSchedulesAcrossAssistantsAndIsolation(t *testing.T) {
 func TestCreateAndUpdateIntervalSchedule(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemChatRepo()
-	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+	svc := chat.NewService(repo, nil, nil, nil, nil)
 
 	userID := id.New()
 	a, err := svc.CreateAssistant(ctx, userID, chat.CreateAssistantInput{Name: "Timer"})
@@ -471,7 +459,7 @@ func TestCreateAndUpdateIntervalSchedule(t *testing.T) {
 func TestIntervalMinutesRejectedForCronSchedule(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemChatRepo()
-	svc := chat.NewService(repo, nil, nil, nil, nil, nil)
+	svc := chat.NewService(repo, nil, nil, nil, nil)
 
 	userID := id.New()
 	a, err := svc.CreateAssistant(ctx, userID, chat.CreateAssistantInput{Name: "Timer"})

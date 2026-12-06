@@ -162,7 +162,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	workingSvc := working.NewService(workingRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc).
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, workingSvc).
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))

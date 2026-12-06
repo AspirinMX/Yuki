@@ -183,7 +183,7 @@ paths:
       responses: { "200": { description: Message list } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Append an idempotent user message with any finalized attachments and signal the assistant loop
+      summary: Append an idempotent user message with any finalized attachments and queue assistant processing
       responses: { "201": { description: Message persisted } }
   /api/v1/assistants/{id}/read:
     post:

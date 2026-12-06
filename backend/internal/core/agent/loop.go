@@ -282,6 +282,9 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 		if err != nil {
 			return StepResult{}, fmt.Errorf("step 2 build reminder: %w", err)
 		}
+		if in.StepNo == 1 && len(in.Inbox.NewUserMsgSeqs) > 0 && len(in.Inbox.DueSchedules) == 0 && len(rem.UserMessageItems) == 0 {
+			return StepResult{StepNo: in.StepNo}, nil
+		}
 	}
 
 	// === Step 3: Check 80% Compact Threshold -> Self-Sent Synchronous Compact ===

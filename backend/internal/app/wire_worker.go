@@ -38,16 +38,17 @@ import (
 
 // WorkerApp holds wired dependencies for cmd/worker.
 type WorkerApp struct {
-	Config            Config
-	Logger            *slog.Logger
-	DB                *postgres.DB
-	Redis             *redis.Client
-	RustFS            *rustfs.Store
-	Temporal          *temporal.Client
-	Worker            sdkworker.Worker
-	JSWorker          *jsworker.Client
-	StopPolicyWatcher func()
-	StopTracer        func(context.Context) error
+	Config              Config
+	Logger              *slog.Logger
+	DB                  *postgres.DB
+	Redis               *redis.Client
+	RustFS              *rustfs.Store
+	Temporal            *temporal.Client
+	Worker              sdkworker.Worker
+	JSWorker            *jsworker.Client
+	stopMessageDispatch func()
+	StopPolicyWatcher   func()
+	StopTracer          func(context.Context) error
 }
 
 // BuildWorker constructs and wires the Temporal worker hosting AssistantLoopWorkflow & Activities.
@@ -139,7 +140,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	workingSvc := working.NewService(workingRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, dispatcher, workingSvc).
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, workingSvc).
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
@@ -284,21 +285,25 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}
 
 	return &WorkerApp{
-		Config:            cfg,
-		Logger:            logger,
-		DB:                db,
-		Redis:             rdb,
-		RustFS:            rfs,
-		Temporal:          tc,
-		Worker:            w,
-		JSWorker:          jsWorker,
-		StopPolicyWatcher: stopPolicyWatcher,
-		StopTracer:        stopTracer,
+		Config:              cfg,
+		Logger:              logger,
+		DB:                  db,
+		Redis:               rdb,
+		RustFS:              rfs,
+		Temporal:            tc,
+		Worker:              w,
+		JSWorker:            jsWorker,
+		stopMessageDispatch: startMessageDispatch(ctx, chatRepo, dispatcher, logger),
+		StopPolicyWatcher:   stopPolicyWatcher,
+		StopTracer:          stopTracer,
 	}, nil
 }
 
 // Close releases all infrastructure connections gracefully.
 func (w *WorkerApp) Close(ctx context.Context) {
+	if w.stopMessageDispatch != nil {
+		w.stopMessageDispatch()
+	}
 	if w.StopPolicyWatcher != nil {
 		w.StopPolicyWatcher()
 	}

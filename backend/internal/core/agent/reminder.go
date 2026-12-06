@@ -55,25 +55,9 @@ func (e *Engine) BuildStepReminder(
 	// 1. Fetch new user messages by seq so they enter context_items cleanly before the reminder.
 	var newUserMsgs []chat.Message
 	if len(inbox.NewUserMsgSeqs) > 0 {
-		minSeq, maxSeq := inbox.NewUserMsgSeqs[0], inbox.NewUserMsgSeqs[0]
-		seqSet := make(map[int64]struct{}, len(inbox.NewUserMsgSeqs))
-		for _, s := range inbox.NewUserMsgSeqs {
-			seqSet[s] = struct{}{}
-			if s < minSeq {
-				minSeq = s
-			}
-			if s > maxSeq {
-				maxSeq = s
-			}
-		}
-		fetched, err := e.chat.ListMessagesRange(ctx, assembled.Assistant.UserID, assembled.Assistant.ID, minSeq, maxSeq, len(inbox.NewUserMsgSeqs)+10)
+		newUserMsgs, err = e.chat.ListPendingUserMessages(ctx, assembled.Assistant.UserID, assembled.Assistant.ID, inbox.NewUserMsgSeqs)
 		if err != nil {
 			return ReminderBuildResult{}, fmt.Errorf("load inbox user messages: %w", err)
-		}
-		for _, m := range fetched {
-			if _, ok := seqSet[m.Seq]; ok && m.Role == chat.RoleUser {
-				newUserMsgs = append(newUserMsgs, m)
-			}
 		}
 	}
 

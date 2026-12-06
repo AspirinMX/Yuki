@@ -127,6 +127,9 @@ func (r *ChatRepository) DeleteAssistant(ctx context.Context, userID, assistantI
 		if _, err := tx.Exec(ctx, `UPDATE assistants SET deleted_at = $3 WHERE id = $1 AND user_id = $2`, assistantID, userID, now); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM user_message_dispatches WHERE assistant_id = $1`, assistantID); err != nil {
+			return err
+		}
 		for _, statement := range []string{
 			`UPDATE agent_runs SET status = 'cancelled', finished_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND status = 'running'`,
 			`UPDATE working_memory_sections SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
@@ -275,6 +278,13 @@ func (r *ChatRepository) AppendMessage(ctx context.Context, msg chat.Message) (c
 		`, msg.ID, msg.UserID, msg.AssistantID, seq, msg.ClientMsgID, msg.Role, msg.SenderType, msg.RunID, msg.ToolCallID, msg.ContentText, partsJSON, msg.ReplyToSeq, metaJSON, msg.CreatedAt, msg.UpdatedAt))
 		if err != nil {
 			return fmt.Errorf("insert message: %w", err)
+		}
+		if msg.Role == chat.RoleUser {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO user_message_dispatches (message_id, assistant_id) VALUES ($1, $2)
+			`, inserted.ID, inserted.AssistantID); err != nil {
+				return fmt.Errorf("queue user message dispatch: %w", err)
+			}
 		}
 		out = inserted
 		return nil

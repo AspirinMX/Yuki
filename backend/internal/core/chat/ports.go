@@ -35,6 +35,7 @@ type Repository interface {
 	AppendMessage(ctx context.Context, msg Message) (Message, bool, error) // bool: alreadyExisted via client_msg_id
 	ListMessages(ctx context.Context, userID, assistantID uuid.UUID, beforeSeq, afterSeq *int64, limit int) ([]Message, error)
 	ListMessagesRange(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]Message, error)
+	ListPendingUserMessages(ctx context.Context, userID, assistantID uuid.UUID, seqs []int64) ([]Message, error)
 	GetLatestMessagesByAssistants(ctx context.Context, userID uuid.UUID, assistantIDs []uuid.UUID) (map[uuid.UUID]Message, error)
 	MarkRead(ctx context.Context, userID, assistantID uuid.UUID, lastReadSeq int64) (int64, int64, error) // returns (newLastReadSeq, unreadCount)
 	CountUnread(ctx context.Context, userID, assistantID uuid.UUID) (int64, error)

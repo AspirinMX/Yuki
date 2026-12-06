@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -207,6 +208,18 @@ func (c *memChatStub) ListMessagesRange(ctx context.Context, userID, assistantID
 	var out []chat.Message
 	for _, m := range c.messages {
 		if m.Seq >= fromSeq && m.Seq <= toSeq {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (c *memChatStub) ListPendingUserMessages(_ context.Context, userID, assistantID uuid.UUID, seqs []int64) ([]chat.Message, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []chat.Message
+	for _, m := range c.messages {
+		if m.UserID == userID && m.AssistantID == assistantID && m.Role == chat.RoleUser && slices.Contains(seqs, m.Seq) {
 			out = append(out, m)
 		}
 	}
