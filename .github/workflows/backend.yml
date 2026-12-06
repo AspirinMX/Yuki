@@ -55,7 +55,7 @@ jobs:
       - name: Build static Linux binaries
         working-directory: backend
         run: |
-          BIN_DIR="${RUNNER_TEMP}/backend-bin"
+          BIN_DIR="${GITHUB_WORKSPACE}/.backend-build"
           mkdir -p "$BIN_DIR"
           cp Dockerfile "${BIN_DIR}/Dockerfile"
           for service in api worker migrate indexer audit-sink; do
@@ -99,14 +99,13 @@ jobs:
 
           meta = json.loads(os.environ["META_JSON"])
           push = os.environ["PUSH_IMAGES"].lower() == "true"
-          bin_dir = os.path.join(os.environ["RUNNER_TEMP"], "backend-bin")
           services = ["api", "worker", "migrate", "indexer", "audit-sink"]
           output = ["type=registry"] if push else ["type=cacheonly"]
 
           targets = {}
           for svc in services:
               targets[svc] = {
-                  "context": bin_dir,
+                  "context": ".backend-build",
                   "dockerfile": "Dockerfile",
                   "target": "prebuilt",
                   "args": {"SERVICE": svc},
@@ -123,7 +122,7 @@ jobs:
           default_targets = list(services)
           if push:
               targets["runtime-cache"] = {
-                  "context": bin_dir,
+                  "context": ".backend-build",
                   "dockerfile": "Dockerfile",
                   "target": "runtime-media",
                   "platforms": ["linux/amd64"],
@@ -137,7 +136,7 @@ jobs:
               "group": {"default": {"targets": default_targets}},
               "target": targets,
           }
-          out_path = os.path.join(os.environ["RUNNER_TEMP"], "docker-bake.json")
+          out_path = os.path.join(".backend-build", "docker-bake.json")
           with open(out_path, "w", encoding="utf-8") as fh:
               json.dump(bake, fh, indent=2)
           PYTHON
@@ -145,4 +144,4 @@ jobs:
       - name: Build and push backend images
         uses: docker/bake-action@v6
         with:
-          files: ${{ runner.temp }}/docker-bake.json
+          files: .backend-build/docker-bake.json
