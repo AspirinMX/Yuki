@@ -40,16 +40,16 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
     name: Validate Android build inputs
     runs-on: ubuntu-latest
     outputs:
-      abis: ${{ steps.abis.outputs.abis }}
-      app_version: ${{ steps.version.outputs.app_version }}
-      version_code: ${{ steps.version.outputs.version_code }}
+      abis: ${{ steps.inputs.outputs.abis }}
+      app_version: ${{ steps.inputs.outputs.app_version }}
+      version_code: ${{ steps.inputs.outputs.version_code }}
     defaults:
       run:
         working-directory: frontend/app
@@ -57,8 +57,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Android ABIs
-        id: abis
+      - name: Select Android ABIs and read app version
+        id: inputs
         env:
           ANDROID_ABIS: ${{ inputs.architectures || 'arm64-v8a' }}
         run: |
@@ -70,9 +70,32 @@ jobs:
           abis = list(dict.fromkeys(abi.strip() for abi in os.environ["ANDROID_ABIS"].split(",")))
           if any(abi not in supported for abi in abis):
               raise SystemExit("Expected a comma-separated list of supported Android ABIs.")
+
+          with open("app.json", encoding="utf-8") as fh:
+              app_cfg = json.load(fh)
+          expo = app_cfg.get("expo") or {}
+          app_version = str(expo.get("version") or "").strip()
+          if not app_version:
+              raise SystemExit("app.json expo.version is required")
+          version_code = (expo.get("android") or {}).get("versionCode")
+          version_code_str = "" if version_code is None else str(version_code)
+
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"abis={json.dumps(abis)}\n")
+              output.write(f"app_version={app_version}\n")
+              output.write(f"version_code={version_code_str}\n")
           PYTHON
+
+  lint:
+    name: TypeScript & ESLint checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend/app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -86,20 +109,8 @@ jobs:
           cache: "pnpm"
           cache-dependency-path: frontend/app/pnpm-lock.yaml
 
-      - name: Read app version
-        id: version
-        run: |
-          APP_VERSION="$(node -p "require('./app.json').expo.version")"
-          VERSION_CODE="$(node -p "require('./app.json').expo.android?.versionCode ?? ''")"
-          if [ -z "$APP_VERSION" ]; then
-            echo "app.json expo.version is required" >&2
-            exit 1
-          fi
-          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-
       - name: Install frontend/app dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: TypeScript & ESLint checks
         run: |
@@ -154,24 +165,51 @@ jobs:
       - name: Setup ccache
         run: |
           if ! command -v ccache >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ccache
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              mkdir -p "${RUNNER_TEMP}/apt-sources"
+              ln -sf /etc/apt/sources.list.d/ubuntu.sources "${RUNNER_TEMP}/apt-sources/ubuntu.sources"
+              sudo apt-get update \
+                -o Dir::Etc::sourcelist="/dev/null" \
+                -o Dir::Etc::sourceparts="${RUNNER_TEMP}/apt-sources" \
+                -o APT::Get::List-Cleanup="0" || sudo apt-get update
+            else
+              sudo apt-get update
+            fi
+            sudo apt-get install -y --no-install-recommends ccache
           fi
-          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
-          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_MAXSIZE=350M" >> "$GITHUB_ENV"
+          {
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "CCACHE_COMPRESS=true"
+            echo "CCACHE_COMPRESSLEVEL=6"
+            echo "CCACHE_MAXSIZE=1G"
+            echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
+            echo "CCACHE_PCH_EXTSUM=true"
+            echo "EXPO_FORCE_PCH_CCACHE_SUM=1"
+          } >> "$GITHUB_ENV"
 
       - name: Restore native compilation cache
         id: ccache
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-${{ github.sha }}
+          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}
           restore-keys: |
-            android-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-
+            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-
+
+      - name: Restore Metro transform cache
+        id: metro-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/metro-cache
+          key: android-metro-v1-${{ runner.os }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-${{ hashFiles('frontend/app/src/**') }}
+          restore-keys: |
+            android-metro-v1-${{ runner.os }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-
+            android-metro-v1-${{ runner.os }}-
 
       - name: Install frontend/app dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Configure optional Expo Push / FCM credentials
         env:
@@ -208,6 +246,41 @@ jobs:
           CI: "1"
         run: pnpm exec expo prebuild --platform android --clean --no-install
 
+      - name: Configure Gradle & ccache for native libraries
+        run: |
+          cat >> android/gradle.properties <<'EOF'
+
+          # CI build performance overrides
+          org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8
+          org.gradle.parallel=true
+          org.gradle.caching=true
+          kotlin.daemon.jvmargs=-Xmx3g
+          kotlin.incremental=true
+          EOF
+
+          cat > "${RUNNER_TEMP}/ccache-init.gradle" <<'EOF'
+          allprojects { proj ->
+              proj.pluginManager.withPlugin("com.android.library") {
+                  def androidComponents = proj.extensions.findByName("androidComponents")
+                  if (androidComponents != null) {
+                      androidComponents.finalizeDsl { ext ->
+                          if (ext.externalNativeBuild?.cmake?.path != null) {
+                              def args = ext.defaultConfig?.externalNativeBuild?.cmake?.arguments
+                              if (args != null) {
+                                  if (!args.any { it.toString().contains("CMAKE_C_COMPILER_LAUNCHER") }) {
+                                      args.add("-DCMAKE_C_COMPILER_LAUNCHER=ccache")
+                                  }
+                                  if (!args.any { it.toString().contains("CMAKE_CXX_COMPILER_LAUNCHER") }) {
+                                      args.add("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache")
+                                  }
+                              }
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+
       - name: Build Android APK
         id: gradle
         env:
@@ -217,7 +290,7 @@ jobs:
           APP_VERSION: ${{ needs.prepare.outputs.app_version }}
           VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
           EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
-          GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.jvmargs=-Xmx4g"
+          GRADLE_OPTS: "-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
         run: |
           GRADLE_TASK="assembleRelease"
           if [ "$BUILD_TYPE" = "debug" ]; then
@@ -227,7 +300,9 @@ jobs:
           ccache --zero-stats
           cd android
           chmod +x gradlew
-          ./gradlew "$GRADLE_TASK" "-PreactNativeArchitectures=$ANDROID_ABI" --build-cache --no-daemon
+          ./gradlew "$GRADLE_TASK" "-PreactNativeArchitectures=$ANDROID_ABI" \
+            --init-script "${RUNNER_TEMP}/ccache-init.gradle" \
+            --build-cache --no-daemon
 
           APK_SOURCE="app/build/outputs/apk/${BUILD_TYPE}/app-${BUILD_TYPE}.apk"
           if [ ! -f "$APK_SOURCE" ]; then
@@ -260,11 +335,18 @@ jobs:
         run: ccache --show-stats
 
       - name: Save native compilation cache
-        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.ccache.outputs.cache-hit != 'true'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+      - name: Save Metro transform cache
+        if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.metro-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/metro-cache
+          key: ${{ steps.metro-cache.outputs.cache-primary-key }}
 
       - name: Sign Release APK with custom keystore (optional)
         if: steps.gradle.outputs.build_type == 'release'
@@ -304,8 +386,24 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  publish-release:
+    name: Attach APKs to GitHub Release
+    if: github.event_name == 'release'
+    needs:
+      - lint
+      - build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: yuki-android-*
+          path: ${{ runner.temp }}/release-apks
+          merge-multiple: true
+
       - name: Attach APK to GitHub Release
-        if: github.event_name == 'release' && steps.gradle.outputs.build_type == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ steps.gradle.outputs.apk_path }}
+          files: ${{ runner.temp }}/release-apks/*.apk
