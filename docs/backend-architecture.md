@@ -2,7 +2,7 @@
 
 > **仓库形态**：Monorepo（`backend/` Go 1.27.4 `github.com/AspirinMX/yuki` · `frontend/app/` Expo iOS/Android/Web · `frontend/admin/` Next.js 16 管理后台）  
 > **核心技术栈**：Go · PostgreSQL 17 · Redis 7 · Temporal · RustFS (S3) · OpenAI Responses API (`gpt-6.2-astra`) · Tavily Search  
-> **核心范式**：**多用户（邀请码注册）**、按 **助手（Assistant）** 组织的类 Telegram 聊天式 Agent 系统；采用 **Codex 风格统一 6 步 Agent Loop**，用户消息通过非流式原子 **`send_message` 工具调用** 分多次简短发出，全量持久化工具调用、`system_reminder` 与加密思维链；后端采用清晰的 **四层依赖倒置架构（`app` / `delivery` / `core` / `adapter`）**，记忆模块直接以具体语义命名（`working` / `episodic` / `archive`），模型上下文直接归属 `core/agent`。
+> **核心范式**：**多用户（邀请码注册）**、按 **助手（Assistant）** 组织的类 Telegram 聊天式 Agent 系统；采用 **Codex 风格统一 6 步 Agent Loop**，用户消息通过非流式原子 **`send_message` 工具调用** 分多次简短发出，全量持久化工具调用、`system_reminder` 与加密思维链；后端采用清晰的 **四层依赖倒置架构（`app` / `delivery` / `core` / `adapter`）**，记忆模块直接以具体语义命名（`working` / `episodic` / `summary`），模型上下文直接归属 `core/agent`；L3 采用 **epoch 摘要 + 两阶段上下文召回**，不再使用文档 chunk RAG。
 
 ---
 
@@ -17,7 +17,9 @@
 | **L0（模型上下文）** | **请求上下文列表**（归属 Agent Loop） | `internal/core/agent`（`context.go` / `compact.go`） | `context_items`、`context_checkpoints` |
 | **L1（工作记忆）** | **Working Memory**（分段+条目，变更经 reminder 广播） | `internal/core/memory/working` | `working_memory_sections`、`working_memory_entries`、`working_memory_changelog` |
 | **L2（情景记忆）** | **Episodic Memory**（提炼事实/事件，混合检索） | `internal/core/memory/episodic` | `episodic_memories` |
-| **L3（归档知识库）** | **Archival Knowledge**（历史与文档，混合检索） | `internal/core/memory/archive` | `archive_documents`、`archive_chunks` |
+| **L3（Epoch 摘要与上下文召回）** | **Epoch Summary + Two-stage Recall**（已关闭 epoch 的工作日志；第一层 summary 检索，第二层按 epoch 细搜原始 context） | `internal/core/memory/summary`（目标） | `context_summaries`、`context_summary_chunks`、`context_items`（第二层） |
+
+> **L3 语义变更（2026-12）**：L3 不再是「历史聊天 + 文档切片」的归档知识库，而是**按 epoch 组织的会话记忆**。`archive_documents` / `archive_chunks` / `archive_search` 退役；L3 只保留 `summary`（描述这个 epoch 干了什么）与 `context`（该 epoch 的原始 items，按 epoch 细搜）。
 
 ### 1.2 上游 OpenAI Responses API 与执行红线（Hard Invariants）
 
@@ -30,6 +32,8 @@
 | **5** | **加密思维链无条件回传** | 请求固定携带 `include: ["reasoning.encrypted_content"]`，完整落库 `reasoning` 项；回放上下文窗口时**无论是否切换过模型，均无条件原样回传所有加密思维链** |
 | **6** | **非流式原子 `send_message`** | 给用户发消息**必须通过 `send_message` 工具调用完成**（不做工具参数流式吐字，杜绝中途失败产生残缺气泡）；系统提示词引导模型像真人在 Telegram 聊天一样分多次发简短消息，原始 `output_text` 仅内部落库不推给用户 |
 | **7** | **全量审计落库** | 每一次 **工具调用（`tool_calls`）** 与每一次 **`system_reminder`（`system_reminders`）** 均作为一等公民结构化落库 PostgreSQL，并与 `context_items` 关联 |
+| **8** | **Compact 与 Summary 分离** | Compact 只服务下一个 epoch 的交接，允许丢弃过程细节但必须保留约束、决策与完成态影响；L3 Summary 由独立 worker 在 epoch 关闭后异步生成，描述该 epoch 干了什么，**不得从 compact summary 派生**，必须读原始 `context_items`。 |
+| **9** | **L3 两阶段与 epoch 边界** | 第一层 `memory_summary_search` 定位 epoch；第二层 `memory_detail_search` 必须带 `epoch`，且只搜该 epoch 内的 items。当前 `current_epoch` 不入 L3；`reasoning` 的可读 `summary` 进入 summary 输入，但 `reasoning` **永不进入搜索索引**。 |
 
 ---
 
@@ -41,13 +45,13 @@
 
 ```mermaid
 flowchart TB
-    CMD["cmd/api · cmd/worker · cmd/migrate (进程入口)"]
+    CMD["cmd/api · cmd/worker · cmd/summarizer · cmd/migrate (进程入口)"]
     APP["internal/app (装配层 Composition Root: 配置与依赖注入接线)"]
 
     subgraph CoreBoundary["核心业务与边界"]
         DEL["internal/delivery (接入层 Inbound)\nhttpapi · ws · temporal"]
-        CORE["internal/core (核心业务层 Domain & Services)\naccount · chat · media · memory/{working,episodic,archive} · agent"]
-        ADP["internal/adapter (基础设施适配层 Outbound)\npostgres · redis · rustfs · openai · tavily · temporal · push · telemetry"]
+        CORE["internal/core (核心业务层 Domain & Services)\naccount · chat · media · memory/{working,episodic,summary} · agent"]
+        ADP["internal/adapter (基础设施适配层 Outbound)\npostgres · redis · rustfs · openai · tavily · temporal · push · telemetry · elasticsearch"]
     end
 
     CMD --> APP
@@ -90,6 +94,7 @@ yuki/
     ├── cmd/
     │   ├── api/main.go              # HTTP REST + Admin API + Client WS Hub
     │   ├── worker/main.go           # Temporal Worker（AssistantLoop / MemoryCurator / Schedules）
+    │   ├── summarizer/main.go       # L3 Summary Worker（epoch 关闭后异步生成 summary；独立 task queue）
     │   └── migrate/main.go          # goose 数据库迁移 CLI
     ├── migrations/                  # goose SQL 迁移脚本（PostgreSQL Schema 演进）
     ├── pkg/                         # 零业务依赖通用基础包（id UUIDv7 / pagination / tokens / redact）
@@ -109,9 +114,9 @@ yuki/
         │   ├── chat/                # 助手实体、模板、类 Telegram 时间线（seq/幂等/分页/已读/同步）、定时任务管理
         │   ├── media/               # 媒体资产、预签名分片上传、视觉副本与 Base64 水合
         │   ├── memory/              # 记忆子系统（仅持久化记忆，上下文列表归属 agent）
-        │   │   ├── working/         # 工作记忆（分段+条目、版本号变更日志、Delta 渲染）
-        │   │   ├── episodic/        # 情景记忆（语义与关键词检索）
-        │   │   └── archive/         # 归档知识库（语义与关键词检索）
+        │   │   ├── working/         # L1 工作记忆（分段+条目、版本号变更日志、Delta 渲染）
+        │   │   ├── episodic/        # L2 情景记忆（原子事实，混合检索）
+        │   │   └── summary/         # L3 epoch 摘要、Markdown 切片与两阶段召回（替代 archive）
         │   └── agent/               # Codex 风格 6 步 Agent Loop 核心引擎
         │       ├── loop.go          # 循环状态机、500 步软提醒与硬停兜底
         │       ├── context.go       # Step 1: 组装发给模型的上下文列表（含加密思维链全量回传 + Base64 水合）
@@ -120,13 +125,14 @@ yuki/
         │       ├── runner.go        # Step 4-5: HTTP SSE 消费 + 并发流式工具执行
         │       ├── persist.go       # Step 6: 事务落库 system_reminders / tool_calls / context_items
         │       ├── reviewer.go      # Review Agent（高风险工具自动审核）
-        │       ├── curator.go       # Memory Curator Agent（异步整理 working 工作记忆）
+        │       ├── curator.go       # Memory Curator Agent（异步整理 L1/L2，不处理 L3）
         │       └── tools/           # 工具注册表与具体工具
         │           ├── send_message.go    # 非流式原子向用户发消息工具
         │           ├── working_memory.go  # 工作记忆分段/条目工具集
         │           ├── tavily.go          # Tavily web_search / web_extract
         │           ├── schedule.go        # 助手自主定时任务工具
         │           ├── timeline.go        # 历史聊天回看工具
+        │           ├── memory_recall.go    # L3 两阶段检索：memory_summary_search / memory_detail_search
         │           └── mcp.go             # MCP 外部工具桥接
         │
         └── adapter/                 # 【基础设施适配层 Outbound】
@@ -134,6 +140,8 @@ yuki/
             ├── redis/               # Pub/Sub 广播、正在输入状态灯、WS Ticket、Tavily/媒体热缓存
             ├── rustfs/              # S3 Path-Style 对象存储客户端（aws-sdk-go-v2/service/s3）
             ├── openai/              # OpenAI Responses API HTTP SSE 客户端（禁 WS / 禁 compact 端点 / 禁 previous_response_id）
+            ├── elasticsearch/       # L2/L3 检索索引（BM25 + kNN；summary chunks / context items）
+            ├── kafka/               # Outbox CDC 消费与批量索引写入（memory/audit/risk）
             ├── tavily/              # Tavily HTTP 客户端
             ├── temporal/            # Temporal Client 出站适配器（SignalWithStart / Cancel / Schedule CRUD）
             ├── push/                # Expo Push 通知适配器
@@ -159,7 +167,7 @@ flowchart TD
         S1["1. 组装上下文 (core/agent/context.go)\n不可变 instructions + Epoch Summary + context_items\n(无条件回传加密思维链 + 媒体 Base64 水合)"]
         S2["2. 注入提示词 (Build system-reminder)\n时间 / 到期定时任务 / 新到用户消息 / working 增量变更 / 超 500 步提醒"]
         S3{"3. 上下文 >= 272k * 80% (217.6k)?"}
-        S3C["3a. 自研同步 Compact\n发普通 Responses 请求生成新 Epoch Summary\n保留近期完整轮次 + 锚定工作记忆基线"]
+        S3C["3a. 自研同步 Compact（live prompt 交接）\n发普通 Responses 请求生成新 Epoch Summary\n保留近期完整轮次 + 锚定工作记忆基线\n(≠ L3 summary；L3 由独立 worker 异步生成)"]
         S4["4. 请求上游 LLM\nPOST /v1/responses (HTTP SSE, store=false,\ninclude=reasoning.encrypted_content, prompt_cache_key)"]
         S5["5. 流式响应 & 流式并发执行工具\n上游走 SSE 保持状态灯与心跳; 收到完整 function_call 立即并发执行\n(send_message 非流式原子发完整气泡; 高风险先过 Review Agent)"]
         S6["6. 持久化落库\n事务落库 system_reminders / tool_calls / context_items (含加密思维链)\n/ Token 统计"]
@@ -173,7 +181,8 @@ flowchart TD
     S6 --> NextCheck{"循环判定"}
     NextCheck -->|"达到软提醒后硬停阈值 (500 + N 步)"| ForceStop["强制停止并写入系统提示消息给用户"]
     NextCheck -->|"本轮有 tool_calls\n或收件箱有新消息/到期定时任务"| S1
-    NextCheck -->|"无 tool_calls 且收件箱为空"| Finish["本轮结束 -> 异步触发 Memory Curator Agent 整理工作记忆\n进入空闲等待 (15m 无信号休眠)"]
+    NextCheck -->|"无 tool_calls 且收件箱为空"| Finish["本轮结束 -> 异步 Memory Curator (L1/L2)\n进入空闲等待 (15m 无信号休眠)"]
+    Finish --> EpochClose["epoch 关闭时 (compact/reset)\n独立 Summary Worker 异步生成 L3 summary\n当前 epoch 不入 L3"]
 ```
 
 ### 3.2 每一步的关键工程规范
@@ -187,6 +196,7 @@ flowchart TD
    - 按需汇总：当前时间与用户时区、到期定时任务、运行中新到用户消息、`memory/working` 未见增量变更（`rev > last_injected_working_rev` 且过滤本 Agent 上步自行写入防回声）、以及超过 **500 步**（可配置）时的策略切换/坦诚认输提醒。
 3. **Step 3：80% 阈值判定与自研同步 Compact (`core/agent/compact.go`)**
    - 唯一容量硬约束：当估算输入 Token 达到 `272,000 * 0.80 = 217,600`（可配置）时，**不调用 OpenAI 专有 compact 端点**，自主发一次常规 `POST /v1/responses` 请求总结较早轮次（保留最近 `K` 轮完整交互及配对 `function_call`/`function_call_output`/`reasoning`），写入新 `context_checkpoints(epoch + 1)` 并锚定当前工作记忆基线，然后重新组装上下文。
+   - **Compact ≠ L3 Summary**：Compact 是同步的 live prompt 交接单，允许丢弃已完成过程细节（但保留约束、决策、完成态影响）；L3 Summary 是独立 worker 在 epoch 关闭后异步生成的「这个 epoch 干了什么」工作日志，必须从原始 `context_items` 读取（含可读的 `reasoning.summary`），不得从 compact summary 派生。
 4. **Step 4 & Step 5：请求上游 LLM + 流式响应与并发流式工具执行 (`core/agent/runner.go`)**
    - 严格通过 `adapter/openai` 发起 **HTTP POST + SSE**（`store: false`，禁用上游 WS 与 `previous_response_id`，`max_output_tokens <= 128000`，`reasoning.effort` 校验 6 档枚举：`none|low|medium|high|xhigh|max`，携带 `include: ["reasoning.encrypted_content"]` 与 `prompt_cache_key`）。
    - 消费 SSE 流维持 `assistant.status = typing` 状态灯与 Temporal Heartbeat。关闭 PTC 时，每当 `response.output_item.done` 产出完整 `function_call` 即并发派发执行。
@@ -203,6 +213,8 @@ flowchart TD
 ---
 
 ## 四、记忆子系统设计与工具生态
+
+> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。`archive_documents` / `archive_chunks` / `archive_search` 退役；Summary Worker 独立于 Compact；当前 epoch 不入 L3。迁移完成前旧 archive 路径仍可能存在于代码中。
 
 ### 4.1 工作记忆（`core/memory/working`，概念对应 L1）
 
@@ -224,27 +236,75 @@ flowchart TD
 | 工具名 | 风险级别 | 说明 |
 | :--- | :--- | :--- |
 | **`send_message`** | `safe` | **唯一面向用户发消息的通道（非流式原子发送）**，支持 `content`、`reply_to_seq?`、`attachment_ids?` |
-| `working_memory_*` | `safe` | 分段与条目的增删改查，触发 `working_memory.changed` 实时更新前端面板 |
+| `working_memory_*` | `safe` | L1 分段与条目的增删改查，触发 `working_memory.changed` 实时更新前端面板 |
+| `episodic_memory_search` | `safe` | L2 原子事实的混合检索（BM25 + 向量），不切 chunk |
+| `memory_summary_search` | `safe` | **L3 第一层**：检索已关闭 epoch 的 summary，返回 `summary_id` / `epoch` / `time_range` / `summary` / `coverage` |
+| `memory_detail_search` | `safe` | **L3 第二层**：必须带 `epoch`，只搜该 epoch 的原始 items（除 `reasoning` 外全部） |
 | `web_search` / `web_extract` (Tavily) | `safe` | 实时联网搜索与正文提取，Redis 10m 结果缓存，结果裁剪并附来源引用 `web_sources` |
 | `schedule_create` / `list` / `delete` | `safe` | 助手自主管理 Cron / 固定间隔 / 一次性提醒（映射 Temporal Schedules） |
-| `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话 |
+| `timeline_read` | `safe` | 按 `seq` 回看已压缩进旧 Epoch 的历史聊天原话；L3 未覆盖最近内容时用它兜底 |
 | `run_code` | `safe` | 可选的 Deno/V8 Worker。离线加载内置库，每次调用在独立子进程中执行，使用 `export default` 返回 JSON |
 | **MCP 外部工具** | 写操作默认 `review_required` | 多用户隔离挂载外部 MCP Server，高风险写操作过 **Review Agent** |
+
+> L3 工具只暴露给 Agent，不提供 App/Admin REST；`memory_detail_search` 只受 epoch scope 约束，不设 L3 调用次数上限，单次结果按 token 截断。
 
 - **PTC（Programmatic Tool Calling）**。`AGENT_PTC_MODE=mixed` 同时提供直调和 JS 编排，`only` 只向主 Agent 暴露 `run_code`，`off` 保留原来的纯计算接口。有 Worker 时默认启用 `mixed`。Go 根据助手当步可用的工具生成参数说明和 JS `tools` 绑定，经认证的双向 gRPC 与 Rust Worker 通信。每个子调用由 Go 校验参数、权限和风险策略，与其他工具共享运行预算。显式标记为只读的调用最多四个并发，写操作按提交顺序执行。每段脚本最多调用 64 次，单次返回最多 256 KiB，累计最多 2 MiB。显式分配给助手的 MCP 工具可以通过 JS 调用，逐个执行并通过 Review Agent。沙箱 Shell 和浏览器操作使用直调。
 
 - **RustFS 附件**（`adapter/rustfs`、`core/media`）：全量附件预签名分片直传，单文件最大 2 GiB，每个完整分片 16 MiB。原始对象存于 `users/{user_id}/media/{yyyy}/{mm}/{id}/{filename}`。API 校验 RustFS 返回的分片序号、大小和 ETag 后组装对象，再校验对象总长度并标记上传完成。上传会话有效期为 24 小时，Worker 定期取消过期会话。
 - **图片和原件**：首次需要识图时，API 或 Worker 用 libvips 等比缩小并编码为独立 JPEG。宽和高均不超过 4000 像素。上下文与 `timeline_read` 都提供 `asset_id`。沙箱按该 ID 直接流式下载原始对象并校验长度。历史资产有 SHA-256 时也校验摘要。Web 直传需在 RustFS 的 `RUSTFS_CORS_ALLOWED_ORIGINS` 配置 App 的浏览器来源。公开的 RustFS 端点须保留预签名请求的 Host、路径及查询参数。
 
-### 4.3 情景记忆与归档知识库
+### 4.3 情景记忆（L2）与 Epoch 摘要（L3）
 
-- 情景记忆保留事实与事件，支持助手独享和同一用户跨助手共享。Agent 通过 `episodic_memory_search` 检索。
-- 归档知识库保存历史聊天和文档的切片。Agent 通过 `archive_search` 检索。
-- 原始记录存于 PostgreSQL，索引由 Debezium 和 Kafka 驱动写入 Elasticsearch。查询融合归一化后的 BM25 关键词分数与向量相似度分数。
+- **L2 情景记忆**：保留提炼后的事实与事件，支持助手独享和同一用户跨助手共享；`episodic_memory_search` 在 PostgreSQL + Elasticsearch 上做混合检索。L2 是**原子记忆**，不做 chunk 切分。
+- **L3 的语义已变更**：L3 不再是「历史聊天 + 文档切片」的归档知识库，而是**按 epoch 组织的会话记忆**。旧 `archive_documents` / `archive_chunks` / `archive_search` 退役。
+- **L3 的记忆单元是 epoch**：`compact` / `reset` 关闭当前 epoch 后，独立 Summary Worker 异步读取该 epoch 的全部 `context_items`，生成一条「这个 epoch 干了什么」的 Markdown 工作日志，写入 `context_summaries`；summary 切片写入 `context_summary_chunks`。
+- **Summary 输入**：该 epoch 的全部 items，包括 `user_message`、`assistant_message`、`function_call`、`function_call_output`、`system_reminder`，以及 `reasoning` 中**可读的 `summary` 文本**。`encrypted_content` 是密文，任何 worker 都无法读取，只保留 item 标记。
+- **Summary 与 Compact 分离**：Compact 只服务下一个 epoch 的 live prompt 交接，可以有损（丢弃已完成过程细节，但必须保留约束、决策和完成态影响）；Summary 是历史工作日志，**不得从 compact summary 派生**，必须读原始 items。
+- **异步与覆盖**：当前 `current_epoch` 不入 L3；L3 的可用范围由 `coverage` 暴露（`last_summarized_epoch`、pending）。最近尚未关闭的 epoch 用 `timeline_read` 回看。
+- **两阶段工具**：
+  - `memory_summary_search(query, time_from?, time_to?, limit?)`：检索已关闭 epoch 的 summary；返回 `summary_id`、`epoch`、`time_range`、`summary`、`coverage`。
+  - `memory_detail_search(epoch, query, limit?, expand?)`：**必须带 epoch**，只搜该 epoch 的原始 items；不允许全局 detail 搜索或跨 epoch 搜索。detail 的调用次数不设上限，由 Agent 自行决定；单次结果按 token 截断。
+- **索引内容（第二层 denylist）**：只排除 `reasoning`；其余 item 全部进入 `yuki_context_items_v1`，包括 `user_message` 和 `system_reminder`。`reasoning` 只进入 summary 输入，永不进入搜索索引。
+- **切分**：summary 用 Markdown 结构切片；工具参数/结果用通用结构感知切分（JSON / HTML / log / code / Markdown）；`system_reminder` / `user_message` 用纯文本切分。
+- **索引与存储**：PG 存 `context_summaries`、`context_summary_chunks`、`context_items`；ES 存 `yuki_summary_chunks_v1`（第一层，BM25 + kNN）与 `yuki_context_items_v1`（第二层，关键词/结构化检索）。两者都按 `user_id` routing 并强制 `user_id + assistant_id` 过滤。
+
+### 4.4 L3 两阶段检索流程
+
+```mermaid
+flowchart LR
+    SEARCH["memory_summary_search(query)"] --> SUMMARY["summary chunks (ES)\n返回 summary_id / epoch / coverage"]
+    SUMMARY -->|"选定 epoch"| DETAIL["memory_detail_search(epoch, query)"]
+    DETAIL --> ITEMS["该 epoch 的 context items (ES)"]
+    ITEMS -->|"item_id"| EXPAND["按需回 PG 展开原文/邻居"]
+```
+
+- 第一层只负责「定位到哪个 epoch」，返回 summary 和高层摘要，不返回原始 item。
+- 第二层只在该 epoch 的 `context_items` 内做关键词/结构化检索，返回命中片段与 item 元数据；需要完整原文时回 PG 展开。
+- 没有 summary 结果的 epoch 不进入 detail；当前 epoch 一律拒绝。
+- `system_reminder` 也参与第二层检索；排序按 `item_type` 加权（user/assistant 高、tool 中、reminder 低），但不排除。
+
+### 4.5 Compact 与 L3 Summary 的边界
+
+| 维度 | Compact | L3 Summary |
+| :--- | :--- | :--- |
+| 目的 | 下一个 epoch 的交接单 | 这个 epoch 干了什么 |
+| 触发 | 同步，80% 阈值 / 手动 compact | 异步，epoch 关闭（compact/reset）后 |
+| 输入 | 当前 epoch 上下文 | 该 epoch 原始 `context_items` |
+| 输出 | 活跃目标、未完成任务、约束、决策、下一步 | 工作日志、工具/产出、错误、结果、锚点 |
+| 有损性 | 可以丢过程细节；必须保留约束/决策/完成态影响 | 尽量完整；不继承 compact 的省略 |
+| 存储 | `context_checkpoints` | `context_summaries` + `context_summary_chunks` |
+| 模型 | compact model | 独立 summary model（低 reasoning） |
+
+- 两者独立 prompt、独立表、独立触发；Summary Worker 不读 compact summary。
+- 大 epoch（如 272k tokens）用 map-reduce：先按 token 切段生成 partial work log，再合并成一条 epoch summary。
+- Summary 使用对话主语言；ES 按 `lang` 选择对应 analyzer。
+- 不引入 segment：epoch 是唯一记忆边界；`context_summary_chunks` 只是 summary 的切片，不是独立记忆单元。
 
 ---
 
 ## 五、核心数据库 Schema（PostgreSQL 17 · V1）
+
+> 以下 Schema 为重构后的目标结构；`context_summaries`、`context_summary_chunks`、`context_items.search_text` 随 L3 迁移落地，旧 `archive_*` 表在迁移完成后删除。
 
 ```sql
 -- 1. 账户、邀请码与多端会话 (core/account)
@@ -422,6 +482,7 @@ CREATE TABLE context_items (
     ref_reminder_id      UUID REFERENCES system_reminders(id) ON DELETE SET NULL,
     ref_tool_call_id     UUID REFERENCES tool_calls(id) ON DELETE SET NULL,
     payload              JSONB NOT NULL,             -- 含 reasoning.encrypted_content；媒体仅存 asset_id 引用
+    search_text          TEXT NOT NULL DEFAULT '',   -- 纯文本渲染（Markdown/工具输出），供 L3 索引器读取
     working_rev_injected BIGINT,
     token_count          INT NOT NULL DEFAULT 0,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -441,6 +502,45 @@ CREATE TABLE context_checkpoints (
     token_count              INT NOT NULL DEFAULT 0,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (assistant_id, epoch)
+);
+
+-- 4b. L3：epoch 摘要与 Markdown 切片 (core/memory/summary)
+CREATE TABLE context_summaries (
+    id                 UUID PRIMARY KEY,
+    user_id            UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    assistant_id       UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    epoch              INT NOT NULL,                 -- 已关闭的 epoch
+    from_item_id       BIGINT NOT NULL,
+    to_item_id         BIGINT NOT NULL,
+    from_seq           BIGINT,
+    to_seq             BIGINT,
+    status             TEXT NOT NULL DEFAULT 'pending', -- pending | processing | ready | failed
+    summary_md         TEXT NOT NULL DEFAULT '',     -- 对话主语言的 Markdown 工作日志
+    summary_text       TEXT NOT NULL DEFAULT '',
+    lang               TEXT NOT NULL DEFAULT 'mixed',
+    source_tokens      INT NOT NULL DEFAULT 0,
+    summary_tokens     INT NOT NULL DEFAULT 0,
+    model              TEXT NOT NULL DEFAULT '',
+    error_message      TEXT NOT NULL DEFAULT '',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    indexed_at         TIMESTAMPTZ,
+    UNIQUE (assistant_id, epoch)
+);
+CREATE INDEX idx_context_summaries_owner ON context_summaries (user_id, assistant_id, epoch DESC);
+
+CREATE TABLE context_summary_chunks (
+    id            UUID PRIMARY KEY,
+    summary_id    UUID NOT NULL REFERENCES context_summaries(id) ON DELETE CASCADE,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    assistant_id  UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
+    chunk_index   INT NOT NULL,
+    heading_path  TEXT[] NOT NULL DEFAULT '{}',
+    content_md    TEXT NOT NULL,
+    content_text  TEXT NOT NULL,
+    token_count   INT NOT NULL DEFAULT 0,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (summary_id, chunk_index)
 );
 
 -- 5. 工作记忆：分段 + 条目 + 增量变更日志 (core/memory/working)
@@ -534,9 +634,9 @@ CREATE TABLE assistant_schedules (
 
 ### 业务删除与外部资源停用
 
-- 业务删除仅写入删除标记。活跃列表、详情、编辑、搜索及助手运行路径过滤这些记录。删除助手会隐藏其聊天与运行历史，并标记其记忆、归档和调度。工作记忆条目沿用 `is_deleted`，同名重建创建新 ID。已删除邀请码的凭证值继续保留唯一约束。
+- 业务删除仅写入删除标记。活跃列表、详情、编辑、搜索及助手运行路径过滤这些记录。删除助手会隐藏其聊天与运行历史，并标记其记忆、摘要和调度。工作记忆条目沿用 `is_deleted`，同名重建创建新 ID。已删除邀请码的凭证值继续保留唯一约束。
 - 助手与定时任务的待停用状态与删除标记在同一事务提交。调度触发和助手运行先检查有效记录。Worker 重试取消助手工作流、暂停 Temporal 调度以及将 CubeSandbox 旧实例连同快照登记为退役。显式重置会退役旧实例，下次使用时创建干净工作区。
-- L2/L3 的数据库正文保留，搜索投影按原 ID 写入删除标记。旧索引事件只合并业务字段，删除标记继续生效。RustFS 原件保持用户资产归属。未完成上传的分片、过期沙箱租约和临时文件按各自生命周期回收。
+- L2/L3 的数据库正文保留；L3 的 `context_summaries` / `context_summary_chunks` / `context_items` 按 `assistant_id` / `epoch` / `summary_id` 写删除标记或 `delete_by_query`，旧索引事件只合并业务字段，删除标记继续生效。删除助手时同时取消 pending summary job。RustFS 原件保持用户资产归属。未完成上传的分片、过期沙箱租约和临时文件按各自生命周期回收。
 
 ## 六、API 与实时协议设计方案
 
@@ -556,6 +656,8 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 | **工作记忆** | `GET /assistants/{id}/working-memory` · `POST/PATCH/DELETE .../sections/{sid}` · `POST/PATCH/DELETE .../entries/{eid}` · `GET .../changelog` | 分段+条目树形读写与增量变更审计 |
 | **RustFS 媒体** | `POST /media/uploads/init` · `POST /media/uploads/{id}/parts/{number}` · `POST /media/uploads/{id}/complete` · `DELETE /media/uploads/{id}` · `GET /media/{id}/url` | 分片直传会话、短效签名与原件下载 |
 | **定时与工具** | `GET/POST/PATCH/DELETE /assistants/{id}/schedules` · `GET /tools` · `GET/POST/DELETE /mcp-servers` | 定时任务管理、工具目录与个人 MCP 配置 |
+
+> L3 记忆检索只暴露给 Agent 工具（`memory_summary_search` / `memory_detail_search`），不提供 App/Admin REST；旧的 `/assistants/{id}/archive/*` 接口随重构下线。
 
 ### 6.2 管理后台 REST API（`/api/v1/admin`，面向 `frontend/admin`）
 
