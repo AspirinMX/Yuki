@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -12,6 +13,9 @@ import (
 )
 
 func main() {
+	backfill := flag.Bool("backfill-summaries", false, "enqueue L3 summaries for already-closed epochs before serving")
+	flag.Parse()
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -26,28 +30,18 @@ func main() {
 		slog.Error("build worker failed", "error", err)
 		os.Exit(1)
 	}
-
-	errCh := make(chan error, 1)
-	go func() {
-		workerApp.Logger.Info("yuki temporal worker starting",
-			"address", cfg.TemporalAddress,
-			"namespace", cfg.TemporalNamespace,
-			"task_queue", cfg.TemporalTaskQueue,
-		)
-		if err := workerApp.Worker.Run(nil); err != nil {
-			errCh <- err
-		}
-		close(errCh)
-	}()
-
-	select {
-	case <-ctx.Done():
-		workerApp.Logger.Info("shutdown signal received, stopping temporal worker")
-		workerApp.Worker.Stop()
-	case err := <-errCh:
+	if *backfill {
+		count, err := workerApp.SummaryRepo.EnsureClosedEpochJobs(ctx, 500)
 		if err != nil {
-			workerApp.Logger.Error("temporal worker failed", "error", err)
+			workerApp.Logger.Error("summary backfill failed", "error", err)
+			workerApp.Close(context.Background())
+			os.Exit(1)
 		}
+		workerApp.Logger.Info("summary backfill enqueued closed epochs", "count", count)
+	}
+
+	if err := workerApp.Run(ctx); err != nil {
+		workerApp.Logger.Error("temporal workers failed", "error", err)
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

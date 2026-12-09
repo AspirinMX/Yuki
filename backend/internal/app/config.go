@@ -13,7 +13,8 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
-// Config aggregates all validated runtime configuration for cmd/api, cmd/worker, cmd/summarizer, cmd/indexer, and cmd/migrate.
+// Config aggregates all validated runtime configuration for cmd/api, cmd/worker,
+// cmd/pipeline, and cmd/migrate.
 type Config struct {
 	AppEnv             string
 	LogLevel           string

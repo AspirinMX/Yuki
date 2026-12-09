@@ -285,7 +285,7 @@ func (r *EpisodicRepository) FallbackSearch(ctx context.Context, in episodic.Sea
 	return scanEpisodicRows(rows)
 }
 
-// ScanAllForReindex streams episodic memories as OutboxEvents for `cmd/indexer --reindex`.
+// ScanAllForReindex streams episodic memories as OutboxEvents for `cmd/pipeline --reindex`.
 func (r *EpisodicRepository) ScanAllForReindex(ctx context.Context, userID *uuid.UUID, batchSize int, emit func([]search.OutboxEvent) error) error {
 	if batchSize <= 0 {
 		batchSize = 64

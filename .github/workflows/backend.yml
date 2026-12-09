@@ -58,7 +58,7 @@ jobs:
           BIN_DIR="${GITHUB_WORKSPACE}/.backend-build"
           mkdir -p "$BIN_DIR"
           cp Dockerfile "${BIN_DIR}/Dockerfile"
-          for service in api worker migrate indexer summarizer audit-sink; do
+          for service in api worker migrate pipeline; do
             GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" \
               -o "${BIN_DIR}/${service}" "./cmd/${service}"
           done
@@ -99,7 +99,7 @@ jobs:
 
           meta = json.loads(os.environ["META_JSON"])
           push = os.environ["PUSH_IMAGES"].lower() == "true"
-          services = ["api", "worker", "migrate", "indexer", "summarizer", "audit-sink"]
+          services = ["api", "worker", "migrate", "pipeline"]
           output = ["type=registry"] if push else ["type=cacheonly"]
 
           targets = {}

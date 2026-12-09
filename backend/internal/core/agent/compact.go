@@ -133,7 +133,7 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		return AssembledContext{}, nil, fmt.Errorf("save compact checkpoint: %w", err)
 	}
 	// Epoch closure is recorded transactionally; the independent Temporal
-	// summary workflow is started here and reconciled by cmd/summarizer if
+	// summary workflow is started here and reconciled by the summary runtime if
 	// the start call fails.
 	if e.summaryStarter != nil {
 		_ = e.summaryStarter.StartEpochSummary(ctx, userID, assistantID, assembled.Epoch)

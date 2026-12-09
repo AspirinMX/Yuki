@@ -32,7 +32,7 @@
 | **5** | **加密思维链无条件回传** | 请求固定携带 `include: ["reasoning.encrypted_content"]`，完整落库 `reasoning` 项；回放上下文窗口时**无论是否切换过模型，均无条件原样回传所有加密思维链** |
 | **6** | **非流式原子 `send_message`** | 给用户发消息**必须通过 `send_message` 工具调用完成**（不做工具参数流式吐字，杜绝中途失败产生残缺气泡）；系统提示词引导模型像真人在 Telegram 聊天一样分多次发简短消息，原始 `output_text` 仅内部落库不推给用户 |
 | **7** | **全量审计落库** | 每一次 **工具调用（`tool_calls`）** 与每一次 **`system_reminder`（`system_reminders`）** 均作为一等公民结构化落库 PostgreSQL，并与 `context_items` 关联 |
-| **8** | **Compact 与 Summary 分离** | Compact 只服务下一个 epoch 的交接，允许丢弃过程细节但必须保留约束、决策与完成态影响；L3 Summary 由独立 worker 在 epoch 关闭后异步生成，描述该 epoch 干了什么，**不得从 compact summary 派生**，必须读原始 `context_items`。 |
+| **8** | **Compact 与 Summary 分离** | Compact 只服务下一个 epoch 的交接，允许丢弃过程细节但必须保留约束、决策与完成态影响；L3 Summary 由独立 summary Temporal worker（独立 task queue，可与主 worker 同进程）在 epoch 关闭后异步生成，描述该 epoch 干了什么，**不得从 compact summary 派生**，必须读原始 `context_items`。 |
 | **9** | **L3 两阶段与 epoch 边界** | 第一层 `memory_summary_search` 定位 epoch；第二层 `memory_detail_search` 必须带 `epoch`，且只搜该 epoch 内的 items。当前 `current_epoch` 不入 L3；`reasoning` 的可读 `summary` 进入 summary 输入，但 `reasoning` **永不进入搜索索引**。 |
 
 ---
@@ -45,7 +45,7 @@
 
 ```mermaid
 flowchart TB
-    CMD["cmd/api · cmd/worker · cmd/summarizer · cmd/migrate (进程入口)"]
+    CMD["cmd/api · cmd/worker · cmd/pipeline · cmd/migrate (进程入口)"]
     APP["internal/app (装配层 Composition Root: 配置与依赖注入接线)"]
 
     subgraph CoreBoundary["核心业务与边界"]
@@ -67,7 +67,7 @@ flowchart TB
   - 编排域：`agent`（直接负责上下文列表组装/压缩，并组合基础域运行 6 步 Codex 循环、审核 Agent 与记忆整理 Agent）
 - **`internal/delivery`（入站适配层）**：只做 HTTP 路由/鉴权/参数校验（`httpapi`）、客户端 WebSocket 推送（`ws`）以及 Temporal Workflow 外壳与信号收件箱（`temporal`），调用 `core` 完成业务。
 - **`internal/adapter`（出站适配层）**：实现 `core` 定义的外部端口接口（Postgres、Redis、RustFS、OpenAI HTTP SSE、Tavily、Temporal Client、Expo Push），绝不反过来依赖 `delivery`。
-- **`internal/app`（装配层）**：唯一同时知晓 `delivery`、`core`、`adapter` 的位置，负责加载配置并分别组装 `cmd/api` 与 `cmd/worker` 依赖树。
+- **`internal/app`（装配层）**：唯一同时知晓 `delivery`、`core`、`adapter` 的位置，负责加载配置并分别组装 `cmd/api`、`cmd/worker`、`cmd/pipeline` 依赖树。
 
 ### 2.2 对齐 Monorepo 的完整目录树
 
@@ -93,16 +93,17 @@ yuki/
     ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/
     │   ├── api/main.go              # HTTP REST + Admin API + Client WS Hub
-    │   ├── worker/main.go           # Temporal Worker（AssistantLoop / MemoryCurator / Schedules）
-    │   ├── summarizer/main.go       # L3 Summary Worker（epoch 关闭后异步生成 summary；独立 task queue）
+    │   ├── worker/main.go           # agent Temporal Worker + L3 summary Temporal Worker（同进程、独立 queue）
+    │   ├── pipeline/main.go         # memory indexer + audit sink（两个 Kafka consumer）
     │   └── migrate/main.go          # goose 数据库迁移 CLI
     ├── migrations/                  # goose SQL 迁移脚本（PostgreSQL Schema 演进）
     ├── pkg/                         # 零业务依赖通用基础包（id UUIDv7 / pagination / tokens / redact）
     └── internal/
-        ├── app/                     # 【装配层】配置解析、校验与 API/Worker 依赖接线
+        ├── app/                     # 【装配层】配置解析、校验与各进程依赖接线
         │   ├── config.go            # 含 1M/128k、6 档推理强度枚举校验
-        │   ├── wire_api.go
-        │   └── wire_worker.go
+        │   ├── wire_api.go / wire_worker.go / wire_summarizer.go
+        │   ├── run_indexer.go / run_audit.go
+        │   └── pipeline.go          # indexer + audit consumer 并发编排
         │
         ├── delivery/                # 【接入层 Inbound】
         │   ├── httpapi/             # Gin 路由、Auth/RBAC 中间件、User/Admin/Media Handlers
@@ -148,6 +149,16 @@ yuki/
             └── telemetry/           # slog + OpenTelemetry
 ```
 
+### 2.3 运行时进程拓扑
+
+| 进程 | 组成 | 说明 |
+| :--- | :--- | :--- |
+| `cmd/api` | HTTP / Admin / WS / noVNC Gateway | 请求路径；不承载长任务。 |
+| `cmd/worker` | `yuki-agent-queue` + `yuki-summary-queue` | Agent Loop、Curator、Schedules、Sweeps；L3 summary 仍异步，独立 queue 与并发限制。 |
+| `cmd/pipeline` | memory indexer + audit sink | 两个 Kafka consumer，分别保留 `yuki-memory-indexer` 与 `yuki-audit-sink` consumer group。 |
+| `cmd/migrate` | goose + bootstrap admin | 一次性 Job。 |
+| `js-worker` | Rust + deno_core + `runsc` | 独立语言/安全边界，不合并。 |
+
 ---
 
 ## 三、核心机制：Codex 风格 6 步 Agent Loop
@@ -167,7 +178,7 @@ flowchart TD
         S1["1. 组装上下文 (core/agent/context.go)\n不可变 instructions + Epoch Summary + context_items\n(无条件回传加密思维链 + 媒体 Base64 水合)"]
         S2["2. 注入提示词 (Build system-reminder)\n时间 / 到期定时任务 / 新到用户消息 / Core Memory 增量变更 / 超 500 步提醒"]
         S3{"3. 上下文 >= 1M * 80% (800k)?"}
-        S3C["3a. 自研同步 Compact（live prompt 交接）\n发普通 Responses 请求生成新 Epoch Summary\n保留近期完整轮次 + 锚定核心记忆基线\n(≠ L3 summary；L3 由独立 worker 异步生成)"]
+        S3C["3a. 自研同步 Compact（live prompt 交接）\n发普通 Responses 请求生成新 Epoch Summary\n保留近期完整轮次 + 锚定核心记忆基线\n(≠ L3 summary；L3 由独立 summary queue 异步生成)"]
         S4["4. 请求上游 LLM\nPOST /v1/responses (HTTP SSE, store=false,\ninclude=reasoning.encrypted_content, prompt_cache_key)"]
         S5["5. 流式响应 & 流式并发执行工具\n上游走 SSE 保持状态灯与心跳; 收到完整 function_call 立即并发执行\n(send_message 非流式原子发完整气泡; 高风险先过 Review Agent)"]
         S6["6. 持久化落库\n事务落库 system_reminders / tool_calls / context_items (含加密思维链)\n/ Token 统计"]
@@ -182,7 +193,7 @@ flowchart TD
     NextCheck -->|"达到软提醒后硬停阈值 (500 + N 步)"| ForceStop["强制停止并写入系统提示消息给用户"]
     NextCheck -->|"本轮有 tool_calls\n或收件箱有新消息/到期定时任务"| S1
     NextCheck -->|"无 tool_calls 且收件箱为空"| Finish["本轮结束 -> 异步 Memory Curator (L1/L2)\n进入空闲等待 (15m 无信号休眠)"]
-    Finish --> EpochClose["epoch 关闭时 (compact/reset)\n独立 Summary Worker 异步生成 L3 summary\n当前 epoch 不入 L3"]
+    Finish --> EpochClose["epoch 关闭时 (compact/reset)\nsummary Temporal worker 异步生成 L3 summary\n当前 epoch 不入 L3"]
 ```
 
 ### 3.2 每一步的关键工程规范
@@ -196,7 +207,7 @@ flowchart TD
    - 按需汇总：当前时间与用户时区、到期定时任务、运行中新到用户消息、`memory/core` 未见增量变更（`rev > last_injected_core_rev` 且过滤本 Agent 上步自行写入防回声）、以及超过 **500 步**（可配置）时的策略切换/坦诚认输提醒。
 3. **Step 3：80% 阈值判定与自研同步 Compact (`core/agent/compact.go`)**
    - 唯一容量硬约束：当估算输入 Token 达到 `1,000,000 * 0.80 = 800,000`（可配置）时，**不调用 OpenAI 专有 compact 端点**，自主发一次常规 `POST /v1/responses` 请求总结较早轮次（保留最近 `K` 轮完整交互及配对 `function_call`/`function_call_output`/`reasoning`），写入新 `context_checkpoints(epoch + 1)` 并锚定当前核心记忆基线，然后重新组装上下文。
-   - **Compact ≠ L3 Summary**：Compact 是同步的 live prompt 交接单，允许丢弃已完成过程细节（但保留约束、决策、完成态影响）；L3 Summary 是独立 worker 在 epoch 关闭后异步生成的「这个 epoch 干了什么」工作日志，必须从原始 `context_items` 读取（含可读的 `reasoning.summary`），不得从 compact summary 派生。
+   - **Compact ≠ L3 Summary**：Compact 是同步的 live prompt 交接单，允许丢弃已完成过程细节（但保留约束、决策、完成态影响）；L3 Summary 是由 summary Temporal worker 在 epoch 关闭后异步生成的「这个 epoch 干了什么」工作日志，必须从原始 `context_items` 读取（含可读的 `reasoning.summary`），不得从 compact summary 派生。
 4. **Step 4 & Step 5：请求上游 LLM + 流式响应与并发流式工具执行 (`core/agent/runner.go`)**
    - 严格通过 `adapter/openai` 发起 **HTTP POST + SSE**（`store: false`，禁用上游 WS 与 `previous_response_id`，`max_output_tokens <= 128000`，`reasoning.effort` 校验 6 档枚举：`none|low|medium|high|xhigh|max`，携带 `include: ["reasoning.encrypted_content"]` 与 `prompt_cache_key`）。
    - 消费 SSE 流维持 `assistant.status = typing` 状态灯与 Temporal Heartbeat。关闭 PTC 时，每当 `response.output_item.done` 产出完整 `function_call` 即并发派发执行。
@@ -214,7 +225,7 @@ flowchart TD
 
 ## 四、记忆子系统设计与工具生态
 
-> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。旧 archive 表、接口和工具已删除；Summary Worker 是独立 Temporal worker；当前 epoch 不入 L3。旧 ES 索引可用 `cmd/indexer --drop-legacy-archive` 显式删除。
+> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。旧 archive 表、接口和工具已删除；Summary Worker 保留独立 Temporal task queue，但由 `cmd/worker` 进程托管；当前 epoch 不入 L3。旧 ES 索引可用 `cmd/pipeline --reindex --drop-legacy-archive` 显式删除。
 
 ### 4.1 核心记忆（`core/memory/core`，概念对应 L1）
 
@@ -257,8 +268,8 @@ flowchart TD
 
 - **L2 情景记忆**：保留提炼后的事实与事件，支持助手独享和同一用户跨助手共享；`episodic_memory_search` 在 PostgreSQL + Elasticsearch 上做混合检索。L2 是**原子记忆**，不做 chunk 切分。
 - **L3 的语义**：L3 不是文档切片知识库，而是**按 epoch 组织的会话记忆**。旧 `archive_documents` / `archive_chunks` / `archive_search` 已全部删除。
-- **L3 的记忆单元是 epoch**：`compact` / `reset` 关闭当前 epoch 后，同事务写入 `context_summaries(status=pending)`，并立即向 Temporal 提交独立 workflow；`cmd/summarizer` 在专用 task queue `yuki-summary-queue` 上运行 activity，生成 Markdown 工作日志并切片。PostgreSQL 只保存状态与 coverage，不承担排队。
-- **Worker 生命周期**：workflow ID 为 `epoch-summary:{assistant_id}:{epoch}`，重复提交幂等；activity 失败按 Temporal RetryPolicy 重试；`cmd/summarizer` 内的 reconciler 周期性扫描 pending/failed/stale-processing 行并补投 workflow；`--backfill` 为已存在的 historical epoch 补建 pending 行。
+- **L3 的记忆单元是 epoch**：`compact` / `reset` 关闭当前 epoch 后，同事务写入 `context_summaries(status=pending)`，并立即向 Temporal 提交独立 workflow；`cmd/worker` 在专用 task queue `yuki-summary-queue` 上运行 activity，生成 Markdown 工作日志并切片。PostgreSQL 只保存状态与 coverage，不承担排队。
+- **Worker 生命周期**：workflow ID 为 `epoch-summary:{assistant_id}:{epoch}`，重复提交幂等；activity 失败按 Temporal RetryPolicy 重试；summary runtime 内的 reconciler 周期性扫描 pending/failed/stale-processing 行并补投 workflow；`cmd/worker --backfill-summaries` 为已存在的 historical epoch 补建 pending 行。
 - **Summary 输入**：该 epoch 的全部 items，包括 `user_message`、`assistant_message`、`function_call`、`function_call_output`、`system_reminder`，以及 `reasoning` 中**可读的 `summary` 文本**。`encrypted_content` 是密文，任何 worker 都无法读取，只保留 item 标记。
 - **Summary 与 Compact 分离**：Compact 只服务下一个 epoch 的 live prompt 交接，可以有损（丢弃已完成过程细节，但必须保留约束、决策和完成态影响）；Summary 是历史工作日志，**不得从 compact summary 派生**，必须读原始 items。
 - **异步与覆盖**：当前 `current_epoch` 不入 L3；`coverage` 暴露 `current_epoch`、`last_summarized_epoch`、`last_indexed_epoch` 与 `pending_epochs`。最近尚未关闭或仍 pending 的 epoch 用 `timeline_read` 回看。

@@ -109,7 +109,7 @@ docker compose --profile app up -d
 如需从源码构建镜像：
 
 ```bash
-for service in migrate api worker indexer summarizer audit-sink; do
+for service in migrate api worker pipeline; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -126,11 +126,11 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket（默认 :8080）
-go -C backend run ./cmd/worker     # 助手对话循环、定时提醒与主动聊天
-go -C backend run ./cmd/indexer    # 可选：长期记忆与 L3 摘要检索索引器
-go -C backend run ./cmd/summarizer # L3 阶段摘要 Temporal worker
-go -C backend run ./cmd/audit-sink # 可选：ClickHouse 审计数据湖落盘与风控同步
+go -C backend run ./cmd/worker     # 助手对话循环、定时提醒与异步 L3 摘要 worker
+go -C backend run ./cmd/pipeline   # 可选：长期记忆索引器 + ClickHouse/RustFS 审计落盘
 ```
+
+`worker` 在同一进程内运行 agent 队列与 L3 摘要队列（`yuki-summary-queue`），摘要仍异步生成；`pipeline` 在同一进程内运行记忆索引器与 audit-sink 两个 Kafka consumer。
 
 ### 第三步：管理后台
 

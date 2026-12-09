@@ -2,50 +2,28 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"time"
 
 	sdkworker "go.temporal.io/sdk/worker"
 
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
-	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
 	"github.com/AspirinMX/yuki/internal/adapter/temporal"
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 )
 
-// SummarizerApp hosts only the independent L3 summary Temporal worker.
-type SummarizerApp struct {
-	Config        Config
-	Logger        *slog.Logger
-	DB            *postgres.DB
-	Temporal      *temporal.Client
+// summaryWorkerRuntime bundles the L3 summary Temporal worker with its
+// reconciler. It is hosted inside the main worker process on its own task
+// queue, so summary generation stays asynchronous without a separate service.
+type summaryWorkerRuntime struct {
 	Worker        sdkworker.Worker
 	SummaryRepo   *postgres.SummaryRepository
-	Starter       summary.Starter
 	stopReconcile func()
-	StopTracer    func(context.Context) error
 }
 
-func BuildSummarizer(ctx context.Context, cfg Config) (*SummarizerApp, error) {
-	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
-	stopTracer, err := telemetry.InitTracer(ctx, cfg.OTELServiceName+"-summarizer", cfg.OTELEnabled)
-	if err != nil {
-		return nil, fmt.Errorf("init tracer: %w", err)
-	}
-	db, err := postgres.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		_ = stopTracer(ctx)
-		return nil, err
-	}
-	tc, err := temporal.Dial(cfg.TemporalAddress, cfg.TemporalNamespace, cfg.TemporalSummaryTaskQueue, logger)
-	if err != nil {
-		db.Close()
-		_ = stopTracer(ctx)
-		return nil, err
-	}
+func newSummaryWorkerRuntime(db *postgres.DB, tc *temporal.Client, cfg Config, logger *slog.Logger) (*summaryWorkerRuntime, error) {
 	providerSvc := BuildProviderService(db, cfg)
 	accountRepo := postgres.NewAccountRepository(db)
 	accountSvc := account.NewService(accountRepo, nil, account.Config{JWTSecret: cfg.JWTSecret})
@@ -60,45 +38,15 @@ func BuildSummarizer(ctx context.Context, cfg Config) (*SummarizerApp, error) {
 		MaxSummaryOutputTokens: cfg.SummaryMaxSummaryTokens,
 	})
 	acts := &delivtemporal.SummaryActivities{Runner: runner}
-	w := sdkworker.New(tc.SDK, cfg.TemporalSummaryTaskQueue, sdkworker.Options{
+	worker := sdkworker.New(tc.SDK, cfg.TemporalSummaryTaskQueue, sdkworker.Options{
 		MaxConcurrentActivityExecutionSize: cfg.SummaryWorkerConcurrency,
 	})
-	delivtemporal.RegisterSummary(w, acts)
+	delivtemporal.RegisterSummary(worker, acts)
 	starter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	stopReconcile := startSummaryReconciler(summaryRepo, starter, cfg, logger)
-	return &SummarizerApp{
-		Config: cfg, Logger: logger, DB: db, Temporal: tc, Worker: w,
-		SummaryRepo: summaryRepo, Starter: starter, stopReconcile: stopReconcile, StopTracer: stopTracer,
+	return &summaryWorkerRuntime{
+		Worker: worker, SummaryRepo: summaryRepo, stopReconcile: stopReconcile,
 	}, nil
-}
-
-// ReconcileOnce starts Temporal workflows for all currently pending summaries.
-func (a *SummarizerApp) ReconcileOnce(ctx context.Context) error {
-	pending, err := a.SummaryRepo.ListPending(ctx, 500, a.Config.SummaryMaxAttempts)
-	if err != nil {
-		return err
-	}
-	for _, in := range pending {
-		if err := a.Starter.StartEpochSummary(ctx, in.UserID, in.AssistantID, in.Epoch); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (a *SummarizerApp) Close(ctx context.Context) {
-	if a.stopReconcile != nil {
-		a.stopReconcile()
-	}
-	if a.Temporal != nil {
-		a.Temporal.Close()
-	}
-	if a.DB != nil {
-		a.DB.Close()
-	}
-	if a.StopTracer != nil {
-		_ = a.StopTracer(ctx)
-	}
 }
 
 func startSummaryReconciler(repo *postgres.SummaryRepository, starter summary.Starter, cfg Config, logger *slog.Logger) func() {

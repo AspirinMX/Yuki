@@ -268,26 +268,9 @@ services:
       temporal:
         condition: service_started
 
-  yuki-indexer:
-    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-indexer:${YUKI_IMAGE_TAG:-latest}
-    container_name: yuki-indexer
-    profiles: ["app"]
-    env_file: .env
-    network_mode: host
-    restart: unless-stopped
-    depends_on:
-      yuki-migrate:
-        condition: service_completed_successfully
-      kafka:
-        condition: service_healthy
-      elasticsearch:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  yuki-summarizer:
-    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-summarizer:${YUKI_IMAGE_TAG:-latest}
-    container_name: yuki-summarizer
+  yuki-pipeline:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-pipeline:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-pipeline
     profiles: ["app"]
     env_file: .env
     network_mode: host
@@ -297,23 +280,16 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-      temporal:
-        condition: service_started
-
-  yuki-audit-sink:
-    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-audit-sink:${YUKI_IMAGE_TAG:-latest}
-    container_name: yuki-audit-sink
-    profiles: ["app"]
-    env_file: .env
-    network_mode: host
-    restart: unless-stopped
-    depends_on:
-      yuki-migrate:
-        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
       kafka:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+      rustfs:
+        condition: service_started
 
   yuki-js-worker:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-js-worker:${YUKI_IMAGE_TAG:-latest}

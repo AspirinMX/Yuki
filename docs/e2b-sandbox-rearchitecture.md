@@ -316,7 +316,7 @@ Xray 只做 E2B 出站 SOCKS5 代理，不再做 CubeSandbox TPROXY。
 - 删除 cube-router、TPROXY、ip rule/table、iptables、IP_TRANSPARENT。
 - Xray 增加公网 TLS socks 入站，tag 保持 sandbox-socks-in。
 - E2B network.egressProxy 指向 Xray，username/password 按用户配置。
-- audit-sink 继续使用 XRAY_API_ADDR：
+- `cmd/pipeline` 内的 audit 部分继续使用 XRAY_API_ADDR：
   - StatsService 采集 xray_egress；
   - RoutingService 同步 SandboxEgress 动态封禁。
 - gRPC API 只绑 127.0.0.1:10085。
@@ -506,7 +506,7 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 1. 构建 sandbox/e2b 镜像；在 E2B Cloud 验证 XFCE/Chrome/noVNC。（已完成）
 2. 实现 adapter/e2b + core/desktop 生命周期与备份。（已完成）
 3. 实现 desktopgateway（ticket、E2B token、WSS）。（已完成）
-4. 接入 Xray BYOP SOCKS5，保留 audit-sink，删除 TPROXY。（配置已完成，生产 Xray 运行时待验收）
+4. 接入 Xray BYOP SOCKS5，保留 audit 消费（`cmd/pipeline`），删除 TPROXY。（配置已完成，生产 Xray 运行时待验收）
 5. 接入 App 桌面 viewer；完成 cookie/pause/destroy 验收。（已完成）
 6. 宿主安装 runsc；JS Worker 切 runtime: runsc 并跑兼容测试。（Compose/安装脚本已完成，宿主运行时待验收）
 7. 删除 CubeSandbox/旧 sandbox 代码、配置、文档。（已完成）

@@ -110,7 +110,7 @@ docker compose --profile app up -d
 如需從原始碼建置映像檔：
 
 ```bash
-for service in migrate api worker indexer summarizer audit-sink; do
+for service in migrate api worker pipeline; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -127,11 +127,11 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket（預設 :8080）
-go -C backend run ./cmd/worker     # 助理對話迴圈、定時提醒與主動聊天
-go -C backend run ./cmd/indexer    # 選用：長期記憶與 L3 摘要檢索索引器
-go -C backend run ./cmd/summarizer # L3 階段摘要 Temporal worker
-go -C backend run ./cmd/audit-sink # 選用：儲存稽核紀錄至 ClickHouse 並同步風險控管設定
+go -C backend run ./cmd/worker     # 助理對話迴圈、定時提醒與非同步 L3 摘要 worker
+go -C backend run ./cmd/pipeline   # 選用：長期記憶索引器 + ClickHouse/RustFS 稽核落盤
 ```
+
+`worker` 在同一程序內執行 agent 佇列與 L3 摘要佇列（`yuki-summary-queue`），摘要仍非同步產生；`pipeline` 在同一程序內執行記憶索引器與 audit-sink 兩個 Kafka consumer。
 
 ### 第三步：管理後台
 

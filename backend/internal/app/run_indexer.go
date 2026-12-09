@@ -1,12 +1,8 @@
-package main
+package app
 
 import (
 	"context"
-	"flag"
-	"log/slog"
-	"os"
-	"os/signal"
-	"syscall"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -15,35 +11,26 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/redis"
 	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
-	"github.com/AspirinMX/yuki/internal/app"
 	"github.com/AspirinMX/yuki/internal/core/memory/indexer"
 	"github.com/AspirinMX/yuki/internal/core/memory/search"
 )
 
-func main() {
-	os.Exit(run())
+// IndexerOptions configures the memory indexer role.
+type IndexerOptions struct {
+	Reindex           bool
+	UserID            string
+	DropLegacyArchive bool
 }
 
-func run() int {
-	reindexMode := flag.Bool("reindex", false, "scan authoritative PostgreSQL tables and rebuild Elasticsearch indices")
-	userIDFlag := flag.String("user-id", "", "optional user UUID filter when running --reindex")
-	dropLegacy := flag.Bool("drop-legacy-archive", false, "delete the retired yuki_archive_v1 index before indexing")
-	flag.Parse()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	cfg, err := app.LoadConfig()
-	if err != nil {
-		slog.Error("load config failed", "error", err)
-		return 1
-	}
+// RunIndexer consumes transactional-outbox memory events from Kafka, computes
+// embeddings, and writes Elasticsearch. In reindex mode it scans PostgreSQL
+// instead of consuming Kafka and exits when the scan completes.
+func RunIndexer(ctx context.Context, cfg Config, opts IndexerOptions) error {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		logger.Error("open postgres failed", "error", err)
-		return 1
+		return fmt.Errorf("open postgres: %w", err)
 	}
 	defer db.Close()
 
@@ -57,13 +44,11 @@ func run() int {
 		EmbeddingDims: cfg.OpenAIEmbeddingDims,
 	})
 	if err != nil {
-		logger.Error("init elasticsearch client failed", "error", err)
-		return 1
+		return fmt.Errorf("init elasticsearch: %w", err)
 	}
-	if *dropLegacy {
+	if opts.DropLegacyArchive {
 		if err := esClient.DeleteIndex(ctx, elasticsearch.LegacyArchiveIndex); err != nil {
-			logger.Error("drop legacy archive index failed", "error", err)
-			return 1
+			return fmt.Errorf("drop legacy archive index: %w", err)
 		}
 		logger.Info("dropped legacy archive index", "index", elasticsearch.LegacyArchiveIndex)
 	}
@@ -78,17 +63,16 @@ func run() int {
 		defer rdb.Close()
 	}
 
-	providerSvc := app.BuildProviderService(db, cfg)
+	providerSvc := BuildProviderService(db, cfg)
 	accountRepo := postgres.NewAccountRepository(db)
-	embedder := app.BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
+	embedder := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
-	if *reindexMode {
+	if opts.Reindex {
 		var filterUID *uuid.UUID
-		if *userIDFlag != "" {
-			parsed, err := uuid.Parse(*userIDFlag)
+		if opts.UserID != "" {
+			parsed, err := uuid.Parse(opts.UserID)
 			if err != nil {
-				logger.Error("invalid --user-id", "error", err)
-				return 1
+				return fmt.Errorf("invalid --user-id: %w", err)
 			}
 			filterUID = &parsed
 		}
@@ -101,23 +85,20 @@ func run() int {
 		if err := epRepo.ScanAllForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
-			logger.Error("episodic reindex failed", "error", err)
-			return 1
+			return fmt.Errorf("episodic reindex: %w", err)
 		}
 		if err := sumRepo.ScanSummariesForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
-			logger.Error("summary reindex failed", "error", err)
-			return 1
+			return fmt.Errorf("summary reindex: %w", err)
 		}
 		if err := sumRepo.ScanContextItemsForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
-			logger.Error("context item reindex failed", "error", err)
-			return 1
+			return fmt.Errorf("context item reindex: %w", err)
 		}
 		logger.Info("memory reindex completed")
-		return 0
+		return nil
 	}
 
 	consumer, err := kafka.NewMemoryConsumer(kafka.Config{
@@ -127,8 +108,7 @@ func run() int {
 		ConsumerGroup: cfg.KafkaConsumerGroup,
 	}, logger)
 	if err != nil {
-		logger.Error("init kafka memory consumer failed", "error", err)
-		return 1
+		return fmt.Errorf("init kafka memory consumer: %w", err)
 	}
 	defer consumer.Close()
 
@@ -137,8 +117,7 @@ func run() int {
 		"topic", cfg.KafkaMemoryTopic, "dlq", cfg.KafkaMemoryDLQTopic, "group", cfg.KafkaConsumerGroup)
 
 	if err := consumer.Run(ctx, proc); err != nil && ctx.Err() == nil {
-		logger.Error("memory indexer stopped with error", "error", err)
-		return 1
+		return fmt.Errorf("memory indexer: %w", err)
 	}
-	return 0
+	return nil
 }

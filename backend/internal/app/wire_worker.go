@@ -37,20 +37,24 @@ import (
 
 // WorkerApp holds wired dependencies for cmd/worker.
 type WorkerApp struct {
-	Config              Config
-	Logger              *slog.Logger
-	DB                  *postgres.DB
-	Redis               *redis.Client
-	RustFS              *rustfs.Store
-	Temporal            *temporal.Client
-	Worker              sdkworker.Worker
-	JSWorker            *jsworker.Client
-	stopMessageDispatch func()
-	StopPolicyWatcher   func()
-	StopTracer          func(context.Context) error
+	Config               Config
+	Logger               *slog.Logger
+	DB                   *postgres.DB
+	Redis                *redis.Client
+	RustFS               *rustfs.Store
+	Temporal             *temporal.Client
+	Workers              []sdkworker.Worker
+	WorkerQueues         []string
+	SummaryRepo          *postgres.SummaryRepository
+	JSWorker             *jsworker.Client
+	stopMessageDispatch  func()
+	stopSummaryReconcile func()
+	StopPolicyWatcher    func()
+	StopTracer           func(context.Context) error
 }
 
-// BuildWorker constructs and wires the Temporal worker hosting AssistantLoopWorkflow & Activities.
+// BuildWorker constructs and wires the Temporal workers hosted by cmd/worker:
+// the agent queue and the asynchronous L3 summary queue.
 func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 	stopTracer, err := telemetry.InitTracer(ctx, cfg.OTELServiceName+"-worker", cfg.OTELEnabled)
@@ -259,6 +263,26 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		ScheduleSource: chatRepo,
 	})
 
+	workers := []sdkworker.Worker{w}
+	workerQueues := []string{cfg.TemporalTaskQueue}
+	summaryRuntime, err := newSummaryWorkerRuntime(db, tc, cfg, logger)
+	if err != nil {
+		if stopPolicyWatcher != nil {
+			stopPolicyWatcher()
+		}
+		if jsWorker != nil {
+			_ = jsWorker.Close()
+		}
+		tc.Close()
+		_ = rdb.Close()
+		db.Close()
+		_ = stopTracer(ctx)
+		return nil, fmt.Errorf("init summary worker: %w", err)
+	}
+	workers = append(workers, summaryRuntime.Worker)
+	workerQueues = append(workerQueues, cfg.TemporalSummaryTaskQueue)
+	logger.Info("embedded L3 summary worker", "task_queue", cfg.TemporalSummaryTaskQueue, "concurrency", cfg.SummaryWorkerConcurrency)
+
 	if desktopSvc != nil {
 		if err := dispatcher.EnsureDesktopSweepSchedule(ctx); err != nil {
 			logger.Warn("ensure desktop sweep temporal schedule failed; will retry on next restart", "error", err)
@@ -280,22 +304,34 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}
 
 	return &WorkerApp{
-		Config:              cfg,
-		Logger:              logger,
-		DB:                  db,
-		Redis:               rdb,
-		RustFS:              rfs,
-		Temporal:            tc,
-		Worker:              w,
-		JSWorker:            jsWorker,
-		stopMessageDispatch: startMessageDispatch(ctx, chatRepo, dispatcher, logger),
-		StopPolicyWatcher:   stopPolicyWatcher,
-		StopTracer:          stopTracer,
+		Config:               cfg,
+		Logger:               logger,
+		DB:                   db,
+		Redis:                rdb,
+		RustFS:               rfs,
+		Temporal:             tc,
+		Workers:              workers,
+		WorkerQueues:         workerQueues,
+		SummaryRepo:          summaryRuntime.SummaryRepo,
+		JSWorker:             jsWorker,
+		stopMessageDispatch:  startMessageDispatch(ctx, chatRepo, dispatcher, logger),
+		stopSummaryReconcile: summaryRuntime.stopReconcile,
+		StopPolicyWatcher:    stopPolicyWatcher,
+		StopTracer:           stopTracer,
 	}, nil
+}
+
+// Run hosts the agent and summary Temporal workers until the context is
+// cancelled or either worker fails.
+func (w *WorkerApp) Run(ctx context.Context) error {
+	return runTemporalWorkers(ctx, w.Logger, w.Workers, w.WorkerQueues)
 }
 
 // Close releases all infrastructure connections gracefully.
 func (w *WorkerApp) Close(ctx context.Context) {
+	if w.stopSummaryReconcile != nil {
+		w.stopSummaryReconcile()
+	}
 	if w.stopMessageDispatch != nil {
 		w.stopMessageDispatch()
 	}

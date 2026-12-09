@@ -1,12 +1,9 @@
-package main
+package app
 
 import (
 	"context"
-	"log/slog"
-	"os"
-	"os/signal"
+	"fmt"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/AspirinMX/yuki/internal/adapter/clickhouse"
@@ -15,29 +12,17 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
 	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
 	"github.com/AspirinMX/yuki/internal/adapter/xray"
-	"github.com/AspirinMX/yuki/internal/app"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
-func main() {
-	os.Exit(run())
-}
-
-func run() int {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	cfg, err := app.LoadConfig()
-	if err != nil {
-		slog.Error("load config failed", "error", err)
-		return 1
-	}
+// RunAuditSink drains the audit Kafka topic into ClickHouse and RustFS, polls
+// Xray StatsService, and applies risk-policy updates to Xray RoutingService.
+func RunAuditSink(ctx context.Context, cfg Config) error {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 
-	// 1. Configure dual audit batch destinations: ClickHouse (90d OLAP) + RustFS (365d gzipped JSONL cold archive).
+	// Dual audit destinations: ClickHouse (90d OLAP) + RustFS (365d gzipped JSONL).
 	var sinks []audit.BatchSink
-
 	if cfg.ClickHouseEnabled {
 		chSink, err := clickhouse.Open(ctx, clickhouse.Config{
 			Addr:     cfg.ClickHouseAddr,
@@ -46,8 +31,7 @@ func run() int {
 			Password: cfg.ClickHousePassword,
 		})
 		if err != nil {
-			logger.Error("connect clickhouse failed", "addr", cfg.ClickHouseAddr, "error", err)
-			return 1
+			return fmt.Errorf("connect clickhouse: %w", err)
 		}
 		defer chSink.Close()
 		if err := chSink.EnsureSchema(ctx); err != nil {
@@ -72,10 +56,8 @@ func run() int {
 		}
 		sinks = append(sinks, rustfs.NewAuditArchiveSink(rfs, "audit/archive"))
 	}
-
 	if len(sinks) == 0 {
-		logger.Error("no audit batch destination is available")
-		return 1
+		return fmt.Errorf("no audit batch destination is available")
 	}
 	multiSink := clickhouse.NewMultiSink(sinks...)
 
@@ -86,12 +68,10 @@ func run() int {
 		ConsumerGroup: cfg.KafkaAuditConsumerGroup,
 	}, logger)
 	if err != nil {
-		logger.Error("init kafka audit sink consumer failed", "error", err)
-		return 1
+		return fmt.Errorf("init kafka audit sink consumer: %w", err)
 	}
 	defer auditConsumer.Close()
 
-	// 2. Connect to external Xray gRPC API for StatsService collection & RoutingService policy sync.
 	var xrayClient *xray.Client
 	if cfg.XrayAPIAddr != "" {
 		xc, err := xray.Dial(cfg.XrayAPIAddr)
@@ -103,7 +83,7 @@ func run() int {
 		}
 	}
 
-	// Best-effort initial Xray egress sync from PG active risk policy on startup.
+	// Best-effort initial Xray egress sync from the active PostgreSQL policy.
 	if xrayClient != nil {
 		if db, err := postgres.Open(ctx, cfg.DatabaseURL); err == nil {
 			riskRepo := postgres.NewRiskRepository(db)
@@ -118,20 +98,23 @@ func run() int {
 		}
 	}
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	var wg sync.WaitGroup
 	consumerErr := make(chan error, 2)
 
-	// Worker A: Kafka yuki.audit.events.v1 -> ClickHouse + RustFS cold archive
+	// Worker A: Kafka yuki.audit.events.v1 -> ClickHouse + RustFS cold archive.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		logger.Info("starting Yuki audit data lake sink",
 			"topic", cfg.KafkaAuditTopic, "dlq", cfg.KafkaAuditDLQTopic,
 			"group", cfg.KafkaAuditConsumerGroup, "clickhouse_enabled", cfg.ClickHouseEnabled)
-		consumerErr <- auditConsumer.Run(ctx, multiSink)
+		consumerErr <- auditConsumer.Run(runCtx, multiSink)
 	}()
 
-	// Worker B: Periodic Xray gRPC StatsService collector -> Kafka yuki.audit.events.v1
+	// Worker B: periodic Xray gRPC StatsService collector -> Kafka audit topic.
 	if xrayClient != nil {
 		wg.Add(1)
 		go func() {
@@ -141,14 +124,14 @@ func run() int {
 			logger.Info("starting Xray gRPC StatsService telemetry collector", "addr", cfg.XrayAPIAddr)
 			for {
 				select {
-				case <-ctx.Done():
+				case <-runCtx.Done():
 					return
 				case <-ticker.C:
-					pollCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+					pollCtx, pollCancel := context.WithTimeout(runCtx, 10*time.Second)
 					events, err := xrayClient.CollectAuditEvents(pollCtx, "", true)
 					if err != nil {
 						logger.Warn("xray QueryStats collection failed", "error", err)
-						cancel()
+						pollCancel()
 						continue
 					}
 					if len(events) > 0 {
@@ -156,12 +139,12 @@ func run() int {
 							logger.Warn("publish xray_egress events to kafka failed", "count", len(events), "error", err)
 						}
 					}
-					cancel()
+					pollCancel()
 				}
 			}
 		}()
 
-		// Worker C: Kafka yuki.risk.policy.v1 -> Xray gRPC RoutingService dynamic blacklist sync
+		// Worker C: Kafka yuki.risk.policy.v1 -> Xray RoutingService.
 		policyWatcher, err := kafka.NewPolicyWatcher(kafka.PolicyWatcherConfig{
 			Brokers:       cfg.KafkaBrokers,
 			Topic:         cfg.KafkaRiskPolicyTopic,
@@ -178,7 +161,7 @@ func run() int {
 				var lastSyncedVer int64
 				logger.Info("starting Kafka -> Xray dynamic egress policy watcher",
 					"topic", cfg.KafkaRiskPolicyTopic, "group", cfg.KafkaRiskXrayGroup)
-				err := policyWatcher.Run(ctx, func(callCtx context.Context, pol risk.Policy) error {
+				err := policyWatcher.Run(runCtx, func(callCtx context.Context, pol risk.Policy) error {
 					if pol.Version <= lastSyncedVer {
 						return nil
 					}
@@ -197,16 +180,18 @@ func run() int {
 		}
 	}
 
-	exitCode := 0
+	var runErr error
 	select {
 	case <-ctx.Done():
 	case err := <-consumerErr:
 		if ctx.Err() == nil {
-			logger.Error("audit-sink consumer stopped with error", "error", err)
-			exitCode = 1
+			if err != nil {
+				logger.Error("audit-sink consumer stopped with error", "error", err)
+				runErr = err
+			}
 		}
 	}
-	stop()
+	cancel()
 	wg.Wait()
-	return exitCode
+	return runErr
 }

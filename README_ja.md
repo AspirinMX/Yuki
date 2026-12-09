@@ -110,7 +110,7 @@ docker compose --profile app up -d
 イメージをソースからビルドする場合は、次のコマンドを実行します。
 
 ```bash
-for service in migrate api worker indexer summarizer audit-sink; do
+for service in migrate api worker pipeline; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -127,11 +127,11 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API と WebSocket（既定は :8080）
-go -C backend run ./cmd/worker     # アシスタントの会話ループ、リマインダー、自発的なメッセージ
-go -C backend run ./cmd/indexer    # オプション。長期記憶と L3 要約の検索インデックス
-go -C backend run ./cmd/summarizer # L3 エポック要約 Temporal worker
-go -C backend run ./cmd/audit-sink # オプション。ClickHouse への監査ログ保存とリスク管理ポリシーの同期
+go -C backend run ./cmd/worker     # アシスタントの会話ループ、リマインダー、非同期 L3 要約 worker
+go -C backend run ./cmd/pipeline   # オプション。記憶インデクサー + ClickHouse/RustFS 監査シンク
 ```
+
+`worker` は agent キューと L3 要約キュー（`yuki-summary-queue`）を同じプロセスで実行し、要約生成は非同期のままです。`pipeline` は記憶インデクサーと audit-sink の 2 つの Kafka consumer を同じプロセスで実行します。
 
 ### 3. 管理コンソールを設定する
 
