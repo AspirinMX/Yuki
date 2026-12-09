@@ -62,6 +62,10 @@ func (r *fakeRepo) ResolveViewerTicket(_ context.Context, hash string, now time.
 	return desktop.Sandbox{}, desktop.ViewerTicket{}, domain.ErrNotFound
 }
 
+func (r *fakeRepo) AdminList(_ context.Context, _, _ int) ([]desktop.AdminSandbox, int, error) {
+	return nil, 0, nil
+}
+
 func (r *fakeRepo) RevokeViewerTickets(_ context.Context, sandboxID uuid.UUID, _ time.Time) error {
 	for k, t := range r.tickets {
 		if t.SandboxID == sandboxID {

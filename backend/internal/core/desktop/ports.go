@@ -80,6 +80,7 @@ type Repository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (Sandbox, error)
 	ResolveViewerTicket(ctx context.Context, tokenHash string, now time.Time) (Sandbox, ViewerTicket, error)
 	RevokeViewerTickets(ctx context.Context, sandboxID uuid.UUID, now time.Time) error
+	AdminList(ctx context.Context, limit, offset int) ([]AdminSandbox, int, error)
 }
 
 // BackupManager stores and restores encrypted home archives.

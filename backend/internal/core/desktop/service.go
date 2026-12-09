@@ -87,6 +87,11 @@ func NewService(repo Repository, provider Provider, backup BackupManager, usage 
 // Config returns the effective service configuration.
 func (s *Service) Config() Config { return s.cfg }
 
+// AdminList returns a privacy-preserving desktop inventory for the admin console.
+func (s *Service) AdminList(ctx context.Context, limit, offset int) ([]AdminSandbox, int, error) {
+	return s.repo.AdminList(ctx, limit, offset)
+}
+
 // Host returns the E2B public host for a sandbox port.
 func (s *Service) Host(externalID string, port int) string {
 	return s.provider.GetHost(externalID, port)

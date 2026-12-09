@@ -22,6 +22,7 @@ type DesktopRepository struct {
 type desktopQueryer interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
+	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
 func NewDesktopRepository(db *DB) *DesktopRepository {
@@ -116,6 +117,40 @@ func (r *DesktopRepository) ResolveViewerTicket(ctx context.Context, tokenHash s
 		return desktop.Sandbox{}, desktop.ViewerTicket{}, domain.ErrNotFound
 	}
 	return inst, ticket, err
+}
+
+func (r *DesktopRepository) AdminList(ctx context.Context, limit, offset int) ([]desktop.AdminSandbox, int, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int
+	if err := r.q.QueryRow(ctx, `SELECT count(*) FROM desktop_sandboxes`).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.q.Query(ctx, `
+		SELECT COALESCE(NULLIF(u.display_name, ''), u.username), u.username, a.name,
+		       d.template_id, d.status, d.error_message, d.last_started_at, d.paused_at, d.last_backup_at, d.created_at
+		FROM desktop_sandboxes d
+		JOIN users u ON u.id = d.user_id
+		JOIN assistants a ON a.id = d.assistant_id
+		ORDER BY d.updated_at DESC LIMIT $1 OFFSET $2
+	`, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]desktop.AdminSandbox, 0, limit)
+	for rows.Next() {
+		var row desktop.AdminSandbox
+		if err := rows.Scan(&row.UserDisplay, &row.Username, &row.AssistantName, &row.TemplateID, &row.Status, &row.ErrorMessage, &row.LastStartedAt, &row.PausedAt, &row.LastBackupAt, &row.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, row)
+	}
+	return out, total, rows.Err()
 }
 
 func (r *DesktopRepository) GetDataKey(ctx context.Context, userID uuid.UUID) (desktop.DataKey, error) {

@@ -46,6 +46,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic}
 	dh := &desktopHandler{svc: deps.Desktop}
+	dadh := &desktopAdminHandler{svc: deps.Desktop}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
 	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent, audit: deps.Audit}
@@ -176,6 +177,9 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	adminGroup.Use(RequireAdmin())
 	{
 		adminGroup.GET("/overview", adm.overview)
+		if deps.Desktop != nil {
+			adminGroup.GET("/desktops", dadh.list)
+		}
 
 		if deps.Credit != nil {
 			adminGroup.GET("/credits/accounts", crh.adminListAccounts)

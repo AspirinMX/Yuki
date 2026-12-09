@@ -38,6 +38,20 @@ type Sandbox struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
+// AdminSandbox is a privacy-preserving admin list row.
+type AdminSandbox struct {
+	UserDisplay   string     `json:"user_display"`
+	Username      string     `json:"username"`
+	AssistantName string     `json:"assistant_name"`
+	TemplateID    string     `json:"template_id"`
+	Status        string     `json:"status"`
+	ErrorMessage  string     `json:"error_message,omitempty"`
+	LastStartedAt *time.Time `json:"last_started_at,omitempty"`
+	PausedAt      *time.Time `json:"paused_at,omitempty"`
+	LastBackupAt  *time.Time `json:"last_backup_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
 // Viewer is the short-lived browser URL for one desktop.
 type Viewer struct {
 	URL       string    `json:"url"`

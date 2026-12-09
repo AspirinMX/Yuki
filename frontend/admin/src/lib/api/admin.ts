@@ -1,5 +1,6 @@
 import { adminRequest, changeSession, requestJson } from '@/lib/api/client';
 import type {
+  AdminDesktop,
   AdminOverview,
   AgentRun,
   AssistantTemplate,
@@ -41,6 +42,11 @@ export const authApi = {
 
 export const adminApi = {
   getOverview: () => adminRequest<AdminOverview>('/admin/overview'),
+
+  listDesktops: (params?: { limit?: number; offset?: number }) =>
+    adminRequest<{ items: AdminDesktop[]; total: number }>('/admin/desktops', {
+      query: params,
+    }),
 
   listUsers: (params?: { q?: string; limit?: number; offset?: number }) =>
     adminRequest<{ items: User[]; total: number }>('/admin/users', { query: params }),

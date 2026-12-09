@@ -380,6 +380,19 @@ export interface UpdateModelPayload {
   sort_order?: number;
 }
 
+export interface AdminDesktop {
+  user_display: string;
+  username: string;
+  assistant_name: string;
+  template_id: string;
+  status: string;
+  error_message?: string;
+  last_started_at?: string | null;
+  paused_at?: string | null;
+  last_backup_at?: string | null;
+  created_at: string;
+}
+
 export interface TestProviderResult {
   ok: boolean;
   latency_ms: number;

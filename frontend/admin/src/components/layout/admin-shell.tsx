@@ -25,6 +25,7 @@ import {
 import {
   IconCloud,
   IconDashboard,
+  IconDesktop,
   IconFile,
   IconIdcard,
   IconMenuFold,
@@ -66,6 +67,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: '/templates', label: '助手模板', group: '助手与运行', icon: <IconRobot /> },
   { key: '/runs', label: '运行记录', group: '助手与运行', icon: <IconThunderbolt /> },
   { key: '/tool-calls', label: '工具审核', group: '助手与运行', icon: <IconTool /> },
+  { key: '/desktops', label: '桌面实例', group: '助手与运行', icon: <IconDesktop /> },
   { key: '/risk-policies', label: '风控策略', group: '安全与配置', icon: <IconSafe /> },
   { key: '/audit-logs', label: '安全审计', group: '安全与配置', icon: <IconFile /> },
   { key: '/providers', label: '模型与服务商', group: '安全与配置', icon: <IconCloud /> },

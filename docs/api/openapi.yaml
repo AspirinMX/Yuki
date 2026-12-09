@@ -570,6 +570,11 @@ paths:
     get:
       summary: Ticket-authenticated noVNC HTTP and WebSocket gateway
       responses: { "200": { description: Proxied noVNC response } }
+  /api/v1/admin/desktops:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List E2B desktop lifecycle state for the admin console (admin)
+      responses: { "200": { description: Desktop inventory with user/assistant display names } }
   # ===== Admin audit queries and risk policy dispatch =====
   /api/v1/admin/audit-logs:
     get:
