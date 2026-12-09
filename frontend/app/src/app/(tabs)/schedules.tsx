@@ -20,6 +20,8 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { SegmentedPills } from '@/components/ui/glass-input';
+import { showAppToast } from '@/components/glass/toast-host';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   doesScheduleFireOnDate,
@@ -182,6 +184,8 @@ export default function GlobalSchedulesScreen() {
       await yukiApi.deleteSchedule(deleteTarget.id);
       setItems((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }

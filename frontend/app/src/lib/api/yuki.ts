@@ -14,6 +14,7 @@ import type {
   AssistantTemplate,
   AuthTokens,
   BootstrapPayload,
+  CreditAccount,
   InterestTopic,
   MCPServer,
   MediaDownloadURLs,
@@ -76,6 +77,8 @@ export const yukiApi = {
     apiRequest<{ ticket: string; expires_at: string }>('/auth/ws-ticket', { method: 'POST' }),
 
   getMe: () => apiRequest<User>('/me'),
+
+  getCreditAccount: () => apiRequest<CreditAccount>('/credits/account'),
 
   updateMe: (payload: { display_name?: string; settings?: UserSettings }) =>
     apiRequest<User>('/me', { method: 'PATCH', body: payload }),

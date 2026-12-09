@@ -16,6 +16,8 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
+import { showAppToast } from '@/components/glass/toast-host';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   formatAssistantLiveStatus,
@@ -87,6 +89,8 @@ export default function ChatsScreen() {
       await yukiApi.deleteAssistant(deleteTarget.id);
       removeAssistantLocal(deleteTarget.id);
       setDeleteTarget(null);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }

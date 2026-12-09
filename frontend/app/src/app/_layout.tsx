@@ -5,6 +5,7 @@ import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ModalPortalProvider } from '@/components/glass/modal-portal';
+import { ToastHost } from '@/components/glass/toast-host';
 import { AppErrorBoundary } from '@/components/ui/error-boundary';
 import { ImeProvider } from '@/components/ui/ime-provider';
 import { AppLanguageProvider } from '@/lib/i18n/provider';
@@ -147,6 +148,7 @@ export default function RootLayout() {
                   <ChatProvider>
                     <ModalPortalProvider>
                       <RootNavigator />
+                      <ToastHost />
                     </ModalPortalProvider>
                   </ChatProvider>
                 </AuthProvider>

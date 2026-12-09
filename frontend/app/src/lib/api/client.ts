@@ -15,10 +15,12 @@ export const DEFAULT_API_BASE_URL = 'https://yuki-api.pagefault.app';
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -175,9 +177,13 @@ async function secureDelete(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(key);
 }
 
+type RefreshOutcome =
+  | { ok: true; tokens: AuthTokens }
+  | { ok: false; fatal: boolean };
+
 let accessTokenMem: string | null = null;
 let refreshTokenMem: string | null = null;
-let refreshInflight: Promise<AuthTokens | null> | null = null;
+let refreshInflight: Promise<RefreshOutcome> | null = null;
 let onSessionExpired: (() => void) | null = null;
 
 export function registerSessionExpiredHandler(cb: (() => void) | null): void {
@@ -247,24 +253,51 @@ export async function clearAuthSession(): Promise<void> {
   ]);
 }
 
-async function rotateRefreshToken(): Promise<AuthTokens | null> {
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function rotateRefreshToken(): Promise<RefreshOutcome> {
   const token = refreshTokenMem ?? (await secureGet(KEY_REFRESH));
-  if (!token) return null;
+  if (!token) return { ok: false, fatal: true };
 
   if (!refreshInflight) {
-    refreshInflight = fetch(`${getApiBaseUrl()}/api/v1/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh_token: token }),
-    })
-      .then(async (res) => {
-        if (!res.ok) return null;
+    refreshInflight = fetchWithTimeout(
+      `${getApiBaseUrl()}/api/v1/auth/refresh`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: token }),
+      },
+      DEFAULT_REQUEST_TIMEOUT_MS,
+    )
+      .then(async (res): Promise<RefreshOutcome> => {
+        if (res.status === 401 || res.status === 403) {
+          return { ok: false, fatal: true };
+        }
+        if (!res.ok) {
+          return { ok: false, fatal: false };
+        }
         const rotated = (await res.json()) as AuthTokens;
-        if (!rotated.access_token) return null;
+        if (!rotated.access_token) {
+          return { ok: false, fatal: false };
+        }
         await saveAuthSession(rotated);
-        return rotated;
+        return { ok: true, tokens: rotated };
       })
-      .catch(() => null)
+      .catch((): RefreshOutcome => ({ ok: false, fatal: false }))
       .finally(() => {
         refreshInflight = null;
       });
@@ -278,6 +311,7 @@ interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined | null>;
   auth?: boolean;
+  timeoutMs?: number;
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -294,7 +328,13 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = 'GET', body, query, auth = true } = options;
+  const {
+    method = 'GET',
+    body,
+    query,
+    auth = true,
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  } = options;
   const url = buildUrl(path, query);
 
   const perform = async (token: string | null) => {
@@ -305,31 +345,48 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    return fetch(url, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    return fetchWithTimeout(
+      url,
+      {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      },
+      timeoutMs,
+    );
   };
 
   let token = auth ? (accessTokenMem ?? (await secureGet(KEY_ACCESS))) : null;
   let res: Response;
   try {
     res = await perform(token);
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError(0, t('error.timeout'));
+    }
     throw new ApiError(0, t('error.offline'));
   }
 
+  let refreshTransientFailure = false;
   if (auth && res.status === 401) {
-    const rotated = await rotateRefreshToken();
-    if (rotated) {
-      token = rotated.access_token;
+    const outcome = await rotateRefreshToken();
+    if (outcome.ok) {
+      token = outcome.tokens.access_token;
       try {
         res = await perform(token);
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new ApiError(0, t('error.timeout'));
+        }
         throw new ApiError(0, t('error.offline'));
       }
+    } else if (!outcome.fatal) {
+      refreshTransientFailure = true;
     }
+  }
+
+  if (refreshTransientFailure) {
+    throw new ApiError(0, t('error.offline'));
   }
 
   if (res.status === 204) {
@@ -343,7 +400,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       await clearAuthSession();
       onSessionExpired?.();
     }
-    throw new ApiError(res.status, translateClientError(res.status, parsed as BackendErrorBody | null));
+    const errBody = parsed as BackendErrorBody | null;
+    throw new ApiError(
+      res.status,
+      translateClientError(res.status, errBody),
+      errBody?.code,
+    );
   }
 
   return parsed as T;

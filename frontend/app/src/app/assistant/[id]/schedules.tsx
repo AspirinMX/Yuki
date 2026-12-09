@@ -18,6 +18,8 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
+import { showAppToast } from '@/components/glass/toast-host';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   formatScheduleHuman,
@@ -52,12 +54,14 @@ export default function AssistantSchedulesScreen() {
       try {
         const res = await yukiApi.listSchedules(assistantId);
         setItems(res.items ?? []);
+      } catch (err) {
+        showAppToast(err instanceof ApiError ? err.message : t('schedule.loadFailed'), 'error');
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [assistantId],
+    [assistantId, t],
   );
 
   useFocusEffect(
@@ -106,6 +110,8 @@ export default function AssistantSchedulesScreen() {
       await yukiApi.deleteSchedule(deleteTarget.id);
       setItems((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }

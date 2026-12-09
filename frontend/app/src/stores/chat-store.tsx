@@ -9,7 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
+import { showAppToast } from '@/components/glass/toast-host';
+import { translate as t } from '@/lib/i18n';
 import { chatSyncCursor, syncChatDeltaPages } from '@/lib/chat-delta-sync';
 import {
   resetPushTokenSyncState,
@@ -416,13 +419,32 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           return next;
         });
         setAssistants((prev) => prev.map((a) => (a.id === aid ? { ...a, status: 'idle' } : a)));
+        if (evt.type === 'run.failed') {
+          const runStatus = typeof data.status === 'string' ? data.status.toLowerCase() : '';
+          const runErr = typeof data.error === 'string' ? data.error.toLowerCase() : '';
+          const isCreditErr =
+            runStatus === 'insufficient_credits' ||
+            runErr.includes('insufficient_credits') ||
+            runErr.includes('insufficient credits');
+          const isFrozenErr =
+            runErr.includes('credit_account_frozen') || runErr.includes('credit account is frozen');
+          if (isCreditErr) {
+            showAppToast(t('chat.runFailedCredits'), 'error', 3600);
+          } else if (isFrozenErr) {
+            showAppToast(t('error.creditFrozen'), 'error', 3600);
+          } else if (activeChatRef.current === aid) {
+            showAppToast(t('chat.runFailed'), 'error', 3200);
+          }
+        }
       }
     },
     [removeAssistantLocal, schedulePersistAssistants, schedulePersistMessages],
   );
 
+  const userId = user?.id ?? null;
+
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       clearPendingPersistTimers();
       wsRef.current?.stop();
       wsRef.current = null;
@@ -431,7 +453,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const uid = user.id;
+    const uid = userId;
     removedAssistantIds.current.clear();
     let active = true;
     let cachedMessagesMap: Record<string, Message[]> | null = null;
@@ -533,7 +555,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setActiveRuns({});
       setWsState('disconnected');
     };
-  }, [user, handleWsEvent, refreshBootstrap, syncMissedDeltas, clearPendingPersistTimers]);
+  }, [userId, handleWsEvent, refreshBootstrap, syncMissedDeltas, clearPendingPersistTimers]);
 
   const loadMessages = useCallback(
     async (assistantId: string, beforeSeq?: number) => {
@@ -656,16 +678,33 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             [assistantId]: merged,
           };
         });
-      } catch {
+        setAssistants((prev) => {
+          const sorted = sortAssistants(
+            prev.map((a) =>
+              a.id === assistantId
+                ? {
+                    ...a,
+                    last_seq: Math.max(a.last_seq, persisted.seq),
+                    last_message: persisted,
+                    last_message_at: persisted.created_at,
+                  }
+                : a,
+            ),
+          );
+          schedulePersistAssistants(sorted);
+          return sorted;
+        });
+      } catch (err) {
         setMessagesByAssistant((prev) => ({
           ...prev,
           [assistantId]: (prev[assistantId] ?? []).map((m) =>
             m.id === optimisticId ? { ...m, _failed: true } : m,
           ),
         }));
+        showAppToast(err instanceof ApiError ? err.message : t('chat.sendFailedTip'), 'error');
       }
     },
-    [messagesByAssistant, schedulePersistMessages],
+    [messagesByAssistant, schedulePersistAssistants, schedulePersistMessages],
   );
 
   const markRead = useCallback(

@@ -22,6 +22,8 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
+import { showAppToast } from '@/components/glass/toast-host';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
 import type { MCPServer } from '@/lib/types/api';
@@ -95,8 +97,8 @@ export default function AssistantDetailScreen() {
         tool_config: { ...assistant.tool_config, tavily_enabled: next },
       });
       upsertAssistantLocal(updated);
-    } catch {
-      // ignore
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.saveFailed'), 'error');
     }
   };
 
@@ -112,6 +114,8 @@ export default function AssistantDetailScreen() {
         tool_config: { ...assistant.tool_config, mcp_ids: nextIds },
       });
       upsertAssistantLocal(updated);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.saveFailed'), 'error');
     } finally {
       setSavingMcp(false);
     }
@@ -125,6 +129,8 @@ export default function AssistantDetailScreen() {
       removeAssistantLocal(assistant.id);
       setDeleteOpen(false);
       router.replace('/(tabs)');
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }

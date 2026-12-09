@@ -29,11 +29,23 @@ export interface User {
   updated_at: string;
 }
 
+export interface CreditAccount {
+  user_id: string;
+  balance: number;
+  reserved: number;
+  available: number;
+  status: 'active' | 'frozen' | string;
+  frozen_reason?: string;
+  frozen_at?: string | null;
+  updated_at: string;
+}
+
 export interface AuthTokens {
   access_token: string;
   refresh_token: string;
   expires_at: string;
   user: User;
+  local_db_key?: string;
 }
 
 export interface ModelConfig {

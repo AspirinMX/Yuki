@@ -56,7 +56,14 @@ export type AppIconName =
   | 'film'
   | 'planet'
   | 'desktop'
-  | 'cafe';
+  | 'cafe'
+  | 'wallet'
+  | 'eye'
+  | 'eye-off'
+  | 'share'
+  | 'keyboard'
+  | 'expand'
+  | 'contract';
 
 const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
@@ -110,6 +117,13 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   planet: { ion: 'planet-outline', sf: 'globe.asia.australia' },
   desktop: { ion: 'desktop-outline', sf: 'display' },
   cafe: { ion: 'cafe-outline', sf: 'cup.and.saucer' },
+  wallet: { ion: 'wallet-outline', sf: 'creditcard' },
+  eye: { ion: 'eye-outline', sf: 'eye' },
+  'eye-off': { ion: 'eye-off-outline', sf: 'eye.slash' },
+  share: { ion: 'share-outline', sf: 'square.and.arrow.up' },
+  keyboard: { ion: 'keypad-outline', sf: 'keyboard' },
+  expand: { ion: 'expand-outline', sf: 'arrow.up.left.and.arrow.down.right' },
+  contract: { ion: 'contract-outline', sf: 'arrow.down.right.and.arrow.up.left' },
 };
 
 interface AppIconProps {

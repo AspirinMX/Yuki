@@ -25,6 +25,7 @@ import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
   formatAssistantLiveStatus,
@@ -187,8 +188,8 @@ export default function ChatScreen() {
     if (!assistantId) return;
     try {
       await sendMessage(assistantId, text, parts, replyToSeq);
-    } catch {
-      showToast(t('chat.sendFailedTip'));
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : t('chat.sendFailedTip'));
     }
   };
 

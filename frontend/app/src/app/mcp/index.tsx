@@ -23,6 +23,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { GlassInput } from '@/components/ui/glass-input';
+import { showAppToast } from '@/components/glass/toast-host';
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { hapticToggle } from '@/lib/haptics';
@@ -74,11 +75,13 @@ export default function MCPServersScreen() {
       ]);
       setServers(srvRes.items ?? []);
       setMcpTools((toolRes.items ?? []).filter((t) => t.source === 'mcp'));
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('error.requestFailed'), 'error');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     let active = true;
@@ -189,6 +192,8 @@ export default function MCPServersScreen() {
       await yukiApi.deleteMCPServer(deleteTarget.id);
       setServers((prev) => prev.filter((s) => s.id !== deleteTarget.id));
       setDeleteTarget(null);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }

@@ -12,10 +12,12 @@ import {
   MODAL_INNER_RADIUS,
 } from '@/components/glass/glass-modal';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
+import { showAppToast } from '@/components/glass/toast-host';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { getInterestCards, resolveInterestColors } from '@/lib/constants/interests';
 import { hapticConfirm, hapticSegment, hapticToggle } from '@/lib/haptics';
@@ -25,7 +27,7 @@ import {
   getPushEnabledPreference,
 } from '@/lib/notifications';
 import { useAuth } from '@/stores/auth-store';
-import type { InterestTopic } from '@/lib/types/api';
+import type { CreditAccount, InterestTopic } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tokens';
@@ -93,6 +95,7 @@ export default function ProfileScreen() {
 
   const [mcpEnabledCount, setMcpEnabledCount] = useState(0);
   const [activeSchedulesCount, setActiveSchedulesCount] = useState(0);
+  const [creditAccount, setCreditAccount] = useState<CreditAccount | null>(null);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -175,10 +178,12 @@ export default function ProfileScreen() {
       Promise.all([
         yukiApi.listMCPServers().catch(() => ({ items: [] })),
         yukiApi.listAllSchedules().catch(() => ({ items: [] })),
-      ]).then(([mcpRes, schedRes]) => {
+        yukiApi.getCreditAccount().catch(() => null),
+      ]).then(([mcpRes, schedRes, creditRes]) => {
         if (!active) return;
         setMcpEnabledCount((mcpRes.items ?? []).filter((s) => s.enabled).length);
         setActiveSchedulesCount((schedRes.items ?? []).filter((s) => s.enabled).length);
+        if (creditRes) setCreditAccount(creditRes);
       });
       return () => {
         active = false;
@@ -210,6 +215,8 @@ export default function ProfileScreen() {
     try {
       await updateProfile({ display_name: trimmed });
       setEditOpen(false);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.saveFailed'), 'error');
     } finally {
       setSavingProfile(false);
     }
@@ -221,6 +228,8 @@ export default function ProfileScreen() {
       await logout();
       setLogoutOpen(false);
       router.replace('/(auth)/login');
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.actionFailed'), 'error');
     } finally {
       setLoggingOut(false);
     }
@@ -255,6 +264,8 @@ export default function ProfileScreen() {
         },
       });
       setInterestsOpen(false);
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.saveFailed'), 'error');
     } finally {
       setSavingInterests(false);
     }
@@ -270,6 +281,8 @@ export default function ProfileScreen() {
           proactive_enabled: next,
         },
       });
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.saveFailed'), 'error');
     } finally {
       setProactiveBusy(false);
     }
@@ -321,6 +334,40 @@ export default function ProfileScreen() {
       <View style={styles.groupBlock}>
         <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>{t('profile.features')}</Text>
         <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
+          {creditAccount ? (
+            <View style={styles.listRow}>
+              <View
+                style={[
+                  styles.iconBadge,
+                  {
+                    backgroundColor:
+                      creditAccount.status === 'frozen' || creditAccount.available <= 0
+                        ? palette.danger
+                        : palette.success,
+                  },
+                ]}
+              >
+                <AppIcon name="wallet" size={17} color="#FFFFFF" />
+              </View>
+              <Text style={[styles.rowTitle, { color: palette.text }]}>{t('profile.credits')}</Text>
+              <Text
+                style={[
+                  styles.rowValue,
+                  Typography.tabular,
+                  {
+                    color:
+                      creditAccount.status === 'frozen' || creditAccount.available <= 0
+                        ? palette.danger
+                        : palette.textSecondary,
+                  },
+                ]}
+              >
+                {creditAccount.status === 'frozen'
+                  ? t('profile.creditsFrozen')
+                  : creditAccount.available.toLocaleString(locale)}
+              </Text>
+            </View>
+          ) : null}
           <SettingsLinkRow
             icon="extension"
             badgeColor={palette.purple}

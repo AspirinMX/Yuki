@@ -17,6 +17,8 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
+import { showAppToast } from '@/components/glass/toast-host';
+import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import type { CoreMemoryEntry, CoreMemorySection } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -82,6 +84,8 @@ export default function AssistantMemoryScreen() {
       await yukiApi.deleteCoreMemoryEntry(assistantId, deleteTarget.id);
       setDeleteTarget(null);
       await loadMemory();
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.deleteFailed'), 'error');
     } finally {
       setDeleting(false);
     }
