@@ -160,6 +160,7 @@
   "chat.usingMcp": "Using an extension…",
   "chat.working": "Working on the task…",
   "chats.createFirst": "Create your first assistant",
+  "chats.draftPrefix": "[Draft]",
   "chats.empty": "No chats yet",
   "chats.noMatches": "No matching assistants",
   "chats.pin": "Pin",

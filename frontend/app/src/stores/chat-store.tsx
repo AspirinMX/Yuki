@@ -28,13 +28,17 @@ import {
   closeUserChatDB,
   DEFAULT_LOCAL_PAGE_SIZE,
   deleteAssistantFromDB,
+  deleteDraftFromDB,
   deleteOutboxMessageFromDB,
   hydrateChatDB,
   loadMessagesPageFromDB,
   saveAssistantsToDB,
+  saveDraftToDB,
   saveOutboxMessageToDB,
   updateOutboxStatusInDB,
   upsertMessagesToDB,
+  type ChatDraft,
+  type DraftAttachment,
 } from '@/lib/storage/chat-db';
 import type {
   Assistant,
@@ -57,9 +61,15 @@ interface ChatContextValue {
   wsState: WsConnectionState;
   totalUnread: number;
   messagesByAssistant: Record<string, Message[]>;
+  draftsByAssistant: Record<string, ChatDraft>;
   activeRuns: Record<string, ActiveRunMeta>;
   refreshBootstrap: () => Promise<void>;
   loadMessages: (assistantId: string, beforeSeq?: number) => Promise<Message[]>;
+  setAssistantDraft: (
+    assistantId: string,
+    draft: { text: string; attachments: DraftAttachment[]; replyToSeq?: number | null },
+  ) => void;
+  clearAssistantDraft: (assistantId: string) => void;
   sendMessage: (
     assistantId: string,
     text: string,
@@ -116,6 +126,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [bootstrapping, setBootstrapping] = useState(false);
   const [wsState, setWsState] = useState<WsConnectionState>('disconnected');
   const [messagesByAssistant, setMessagesByAssistant] = useState<Record<string, Message[]>>({});
+  const [draftsByAssistant, setDraftsByAssistant] = useState<Record<string, ChatDraft>>({});
   const [activeRuns, setActiveRuns] = useState<Record<string, ActiveRunMeta>>({});
 
   const removedAssistantIds = useRef(new Set<string>());
@@ -131,6 +142,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const flushingOutboxRef = useRef(false);
   const assistantsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const msgSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const draftSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
@@ -157,6 +169,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
     }
     msgSaveTimersRef.current.clear();
+    for (const timer of draftSaveTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    draftSaveTimersRef.current.clear();
   }, []);
 
   const schedulePersistAssistants = useCallback((nextAssistants: Assistant[]) => {
@@ -193,6 +209,66 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     activeChatRef.current = assistantId;
     setActiveNotificationChatId(assistantId);
   }, []);
+
+  const clearAssistantDraft = useCallback((assistantId: string) => {
+    if (!assistantId) return;
+    const prevTimer = draftSaveTimersRef.current.get(assistantId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      draftSaveTimersRef.current.delete(assistantId);
+    }
+    setDraftsByAssistant((prev) => {
+      if (!prev[assistantId]) return prev;
+      const next = { ...prev };
+      delete next[assistantId];
+      return next;
+    });
+    const uid = userIdRef.current;
+    if (uid) {
+      void deleteDraftFromDB(uid, assistantId);
+    }
+  }, []);
+
+  const setAssistantDraft = useCallback(
+    (
+      assistantId: string,
+      input: { text: string; attachments: DraftAttachment[]; replyToSeq?: number | null },
+    ) => {
+      if (!assistantId) return;
+      const hasContent =
+        input.text.trim().length > 0 ||
+        input.attachments.length > 0 ||
+        (input.replyToSeq != null && input.replyToSeq > 0);
+      if (!hasContent) {
+        clearAssistantDraft(assistantId);
+        return;
+      }
+
+      const draft: ChatDraft = {
+        assistant_id: assistantId,
+        text: input.text,
+        attachments: input.attachments,
+        reply_to_seq: input.replyToSeq ?? null,
+        updated_at: new Date().toISOString(),
+      };
+      setDraftsByAssistant((prev) => ({ ...prev, [assistantId]: draft }));
+
+      const uid = userIdRef.current;
+      if (!uid) return;
+      const prevTimer = draftSaveTimersRef.current.get(assistantId);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+      }
+      const timer = setTimeout(() => {
+        draftSaveTimersRef.current.delete(assistantId);
+        if (userIdRef.current === uid && !removedAssistantIds.current.has(assistantId)) {
+          void saveDraftToDB(uid, draft);
+        }
+      }, 250);
+      draftSaveTimersRef.current.set(assistantId, timer);
+    },
+    [clearAssistantDraft],
+  );
 
   const upsertOutboxLocal = useCallback((record: OutboxRecord) => {
     const idx = outboxRef.current.findIndex((r) => r.client_msg_id === record.client_msg_id);
@@ -348,8 +424,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         delete next[assistantId];
         return next;
       });
+      clearAssistantDraft(assistantId);
     },
-    [schedulePersistAssistants],
+    [clearAssistantDraft, schedulePersistAssistants],
   );
 
   const refreshBootstrap = useCallback(async () => {
@@ -717,6 +794,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           });
         }
 
+        if (Object.keys(cached.draftsByAssistant ?? {}).length > 0) {
+          setDraftsByAssistant((prev) => {
+            const next = { ...prev };
+            for (const [aid, draft] of Object.entries(cached.draftsByAssistant)) {
+              if (!removedAssistantIds.current.has(aid) && !next[aid]) {
+                next[aid] = draft;
+              }
+            }
+            return next;
+          });
+        }
+
         if (pendingOutbox.length > 0 && wsStateRef.current === 'connected') {
           void flushOutbox();
         }
@@ -827,6 +916,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       wsRef.current = null;
       setAssistants([]);
       setMessagesByAssistant({});
+      setDraftsByAssistant({});
       setActiveRuns({});
       setWsState('disconnected');
     };
@@ -1111,9 +1201,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       wsState,
       totalUnread,
       messagesByAssistant,
+      draftsByAssistant,
       activeRuns,
       refreshBootstrap,
       loadMessages,
+      setAssistantDraft,
+      clearAssistantDraft,
       sendMessage,
       retryMessage,
       discardFailedMessage,
@@ -1129,9 +1222,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       wsState,
       totalUnread,
       messagesByAssistant,
+      draftsByAssistant,
       activeRuns,
       refreshBootstrap,
       loadMessages,
+      setAssistantDraft,
+      clearAssistantDraft,
       sendMessage,
       retryMessage,
       discardFailedMessage,

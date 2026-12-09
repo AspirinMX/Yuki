@@ -48,13 +48,18 @@ export interface PendingAttachment {
   filename: string;
   mimeType: string;
   localUri?: string;
+  width?: number;
+  height?: number;
 }
 
 interface GlassComposerProps {
   bottomInset: number;
+  initialText?: string;
+  initialAttachments?: PendingAttachment[];
   replyTarget?: Message | null;
   replySenderName?: string;
   onCancelReply?: () => void;
+  onDraftChange?: (text: string, attachments: PendingAttachment[]) => void;
   onSend: (text: string, parts: MessagePart[], replyToSeq?: number) => Promise<void>;
   onOpenSchedules: () => void;
   onError?: (msg: string) => void;
@@ -62,9 +67,12 @@ interface GlassComposerProps {
 
 export function GlassComposer({
   bottomInset,
+  initialText = '',
+  initialAttachments = [],
   replyTarget,
   replySenderName,
   onCancelReply,
+  onDraftChange,
   onSend,
   onOpenSchedules,
   onError,
@@ -72,8 +80,8 @@ export function GlassComposer({
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const reducedMotion = useReducedMotion();
-  const [text, setText] = useState('');
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [text, setText] = useState(initialText);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>(initialAttachments);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeUploads, setActiveUploads] = useState(0);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -81,6 +89,16 @@ export function GlassComposer({
   const uploading = activeUploads > 0;
   const [sending, setSending] = useState(false);
   const inputRef = useRef<AppTextInputHandle>(null);
+  const latestTextRef = useRef(text);
+  const latestAttachmentsRef = useRef(attachments);
+
+  useEffect(() => {
+    latestTextRef.current = text;
+  }, [text]);
+
+  useEffect(() => {
+    latestAttachmentsRef.current = attachments;
+  }, [attachments]);
 
   useEffect(() => {
     if (replyTarget) {
@@ -126,16 +144,17 @@ export function GlassComposer({
           onProgress: (frac) => setUploadProgress(frac),
         },
       );
-      setAttachments((prev) => [
-        ...prev,
-        {
-          assetId: asset.id,
-          type: kind,
-          filename: asset.filename || name,
-          mimeType: asset.mime_type || mimeType,
-          localUri: kind === 'image' ? uri : undefined,
-        },
-      ]);
+      const added: PendingAttachment = {
+        assetId: asset.id,
+        type: kind,
+        filename: asset.filename || name,
+        mimeType: asset.mime_type || mimeType,
+        localUri: kind === 'image' ? uri : undefined,
+      };
+      const nextAtts = [...latestAttachmentsRef.current, added];
+      latestAttachmentsRef.current = nextAtts;
+      setAttachments(nextAtts);
+      onDraftChange?.(latestTextRef.current, nextAtts);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'upload_cancelled') {
         onError?.(t('chat.uploadCancelled'));
@@ -237,9 +256,12 @@ export function GlassComposer({
     }
 
     const replySeq = replyTarget && replyTarget.seq > 0 ? Math.floor(replyTarget.seq) : undefined;
+    latestTextRef.current = '';
+    latestAttachmentsRef.current = [];
     setText('');
     setAttachments([]);
     setMenuOpen(false);
+    onDraftChange?.('', []);
     onCancelReply?.();
     setSending(true);
     try {
@@ -394,9 +416,14 @@ export function GlassComposer({
               </Text>
               <JellyPressable
                 compact
-                onPress={() =>
-                  setAttachments((prev) => prev.filter((item) => item.assetId !== att.assetId))
-                }
+                onPress={() => {
+                  const nextAtts = latestAttachmentsRef.current.filter(
+                    (item) => item.assetId !== att.assetId,
+                  );
+                  latestAttachmentsRef.current = nextAtts;
+                  setAttachments(nextAtts);
+                  onDraftChange?.(latestTextRef.current, nextAtts);
+                }}
               >
                 <AppIcon name="close" size={15} color={palette.textSecondary} />
               </JellyPressable>
@@ -450,7 +477,11 @@ export function GlassComposer({
           multiline
           textAlignVertical="center"
           value={text}
-          onChangeText={setText}
+          onChangeText={(nextText) => {
+            latestTextRef.current = nextText;
+            setText(nextText);
+            onDraftChange?.(nextText, latestAttachmentsRef.current);
+          }}
           onFocus={() => setMenuOpen(false)}
           style={[styles.input, { color: palette.text }]}
         />

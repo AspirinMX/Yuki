@@ -160,6 +160,7 @@
   "chat.usingMcp": "拡張機能を使用中…",
   "chat.working": "タスクを実行中…",
   "chats.createFirst": "最初のアシスタントを作成",
+  "chats.draftPrefix": "[下書き]",
   "chats.empty": "チャットはまだありません",
   "chats.noMatches": "該当するアシスタントはありません",
   "chats.pin": "ピン留め",

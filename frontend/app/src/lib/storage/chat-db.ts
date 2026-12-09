@@ -9,10 +9,29 @@ const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
 
 export const DEFAULT_LOCAL_PAGE_SIZE = 40;
 
+export interface DraftAttachment {
+  assetId: string;
+  type: 'image' | 'file';
+  filename: string;
+  mimeType: string;
+  localUri?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface ChatDraft {
+  assistant_id: string;
+  text: string;
+  attachments: DraftAttachment[];
+  reply_to_seq?: number | null;
+  updated_at: string;
+}
+
 export interface HydratedChatDB {
   assistants: Assistant[];
   messagesByAssistant: Record<string, Message[]>;
   outbox: OutboxRecord[];
+  draftsByAssistant: Record<string, ChatDraft>;
 }
 
 let activeDb: SQLite.SQLiteDatabase | null = null;
@@ -120,6 +139,13 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_outbox_created
       ON outbox_messages (created_at ASC);
+    CREATE TABLE IF NOT EXISTS drafts (
+      assistant_id TEXT PRIMARY KEY NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      attachments_json TEXT NOT NULL DEFAULT '[]',
+      reply_to_seq INTEGER,
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 
@@ -217,7 +243,7 @@ export function hydrateChatDB(
     try {
       const db = await ensureOpenInternal(userId, hexKey);
       if (!db) {
-        return { assistants: [], messagesByAssistant: {}, outbox: [] };
+        return { assistants: [], messagesByAssistant: {}, outbox: [], draftsByAssistant: {} };
       }
 
       const assistantRows = await db.getAllAsync<{ payload_json: string }>(
@@ -295,9 +321,38 @@ export function hydrateChatDB(
         });
       }
 
-      return { assistants, messagesByAssistant, outbox };
+      const draftRows = await db.getAllAsync<{
+        assistant_id: string;
+        text: string;
+        attachments_json: string;
+        reply_to_seq: number | null;
+        updated_at: string;
+      }>('SELECT assistant_id, text, attachments_json, reply_to_seq, updated_at FROM drafts');
+      const draftsByAssistant: Record<string, ChatDraft> = {};
+      for (const row of draftRows) {
+        let attachments: DraftAttachment[] = [];
+        try {
+          const parsedAtts = JSON.parse(row.attachments_json);
+          if (Array.isArray(parsedAtts)) {
+            attachments = parsedAtts as DraftAttachment[];
+          }
+        } catch {
+          attachments = [];
+        }
+        if (row.text.trim().length > 0 || attachments.length > 0 || row.reply_to_seq != null) {
+          draftsByAssistant[row.assistant_id] = {
+            assistant_id: row.assistant_id,
+            text: row.text,
+            attachments,
+            reply_to_seq: row.reply_to_seq,
+            updated_at: row.updated_at,
+          };
+        }
+      }
+
+      return { assistants, messagesByAssistant, outbox, draftsByAssistant };
     } catch {
-      return { assistants: [], messagesByAssistant: {}, outbox: [] };
+      return { assistants: [], messagesByAssistant: {}, outbox: [], draftsByAssistant: {} };
     }
   });
 }
@@ -316,6 +371,7 @@ export function saveAssistantsToDB(userId: string, assistants: Assistant[]): Pro
             await db.runAsync('DELETE FROM assistants WHERE id = ?', [row.id]);
             await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [row.id]);
             await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [row.id]);
+            await db.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [row.id]);
           }
         }
         for (const item of clean) {
@@ -422,6 +478,7 @@ export function deleteAssistantFromDB(userId: string, assistantId: string): Prom
       await db.withTransactionAsync(async () => {
         await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [assistantId]);
         await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [assistantId]);
+        await db.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [assistantId]);
         await db.runAsync('DELETE FROM assistants WHERE id = ?', [assistantId]);
       });
     } catch {
@@ -483,6 +540,39 @@ export function deleteOutboxMessageFromDB(userId: string, clientMsgId: string): 
       await activeDb.runAsync('DELETE FROM outbox_messages WHERE client_msg_id = ?', [clientMsgId]);
     } catch {
       // ignore outbox delete failures
+    }
+  });
+}
+
+export function saveDraftToDB(userId: string, draft: ChatDraft): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !draft.assistant_id) return;
+    try {
+      await activeDb.runAsync(
+        `INSERT OR REPLACE INTO drafts
+          (assistant_id, text, attachments_json, reply_to_seq, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          draft.assistant_id,
+          draft.text,
+          JSON.stringify(draft.attachments ?? []),
+          draft.reply_to_seq ?? null,
+          draft.updated_at,
+        ],
+      );
+    } catch {
+      // ignore draft write failures
+    }
+  });
+}
+
+export function deleteDraftFromDB(userId: string, assistantId: string): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !assistantId) return;
+    try {
+      await activeDb.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [assistantId]);
+    } catch {
+      // ignore draft delete failures
     }
   });
 }

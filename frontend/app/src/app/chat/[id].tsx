@@ -25,7 +25,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GlassComposer } from '@/components/chat/glass-composer';
+import { GlassComposer, type PendingAttachment } from '@/components/chat/glass-composer';
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { GlassModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
@@ -256,8 +256,11 @@ export default function ChatScreen() {
     assistants,
     wsState,
     messagesByAssistant,
+    draftsByAssistant,
     activeRuns,
     loadMessages,
+    setAssistantDraft,
+    clearAssistantDraft,
     sendMessage,
     retryMessage,
     discardFailedMessage,
@@ -267,6 +270,7 @@ export default function ChatScreen() {
     setActiveChatId,
   } = useChat();
 
+  const currentDraft = assistantId ? draftsByAssistant[assistantId] : undefined;
   const [fallbackAssistant, setFallbackAssistant] = useState<Assistant | null>(null);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -275,6 +279,7 @@ export default function ChatScreen() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
+  const [draftReplyDismissed, setDraftReplyDismissed] = useState(false);
   const [actionTarget, setActionTarget] = useState<Message | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
@@ -316,6 +321,46 @@ export default function ChatScreen() {
     }
     return map;
   }, [messages]);
+
+  const draftReplySeq = currentDraft?.reply_to_seq ?? null;
+  const effectiveReplyTarget = useMemo(() => {
+    if (replyTarget) return replyTarget;
+    if (!draftReplyDismissed && draftReplySeq) {
+      return messageBySeq.get(Math.floor(draftReplySeq)) ?? null;
+    }
+    return null;
+  }, [replyTarget, draftReplyDismissed, draftReplySeq, messageBySeq]);
+
+  const handleDraftChange = useCallback(
+    (nextText: string, nextAttachments: PendingAttachment[]) => {
+      if (!assistantId) return;
+      const replySeq =
+        effectiveReplyTarget && effectiveReplyTarget.seq > 0
+          ? Math.floor(effectiveReplyTarget.seq)
+          : null;
+      setAssistantDraft(assistantId, {
+        text: nextText,
+        attachments: nextAttachments,
+        replyToSeq: replySeq,
+      });
+    },
+    [assistantId, effectiveReplyTarget, setAssistantDraft],
+  );
+
+  const handleSetReplyTarget = useCallback(
+    (msg: Message | null) => {
+      setReplyTarget(msg);
+      setDraftReplyDismissed(msg === null);
+      if (!assistantId) return;
+      const existing = draftsByAssistant[assistantId];
+      setAssistantDraft(assistantId, {
+        text: existing?.text ?? '',
+        attachments: existing?.attachments ?? [],
+        replyToSeq: msg && msg.seq > 0 ? Math.floor(msg.seq) : null,
+      });
+    },
+    [assistantId, draftsByAssistant, setAssistantDraft],
+  );
 
   // 倒序用于 inverted FlatList（天然贴底，新消息零跳动）
   const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
@@ -638,11 +683,21 @@ export default function ChatScreen() {
         ) : null}
 
         <GlassComposer
+          key={assistantId ?? 'composer'}
           bottomInset={insets.bottom}
-          replyTarget={replyTarget}
+          initialText={currentDraft?.text ?? ''}
+          initialAttachments={currentDraft?.attachments ?? []}
+          replyTarget={effectiveReplyTarget}
           replySenderName={assistant?.name}
-          onCancelReply={() => setReplyTarget(null)}
-          onSend={handleSend}
+          onCancelReply={() => handleSetReplyTarget(null)}
+          onDraftChange={handleDraftChange}
+          onSend={async (text, parts, replyToSeq) => {
+            if (assistantId) {
+              clearAssistantDraft(assistantId);
+            }
+            setDraftReplyDismissed(false);
+            await handleSend(text, parts, replyToSeq);
+          }}
           onOpenSchedules={() => {
             if (assistantId) {
               router.push({
@@ -764,7 +819,7 @@ export default function ChatScreen() {
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
                   }
-                  onQuickReply={(msg) => setReplyTarget(msg)}
+                  onQuickReply={(msg) => handleSetReplyTarget(msg)}
                   onJumpToQuote={handleJumpToQuote}
                   onOpenActions={(msg) => setActionTarget(msg)}
                   onNotify={showToast}
@@ -788,7 +843,7 @@ export default function ChatScreen() {
                 onPress={() => {
                   const target = actionTarget;
                   setActionTarget(null);
-                  setReplyTarget(target);
+                  handleSetReplyTarget(target);
                 }}
               >
                 <View style={styles.sheetRow}>

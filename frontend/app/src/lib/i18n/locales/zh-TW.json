@@ -160,6 +160,7 @@
   "chat.usingMcp": "正在使用外部擴充功能…",
   "chat.working": "正在處理任務…",
   "chats.createFirst": "建立第一位助理",
+  "chats.draftPrefix": "[草稿]",
   "chats.empty": "還沒有對話",
   "chats.noMatches": "找不到符合條件的助理",
   "chats.pin": "置頂",

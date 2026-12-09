@@ -40,6 +40,7 @@ export default function ChatsScreen() {
     assistants,
     bootstrapping,
     wsState,
+    draftsByAssistant,
     activeRuns,
     refreshBootstrap,
     upsertAssistantLocal,
@@ -56,13 +57,15 @@ export default function ChatsScreen() {
     return assistants.filter((a) => {
       if (a.archived) return false;
       if (!q) return true;
+      const draftText = draftsByAssistant[a.id]?.text ?? '';
       return (
         a.name.toLowerCase().includes(q) ||
         a.bio.toLowerCase().includes(q) ||
+        draftText.toLowerCase().includes(q) ||
         formatMessagePreview(a.last_message, t).toLowerCase().includes(q)
       );
     });
-  }, [assistants, query, t]);
+  }, [assistants, draftsByAssistant, query, t]);
 
   const pinnedList = useMemo(
     () => visibleList.filter((a) => a.pinned),
@@ -98,8 +101,20 @@ export default function ChatsScreen() {
 
   const renderRow = ({ item, index }: { item: Assistant; index: number }) => {
     const liveText = formatAssistantLiveStatus(item.status, activeRuns[item.id]?.toolName, t);
+    const draft = draftsByAssistant[item.id];
+    const hasDraft = Boolean(draft && (draft.text.trim().length > 0 || draft.attachments.length > 0));
+    const draftSummary = draft
+      ? draft.text.trim() ||
+        (draft.attachments.some((att) => att.type === 'image')
+          ? t('chat.imagePreview')
+          : t('chat.filePreview'))
+      : '';
     const preview = liveText || formatMessagePreview(item.last_message, t);
-    const timeText = formatRelativeTime(item.last_message_at ?? item.updated_at, t, locale);
+    const timeText = formatRelativeTime(
+      (hasDraft ? draft?.updated_at : undefined) ?? item.last_message_at ?? item.updated_at,
+      t,
+      locale,
+    );
     const isBusy = Boolean(liveText);
     const isFirst = index === 0;
     const isLast = index === visibleList.length - 1;
@@ -195,7 +210,16 @@ export default function ChatsScreen() {
                         { color: isBusy ? palette.accent : palette.textSecondary },
                       ]}
                     >
-                      {preview}
+                      {!isBusy && hasDraft ? (
+                        <>
+                          <Text style={{ color: palette.danger, fontWeight: '600' }}>
+                            {t('chats.draftPrefix')}{' '}
+                          </Text>
+                          {draftSummary}
+                        </>
+                      ) : (
+                        preview
+                      )}
                     </Text>
                     {item.unread_count > 0 ? (
                       <View style={[styles.unreadPill, { backgroundColor: palette.accent }]}>
