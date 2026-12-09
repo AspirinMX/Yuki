@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode, type Ref } from 'react';
 import {
   StyleSheet,
   View,
@@ -16,6 +16,7 @@ import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
 import {
   AppText as Text,
   AppTextInput,
+  type AppTextInputHandle,
   type AppTextInputProps,
 } from '@/components/ui/app-text';
 import { hapticSegment } from '@/lib/haptics';
@@ -33,6 +34,8 @@ interface GroupedInputRowProps extends AppTextInputProps {
   label?: string;
   icon?: AppIconName;
   isLast?: boolean;
+  inputRef?: Ref<AppTextInputHandle>;
+  rightAccessory?: ReactNode;
 }
 
 /**
@@ -44,6 +47,8 @@ export function GroupedInputRow({
   label,
   icon,
   isLast = false,
+  inputRef,
+  rightAccessory,
   style,
   multiline,
   ...rest
@@ -69,6 +74,7 @@ export function GroupedInputRow({
             </View>
           ) : null}
           <AppTextInput
+            ref={inputRef}
             placeholderTextColor={palette.textTertiary}
             multiline={multiline}
             textAlignVertical={multiline ? 'top' : 'center'}
@@ -80,6 +86,7 @@ export function GroupedInputRow({
             ]}
             {...rest}
           />
+          {rightAccessory}
         </View>
       </View>
     </View>
@@ -353,9 +360,9 @@ const styles = StyleSheet.create({
     height: SEGMENT_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 10,
+    paddingHorizontal: 4,
   },
   segmentText: {
-    fontSize: 13.5,
+    fontSize: 12.5,
   },
 });

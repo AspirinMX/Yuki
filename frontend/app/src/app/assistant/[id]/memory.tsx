@@ -35,6 +35,7 @@ export default function AssistantMemoryScreen() {
 
   const [sections, setSections] = useState<CoreMemorySection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CoreMemoryEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -46,14 +47,16 @@ export default function AssistantMemoryScreen() {
       try {
         const tree = await yukiApi.getCoreMemory(assistantId);
         setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
-      } catch {
-        setSections([]);
+        setLoadFailed(false);
+      } catch (err) {
+        setLoadFailed(true);
+        showAppToast(err instanceof ApiError ? err.message : t('error.requestFailed'), 'error');
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [assistantId],
+    [assistantId, t],
   );
 
   useEffect(() => {
@@ -64,10 +67,11 @@ export default function AssistantMemoryScreen() {
       .then((tree) => {
         if (active) {
           setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
+          setLoadFailed(false);
         }
       })
       .catch(() => {
-        if (active) setSections([]);
+        if (active) setLoadFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -139,6 +143,18 @@ export default function AssistantMemoryScreen() {
           <View style={styles.centerPad}>
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
+        ) : loadFailed && sections.length === 0 ? (
+          <View style={styles.emptyBox}>
+            <View style={[styles.emptyIcon, { backgroundColor: palette.dangerSoft }]}>
+              <AppIcon name="refresh" size={24} color={palette.danger} />
+            </View>
+            <Text style={[styles.emptyTitle, { color: palette.text }]}>{t('error.requestFailed')}</Text>
+            <JellyPressable onPress={() => { setLoading(true); void loadMemory(false); }}>
+              <View style={[styles.retryBtn, { backgroundColor: palette.accent }]}>
+                <Text style={styles.retryBtnText}>{t('error.reload')}</Text>
+              </View>
+            </JellyPressable>
+          </View>
         ) : sections.length === 0 ? (
           <View style={styles.emptyBox}>
             <View style={[styles.emptyIcon, { backgroundColor: palette.successSoft }]}>
@@ -173,6 +189,9 @@ export default function AssistantMemoryScreen() {
                         <Text style={[styles.entryText, { color: palette.text }]}>
                           {entry.content}
                         </Text>
+                        <JellyPressable compact onPress={() => setDeleteTarget(entry)}>
+                          <AppIcon name="trash" size={16} color={palette.textTertiary} />
+                        </JellyPressable>
                       </View>
                     </ReanimatedSwipeable>
                   </View>
@@ -279,5 +298,18 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14.5,
     lineHeight: 21,
+  },
+  retryBtn: {
+    marginTop: 8,
+    paddingHorizontal: 20,
+    height: 40,
+    borderRadius: Radii.control,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

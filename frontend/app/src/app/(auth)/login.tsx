@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { Image, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
@@ -8,7 +8,7 @@ import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
-import { AppText as Text } from '@/components/ui/app-text';
+import { AppText as Text, type AppTextInputHandle } from '@/components/ui/app-text';
 import { GroupedInputRow } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError, getApiBaseUrl, subscribeApiBaseUrl } from '@/lib/api/client';
@@ -32,9 +32,11 @@ export default function LoginScreen() {
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const passwordInputRef = useRef<AppTextInputHandle>(null);
   const serverUrl = useSyncExternalStore(subscribeApiBaseUrl, getApiBaseUrl, getApiBaseUrl);
 
   const handleLogin = async () => {
@@ -47,7 +49,6 @@ export default function LoginScreen() {
     setSubmitting(true);
     try {
       await login(idTrim, password);
-      router.replace('/(tabs)');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : t('auth.loginFailed'));
     } finally {
@@ -103,18 +104,31 @@ export default function LoginScreen() {
                 placeholder={t('auth.usernameOrEmail')}
                 autoCapitalize="none"
                 autoCorrect={false}
+                returnKeyType="next"
+                onSubmitEditing={() => passwordInputRef.current?.focus()}
                 value={identifier}
                 onChangeText={setIdentifier}
               />
 
               <GroupedInputRow
+                inputRef={passwordInputRef}
                 label={t('auth.password')}
                 icon="lock"
                 placeholder={t('auth.enterPassword')}
-                secureTextEntry
+                secureTextEntry={!showPassword}
+                returnKeyType="done"
                 value={password}
                 onChangeText={setPassword}
                 onSubmitEditing={() => void handleLogin()}
+                rightAccessory={
+                  <JellyPressable compact onPress={() => setShowPassword((prev) => !prev)}>
+                    <AppIcon
+                      name={showPassword ? 'eye-off' : 'eye'}
+                      size={18}
+                      color={palette.textTertiary}
+                    />
+                  </JellyPressable>
+                }
                 isLast
               />
             </BentoCard>

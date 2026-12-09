@@ -129,6 +129,7 @@ export const yukiApi = {
       name?: string;
       bio?: string;
       system_prompt?: string;
+      avatar_asset_id?: string | null;
       model_config?: Partial<ModelConfig>;
       tool_config?: Partial<ToolConfig>;
       pinned?: boolean;

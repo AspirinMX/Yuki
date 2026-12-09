@@ -50,6 +50,8 @@ export default function AssistantDetailScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [openingDesktop, setOpeningDesktop] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const assistant = assistants.find((a) => a.id === assistantId);
 
@@ -57,6 +59,7 @@ export default function AssistantDetailScreen() {
     useCallback(() => {
       if (!assistantId) return;
       let active = true;
+      void reloadTick;
 
       Promise.all([
         yukiApi.getAssistant(assistantId).catch(() => null),
@@ -65,7 +68,10 @@ export default function AssistantDetailScreen() {
       ]).then(([asst, schedRes, mcpRes]) => {
         if (!active) return;
         if (asst) {
+          setLoadFailed(false);
           upsertAssistantLocal(asst);
+        } else {
+          setLoadFailed(true);
         }
         const activeScheds = (schedRes.items ?? []).filter((s) => s.enabled).length;
         setScheduleCount(activeScheds);
@@ -75,7 +81,7 @@ export default function AssistantDetailScreen() {
       return () => {
         active = false;
       };
-    }, [assistantId, upsertAssistantLocal]),
+    }, [assistantId, reloadTick, upsertAssistantLocal]),
   );
 
   const handleTogglePin = async () => {
@@ -197,7 +203,36 @@ export default function AssistantDetailScreen() {
     <GlassStage overlay={topOverlay}>
       {!assistant ? (
         <View style={styles.loadingCenter}>
-          <ActivityIndicator size="small" color={palette.accent} />
+          {loadFailed ? (
+            <View style={styles.heroCenter}>
+              <Text style={[styles.heroBio, { color: palette.textSecondary }]}>
+                {t('assistant.loadFailed')}
+              </Text>
+              <JellyPressable
+                onPress={() => {
+                  setLoadFailed(false);
+                  setReloadTick((n) => n + 1);
+                }}
+              >
+                <View
+                  style={{
+                    backgroundColor: palette.accent,
+                    paddingHorizontal: 22,
+                    height: 44,
+                    borderRadius: Radii.control,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 14.5, fontWeight: '600' }}>
+                    {t('error.reload')}
+                  </Text>
+                </View>
+              </JellyPressable>
+            </View>
+          ) : (
+            <ActivityIndicator size="small" color={palette.accent} />
+          )}
         </View>
       ) : (
         <ScrollView
@@ -210,7 +245,12 @@ export default function AssistantDetailScreen() {
         >
           {/* 联系人头像与简介直接落于纯净画布（零卡片嵌套） */}
           <View style={styles.heroCenter}>
-            <AvatarBadge name={assistant.name} seed={assistant.id} size={82} />
+            <AvatarBadge
+              name={assistant.name}
+              seed={assistant.id}
+              assetId={assistant.avatar_asset_id}
+              size={82}
+            />
             <Text style={[styles.heroName, { color: palette.text }]}>{assistant.name}</Text>
             {assistant.bio ? (
               <Text style={[styles.heroBio, { color: palette.textSecondary }]}>
@@ -226,9 +266,13 @@ export default function AssistantDetailScreen() {
               radius={Radii.card}
               style={styles.quickItem}
               contentStyle={styles.quickTile}
-              onPress={() =>
-                router.replace({ pathname: '/chat/[id]', params: { id: assistant.id } })
-              }
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace({ pathname: '/chat/[id]', params: { id: assistant.id } });
+                }
+              }}
             >
               <AppIcon name="chat-filled" size={20} color={palette.accent} />
               <Text style={[styles.quickLabel, { color: palette.accent }]}>{t('assistant.send')}</Text>

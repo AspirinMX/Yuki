@@ -532,6 +532,7 @@ export default function ChatScreen() {
               <AvatarBadge
                 name={assistant?.name ?? t('chat.assistant')}
                 seed={assistantId}
+                assetId={assistant?.avatar_asset_id}
                 size={32}
                 online={Boolean(liveLabel)}
                 dotColor={palette.accent}
@@ -671,7 +672,12 @@ export default function ChatScreen() {
               { paddingTop: topHeaderHeight + 24, paddingBottom: insets.bottom + 110 },
             ]}
           >
-            <AvatarBadge name={assistant?.name ?? t('chat.assistant')} seed={assistantId} size={74} />
+            <AvatarBadge
+              name={assistant?.name ?? t('chat.assistant')}
+              seed={assistantId}
+              assetId={assistant?.avatar_asset_id}
+              size={74}
+            />
             <Text style={[styles.welcomeName, { color: palette.text }]}>
               {assistant?.name ?? t('chat.newConversation')}
             </Text>

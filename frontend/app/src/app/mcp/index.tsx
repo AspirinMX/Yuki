@@ -148,13 +148,20 @@ export default function MCPServersScreen() {
       return;
     }
 
+    const hasKey = Boolean(customHeaderKey.trim());
+    const hasVal = Boolean(customHeaderVal.trim());
+    if (hasKey !== hasVal) {
+      setFormError(t('mcp.headerIncomplete'));
+      return;
+    }
+
     const headers: Record<string, string> = {};
     if (bearerToken.trim()) {
       headers.Authorization = bearerToken.trim().startsWith('Bearer ')
         ? bearerToken.trim()
         : `Bearer ${bearerToken.trim()}`;
     }
-    if (customHeaderKey.trim() && customHeaderVal.trim()) {
+    if (hasKey && hasVal) {
       headers[customHeaderKey.trim()] = customHeaderVal.trim();
     }
 

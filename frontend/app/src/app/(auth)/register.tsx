@@ -1,11 +1,12 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
-import { AppText as Text } from '@/components/ui/app-text';
+import { AppIcon } from '@/components/ui/app-icon';
+import { AppText as Text, type AppTextInputHandle } from '@/components/ui/app-text';
 import { GroupedInputRow } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
@@ -25,24 +26,41 @@ export default function RegisterScreen() {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const usernameRef = useRef<AppTextInputHandle>(null);
+  const displayNameRef = useRef<AppTextInputHandle>(null);
+  const passwordRef = useRef<AppTextInputHandle>(null);
 
   const handleRegister = async () => {
-    if (!email.trim() || !username.trim() || !password) {
+    const cleanEmail = email.trim();
+    const cleanUsername = username.trim();
+    if (!cleanEmail || !cleanUsername || !password) {
       setErrorMsg(t('auth.registrationMissing'));
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg(t('error.email'));
+      return;
+    }
+    if (cleanUsername.length < 2 || cleanUsername.length > 64) {
+      setErrorMsg(t('error.usernameLength'));
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg(t('error.passwordLength'));
       return;
     }
     setErrorMsg('');
     setSubmitting(true);
     try {
       await register({
-        email: email.trim(),
-        username: username.trim(),
+        email: cleanEmail,
+        username: cleanUsername,
         display_name: displayName.trim() || undefined,
         password,
       });
-      router.replace('/(auth)/onboarding');
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : t('auth.registrationFailed'));
     } finally {
@@ -73,36 +91,55 @@ export default function RegisterScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
+                returnKeyType="next"
+                onSubmitEditing={() => usernameRef.current?.focus()}
                 value={email}
                 onChangeText={setEmail}
               />
 
               <GroupedInputRow
+                inputRef={usernameRef}
                 label={t('auth.username')}
                 icon="person"
                 placeholder={t('auth.usernameHint')}
                 autoCapitalize="none"
                 autoCorrect={false}
+                returnKeyType="next"
+                onSubmitEditing={() => displayNameRef.current?.focus()}
                 value={username}
                 onChangeText={setUsername}
               />
 
               <GroupedInputRow
+                inputRef={displayNameRef}
                 label={t('auth.nickname')}
                 icon="sparkles"
                 placeholder={t('auth.nicknameHint')}
+                returnKeyType="next"
+                onSubmitEditing={() => passwordRef.current?.focus()}
                 value={displayName}
                 onChangeText={setDisplayName}
               />
 
               <GroupedInputRow
+                inputRef={passwordRef}
                 label={t('auth.password')}
                 icon="lock"
                 placeholder={t('auth.passwordHint')}
-                secureTextEntry
+                secureTextEntry={!showPassword}
+                returnKeyType="done"
                 value={password}
                 onChangeText={setPassword}
                 onSubmitEditing={() => void handleRegister()}
+                rightAccessory={
+                  <JellyPressable compact onPress={() => setShowPassword((prev) => !prev)}>
+                    <AppIcon
+                      name={showPassword ? 'eye-off' : 'eye'}
+                      size={18}
+                      color={palette.textTertiary}
+                    />
+                  </JellyPressable>
+                }
                 isLast
               />
             </BentoCard>

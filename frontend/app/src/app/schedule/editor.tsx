@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
+import { GlassConfirmModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -113,7 +114,11 @@ export default function ScheduleEditorScreen() {
     parsedDateParam ? parsedDateParam.getDate() : new Date().getDate(),
   );
   const [onceDate, setOnceDate] = useState<Date>(() => defaultFutureDate(parsedDateParam));
-  const [intervalMinutes, setIntervalMinutes] = useState(30);
+  const [intervalText, setIntervalText] = useState('30');
+  const intervalMinutes = intervalText ? Number(intervalText) : 0;
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [formError, setFormError] = useState<TranslationKey | ApiError | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -132,9 +137,11 @@ export default function ScheduleEditorScreen() {
         if (!active) return;
         const found = (res.items ?? []).find((s) => s.id === scheduleId);
         if (!found) {
+          setLoadFailed(true);
           setFormError('schedule.notFound');
           return;
         }
+        setLoadFailed(false);
         setEditing(found);
         setSelectedAssistantId(found.assistant_id);
         setTitle(found.name);
@@ -149,7 +156,7 @@ export default function ScheduleEditorScreen() {
           }
         } else if (found.schedule_type === 'interval') {
           setFrequency('interval');
-          setIntervalMinutes(found.interval_minutes ?? 30);
+          setIntervalText(String(found.interval_minutes ?? 30));
         } else {
           const parsed = parseCronToPicker(found.cron_expr);
           setFrequency(parsed.frequency);
@@ -160,7 +167,10 @@ export default function ScheduleEditorScreen() {
         }
       })
       .catch(() => {
-        if (active) setFormError('schedule.loadFailed');
+        if (active) {
+          setLoadFailed(true);
+          setFormError('schedule.loadFailed');
+        }
       })
       .finally(() => {
         if (active) setLoadingExisting(false);
@@ -168,7 +178,7 @@ export default function ScheduleEditorScreen() {
     return () => {
       active = false;
     };
-  }, [scheduleId]);
+  }, [scheduleId, reloadTick]);
 
   const effectiveAssistantId =
     (locked ? paramAssistantId : '') ||
@@ -217,7 +227,7 @@ export default function ScheduleEditorScreen() {
   }, [dayOfMonth, frequency, hour, intervalMinutes, locale, minute, onceDate, t, weekdays]);
 
   const handleSave = async () => {
-    if (saving) return;
+    if (saving || (scheduleId && !editing)) return;
     if (!effectiveAssistantId) {
       setFormError('schedule.chooseAssistant');
       return;
@@ -228,7 +238,8 @@ export default function ScheduleEditorScreen() {
     }
     setFormError(null);
 
-    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
+    const timezone =
+      editing?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';
     let cronExpr: string | undefined;
     let runAtIso: string | undefined;
 
@@ -296,9 +307,21 @@ export default function ScheduleEditorScreen() {
   const showAssistantPicker = !editing && !locked && activeAssistants.length > 0;
   const allowFrequencySwitch = !editing;
 
+  const hasUnsavedChanges = editing
+    ? title !== editing.name || prompt !== editing.prompt_payload
+    : Boolean(title.trim() || prompt.trim());
+
+  const handleClose = () => {
+    if (hasUnsavedChanges && !saving) {
+      setDiscardOpen(true);
+    } else {
+      router.back();
+    }
+  };
+
   const topOverlay = (
     <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
-      <JellyPressable compact onPress={() => router.back()}>
+      <JellyPressable compact onPress={handleClose}>
         <LiquidGlassSurface
           variant="island"
           radius={Radii.pill}
@@ -411,10 +434,10 @@ export default function ScheduleEditorScreen() {
                   </Text>
                   <View style={styles.intervalValueRow}>
                     <AppTextInput
-                      value={String(intervalMinutes)}
+                      value={intervalText}
+                      placeholder="30"
                       onChangeText={(text) => {
-                        const digits = text.replace(/[^0-9]/g, '');
-                        setIntervalMinutes(digits ? Number(digits) : 0);
+                        setIntervalText(text.replace(/[^0-9]/g, ''));
                       }}
                       keyboardType="number-pad"
                       maxLength={5}
@@ -559,20 +582,48 @@ export default function ScheduleEditorScreen() {
               </Text>
             ) : null}
 
-            <JellyPressable
-              onPress={() => void handleSave()}
-              disabled={saving}
-              haptic="medium"
-            >
-              <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
-                <Text style={styles.saveBtnText}>
-                  {saving ? t('common.saving') : scheduleId ? t('schedule.saveChanges') : t('schedule.save')}
-                </Text>
-              </View>
-            </JellyPressable>
+            {scheduleId && loadFailed && !editing ? (
+              <JellyPressable
+                onPress={() => {
+                  setLoadingExisting(true);
+                  setLoadFailed(false);
+                  setFormError(null);
+                  setReloadTick((n) => n + 1);
+                }}
+              >
+                <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
+                  <Text style={styles.saveBtnText}>{t('error.reload')}</Text>
+                </View>
+              </JellyPressable>
+            ) : (
+              <JellyPressable
+                onPress={() => void handleSave()}
+                disabled={saving || (Boolean(scheduleId) && !editing)}
+                haptic="medium"
+              >
+                <View style={[styles.saveBtn, { backgroundColor: palette.accent }]}>
+                  <Text style={styles.saveBtnText}>
+                    {saving ? t('common.saving') : scheduleId ? t('schedule.saveChanges') : t('schedule.save')}
+                  </Text>
+                </View>
+              </JellyPressable>
+            )}
           </ScrollView>
         )}
       </ImeAwareView>
+
+      <GlassConfirmModal
+        visible={discardOpen}
+        title={t('common.discardChangesTitle')}
+        message={t('common.discardChangesMessage')}
+        confirmText={t('common.discard')}
+        cancelText={t('common.keepEditing')}
+        onConfirm={() => {
+          setDiscardOpen(false);
+          router.back();
+        }}
+        onCancel={() => setDiscardOpen(false)}
+      />
     </GlassStage>
   );
 }

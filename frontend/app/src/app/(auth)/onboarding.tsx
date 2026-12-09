@@ -203,7 +203,7 @@ export default function InterestOnboardingScreen() {
             </View>
           </JellyPressable>
 
-          {count > 0 ? (
+          {count === 0 ? (
             <JellyPressable
               disabled={saving}
               onPress={() => void handleFinish(true)}

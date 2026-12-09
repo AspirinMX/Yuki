@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { clearMediaUrlCache } from '@/components/chat/message-bubble';
+import { clearAvatarUrlCache } from '@/components/ui/avatar-badge';
 import {
   clearAuthSession,
   loadStoredSession,
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     registerSessionExpiredHandler(() => {
       const uid = userIdRef.current;
       clearMediaUrlCache();
+      clearAvatarUrlCache();
       if (uid) {
         void clearUserChatCache(uid);
       }
@@ -114,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await yukiApi.logout().catch(() => undefined);
     await clearAuthSession();
     clearMediaUrlCache();
+    clearAvatarUrlCache();
     if (uid) {
       await clearUserChatCache(uid);
     }

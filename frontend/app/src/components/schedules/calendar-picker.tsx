@@ -37,10 +37,20 @@ export function CalendarMonthPicker({
   const { palette } = useAppTheme();
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
-
-  const today = useMemo(() => startOfDay(new Date()), []);
-  const todayKey = useMemo(() => toDateKey(today), [today]);
   const selectedKey = toDateKey(selectedDate);
+  const [prevSelectedKey, setPrevSelectedKey] = useState(selectedKey);
+  if (prevSelectedKey !== selectedKey) {
+    setPrevSelectedKey(selectedKey);
+    const sy = selectedDate.getFullYear();
+    const sm = selectedDate.getMonth();
+    if (sy !== viewYear || sm !== viewMonth) {
+      setViewYear(sy);
+      setViewMonth(sm);
+    }
+  }
+
+  const today = startOfDay(new Date());
+  const todayKey = toDateKey(today);
   const minDayMs = minDate ? startOfDay(minDate).getTime() : null;
 
   const cells = useMemo(() => {

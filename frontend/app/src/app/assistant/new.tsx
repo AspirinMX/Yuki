@@ -17,6 +17,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { GroupedInputRow, SegmentedPills } from '@/components/ui/glass-input';
 import { ImeAwareView } from '@/components/ui/ime-provider';
+import { showAppToast } from '@/components/glass/toast-host';
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import {
@@ -132,7 +133,9 @@ export default function NewAssistantScreen() {
       upsertAssistantLocal(created);
       router.replace({ pathname: '/chat/[id]', params: { id: created.id } });
     } catch (err) {
-      setErrorMsg(err instanceof ApiError ? err.message : t('assistant.addFailed'));
+      const msg = err instanceof ApiError ? err.message : t('assistant.addFailed');
+      setErrorMsg(msg);
+      showAppToast(msg, 'error');
     } finally {
       setCreatingTplId(null);
     }

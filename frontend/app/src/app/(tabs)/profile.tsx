@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -199,10 +199,18 @@ export default function ProfileScreen() {
       if (next) {
         const result = await enablePushNotifications();
         setPushEnabled(result.granted);
+        if (!result.granted) {
+          showAppToast(t('profile.notificationsDenied'), 'error', 3600);
+          if (Platform.OS !== 'web') {
+            Linking.openSettings().catch(() => undefined);
+          }
+        }
       } else {
         await disablePushNotifications();
         setPushEnabled(false);
       }
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('common.actionFailed'), 'error');
     } finally {
       setPushBusy(false);
     }
@@ -446,17 +454,17 @@ export default function ProfileScreen() {
               outerRadius={SEGMENT_OUTER_RADIUS}
             />
           </View>
-          {Platform.OS === 'android' ? (
-            <SettingsLinkRow
-              icon="globe"
-              badgeColor={palette.accent}
-              title={t('profile.language')}
-              value={hasAndroidLanguageSettings || language.preference !== 'system'
+          <SettingsLinkRow
+            icon="globe"
+            badgeColor={palette.accent}
+            title={t('profile.language')}
+            value={
+              hasAndroidLanguageSettings || language.preference !== 'system'
                 ? APP_LANGUAGES[locale]
-                : t('common.system')}
-              onPress={() => void openLanguageSettings()}
-            />
-          ) : null}
+                : t('common.system')
+            }
+            onPress={() => void openLanguageSettings()}
+          />
         </BentoCard>
       </View>
 

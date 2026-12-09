@@ -166,6 +166,7 @@ export default function ChatsScreen() {
                 <AvatarBadge
                   name={item.name}
                   seed={item.id}
+                  assetId={item.avatar_asset_id}
                   size={50}
                   online={isBusy}
                   dotColor={palette.accent}
@@ -270,6 +271,7 @@ export default function ChatsScreen() {
                     <AvatarBadge
                       name={item.name}
                       seed={item.id}
+                      assetId={item.avatar_asset_id}
                       size={52}
                       online={busy}
                       dotColor={palette.accent}
