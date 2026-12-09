@@ -76,7 +76,7 @@ paths:
         "503": { description: Degraded }
   /api/v1/auth/register:
     post:
-      summary: Register a new user with a valid invite code (atomic redemption)
+      summary: Register a new user (open registration); new accounts start with zero credits
       responses: { "201": { description: Registered and issued auth tokens } }
   /api/v1/auth/login:
     post:
@@ -396,28 +396,60 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Platform operational overview metrics (admin)
       responses: { "200": { description: Admin overview } }
-  /api/v1/admin/invite-codes:
+  /api/v1/credits/account:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List invite codes (admin)
-      responses: { "200": { description: Invite codes } }
+      summary: Get current user's credit balance, reserved credits and status
+      responses: { "200": { description: Credit account } }
+  /api/v1/credits/usage:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List current user's credit usage events
+      responses: { "200": { description: Usage events } }
+  /api/v1/credits/ledger:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List current user's immutable credit ledger entries
+      responses: { "200": { description: Ledger entries } }
+  /api/v1/admin/credits/accounts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List credit accounts with derived balances (admin)
+      responses: { "200": { description: Credit accounts } }
+  /api/v1/admin/credits/accounts/{user_id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get one credit account (admin)
+      responses: { "200": { description: Credit account } }
+  /api/v1/admin/credits/accounts/{user_id}/entries:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Create one or batch invite codes (admin)
-      responses: { "201": { description: Created invite codes } }
-  /api/v1/admin/invite-codes/{id}:
+      summary: Append a signed credit delta (grant/adjustment/reversal); no balance setter
+      responses: { "201": { description: Ledger entry and updated account } }
+  /api/v1/admin/credits/accounts/{user_id}/ledger:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Inspect an invite code and its redemptions (admin)
-      responses: { "200": { description: Invite code detail } }
-    patch:
+      summary: List a user's credit ledger entries (admin)
+      responses: { "200": { description: Ledger entries } }
+  /api/v1/admin/credits/price-books:
+    get:
       security: [{ bearerAuth: [] }]
-      summary: Update/disable invite code (admin)
-      responses: { "200": { description: Updated invite code } }
-    delete:
+      summary: List credit price books (admin)
+      responses: { "200": { description: Price books } }
+    post:
       security: [{ bearerAuth: [] }]
-      summary: Soft-delete an invite code and keep redemption history (admin)
-      responses: { "204": { description: Deleted } }
+      summary: Create a draft credit price book (admin)
+      responses: { "201": { description: Created price book } }
+  /api/v1/admin/credits/price-books/{id}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get a credit price book and its prices (admin)
+      responses: { "200": { description: Price book detail } }
+  /api/v1/admin/credits/price-books/{id}/publish:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Publish a credit price book (admin)
+      responses: { "200": { description: Published price book } }
   /api/v1/admin/users:
     get:
       security: [{ bearerAuth: [] }]

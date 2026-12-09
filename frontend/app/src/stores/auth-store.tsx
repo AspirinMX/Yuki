@@ -28,7 +28,6 @@ interface AuthContextValue {
     username: string;
     display_name?: string;
     password: string;
-    invite_code: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
   updateProfile: (payload: { display_name?: string; settings?: UserSettings }) => Promise<User>;
@@ -98,7 +97,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: string;
       display_name?: string;
       password: string;
-      invite_code: string;
     }) => {
       const tokens = await yukiApi.register(input);
       await saveAuthSession(tokens);

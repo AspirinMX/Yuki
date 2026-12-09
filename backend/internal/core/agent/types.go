@@ -89,6 +89,11 @@ type LLMRequest struct {
 	AuditAssistantID string
 	AuditRunID       string
 	AuditStepNo      int
+
+	// Billing metadata. Billable=true only for the user-visible main loop;
+	// compact/reviewer/curator/summary are platform-funded.
+	BillingSource string
+	Billable      bool
 }
 
 // LLMUsage records provider-reported token counts used for 80% compact thresholding and cache diagnostics.
@@ -250,15 +255,15 @@ type RunTrace struct {
 
 // AdminOverview aggregates platform-wide operational stats for frontend/admin.
 type AdminOverview struct {
-	TotalUsers          int64   `json:"total_users"`
-	ActiveUsers         int64   `json:"active_users"`
-	TotalInviteCodes    int64   `json:"total_invite_codes"`
-	RedeemedInvites     int64   `json:"redeemed_invites"`
-	TotalAssistants     int64   `json:"total_assistants"`
-	RunningLoops        int64   `json:"running_loops"`
-	ForceStoppedRuns    int64   `json:"force_stopped_runs"`
-	ReviewedDeniedTools int64   `json:"reviewed_denied_tools"`
-	AvgCacheHitRatio    float64 `json:"avg_cache_hit_ratio"`
+	TotalUsers           int64   `json:"total_users"`
+	ActiveUsers          int64   `json:"active_users"`
+	TotalCredits         int64   `json:"total_credits"`
+	FrozenCreditAccounts int64   `json:"frozen_credit_accounts"`
+	TotalAssistants      int64   `json:"total_assistants"`
+	RunningLoops         int64   `json:"running_loops"`
+	ForceStoppedRuns     int64   `json:"force_stopped_runs"`
+	ReviewedDeniedTools  int64   `json:"reviewed_denied_tools"`
+	AvgCacheHitRatio     float64 `json:"avg_cache_hit_ratio"`
 }
 
 // ReviewRequest is passed to the Review Agent for high-risk tool invocations.

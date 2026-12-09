@@ -98,16 +98,15 @@ func (db *DB) Migrate(ctx context.Context, action string) error {
 	}
 }
 
-// BootstrapConfig controls idempotent creation of the initial admin account and seed invite code.
+// BootstrapConfig controls idempotent creation of the initial admin account.
 type BootstrapConfig struct {
 	AdminEmail    string
 	AdminUsername string
 	AdminPassword string
-	InviteCode    string
 }
 
-// BootstrapAdminAndInvite idempotently seeds an initial administrator and invite code.
-func (db *DB) BootstrapAdminAndInvite(ctx context.Context, cfg BootstrapConfig) error {
+// BootstrapAdmin idempotently seeds an initial administrator.
+func (db *DB) BootstrapAdmin(ctx context.Context, cfg BootstrapConfig) error {
 	if cfg.AdminEmail == "" || cfg.AdminUsername == "" || cfg.AdminPassword == "" {
 		return nil
 	}
@@ -131,16 +130,6 @@ func (db *DB) BootstrapAdminAndInvite(ctx context.Context, cfg BootstrapConfig) 
 			return fmt.Errorf("lookup bootstrap admin: %w", err)
 		}
 
-		if cfg.InviteCode != "" {
-			_, err = tx.Exec(ctx, `
-				INSERT INTO invite_codes (id, code, created_by, note, max_uses)
-				VALUES ($1, $2, $3, 'Bootstrap initial invite code', 100)
-				ON CONFLICT (code) DO NOTHING
-			`, id.New(), cfg.InviteCode, adminID)
-			if err != nil {
-				return fmt.Errorf("seed bootstrap invite code: %w", err)
-			}
-		}
 		return nil
 	})
 }

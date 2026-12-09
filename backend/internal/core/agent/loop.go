@@ -155,7 +155,7 @@ func (e *Engine) FinishRun(ctx context.Context, userID, assistantID, runID uuid.
 		switch status {
 		case "force_stopped":
 			evtType = domain.EventRunForceStopped
-		case "failed":
+		case "failed", "insufficient_credits":
 			evtType = domain.EventRunFailed
 		case "cancelled":
 			evtType = domain.EventRunCancelled

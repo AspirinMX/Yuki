@@ -13,7 +13,7 @@ import (
 )
 
 func main() {
-	bootstrap := flag.Bool("bootstrap", true, "idempotently create initial admin user and seed invite code after migrating up")
+	bootstrap := flag.Bool("bootstrap", true, "idempotently create the initial admin user after migrating up")
 	flag.Parse()
 
 	action := "up"
@@ -45,18 +45,14 @@ func main() {
 	logger.Info("migration completed", "action", action)
 
 	if action == "up" && *bootstrap {
-		if err := db.BootstrapAdminAndInvite(ctx, postgres.BootstrapConfig{
+		if err := db.BootstrapAdmin(ctx, postgres.BootstrapConfig{
 			AdminEmail:    cfg.BootstrapAdminEmail,
 			AdminUsername: cfg.BootstrapAdminUsername,
 			AdminPassword: cfg.BootstrapAdminPassword,
-			InviteCode:    cfg.BootstrapInviteCode,
 		}); err != nil {
-			logger.Error("bootstrap admin and invite failed", "error", err)
+			logger.Error("bootstrap admin failed", "error", err)
 			os.Exit(1)
 		}
-		logger.Info("bootstrap admin and invite code verified",
-			"admin_username", cfg.BootstrapAdminUsername,
-			"invite_code", cfg.BootstrapInviteCode,
-		)
+		logger.Info("bootstrap admin verified", "admin_username", cfg.BootstrapAdminUsername)
 	}
 }

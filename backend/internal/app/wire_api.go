@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/yuki/internal/adapter/creditllm"
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
@@ -26,6 +27,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
+	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
@@ -140,6 +142,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	mcpRepo := postgres.NewMCPRepository(db)
 	auditRepo := postgres.NewAuditRepository(db)
 	riskRepo := postgres.NewRiskRepository(db)
+	creditRepo := postgres.NewCreditRepository(db)
 
 	// Core services
 	auditSvc := audit.NewService(auditRepo, rfs, cfg.KafkaAuditTopic)
@@ -157,6 +160,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
 	providerSvc := BuildProviderService(db, cfg)
+	creditSvc := credit.NewService(creditRepo)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	coreSvc := core.NewService(coreRepo, rdb)
@@ -167,7 +171,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc).
 		WithSummaryStarter(summaryStarter)
 
-	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
+	llmClient := creditllm.New(buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger)), creditSvc)
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
 	var epIndex episodic.SearchIndex
@@ -189,7 +193,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		TemplateID:     cfg.CubeSandboxTemplateID,
 		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
 		EncryptionKey:  cfg.EncryptionKey,
-	}).WithAudit(auditSvc)
+	}).WithAudit(auditSvc).WithUsageRecorder(creditSvc)
 
 	var jsWorker *jsworker.Client
 	var codeExecSvc *codeexec.Service
@@ -230,7 +234,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	if codeExecSvc != nil {
 		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
 	}
-	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient, creditSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
@@ -281,6 +285,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	httpapi.RegisterV1Routes(engine, httpapi.RoutesDeps{
 		Accounts:   accountSvc,
 		Chat:       chatSvc,
+		Credit:     creditSvc,
 		Agent:      agentEngine,
 		CoreMemory: coreSvc,
 		Episodic:   episodicSvc,

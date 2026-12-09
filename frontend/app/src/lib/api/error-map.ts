@@ -8,9 +8,6 @@ export interface BackendErrorBody {
 export function translateClientError(status: number, body?: BackendErrorBody | null): string {
   const raw = (body?.error ?? '').toLowerCase();
 
-  if (body?.code === 'invite_invalid' || raw.includes('invite')) {
-    return t('error.invite');
-  }
   if (raw.includes('suspended')) {
     return t('error.accountUnavailable');
   }

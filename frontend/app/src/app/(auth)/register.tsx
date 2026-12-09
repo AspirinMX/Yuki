@@ -21,7 +21,6 @@ export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -30,7 +29,7 @@ export default function RegisterScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const handleRegister = async () => {
-    if (!inviteCode.trim() || !email.trim() || !username.trim() || !password) {
+    if (!email.trim() || !username.trim() || !password) {
       setErrorMsg(t('auth.registrationMissing'));
       return;
     }
@@ -38,7 +37,6 @@ export default function RegisterScreen() {
     setSubmitting(true);
     try {
       await register({
-        invite_code: inviteCode.trim(),
         email: email.trim(),
         username: username.trim(),
         display_name: displayName.trim() || undefined,
@@ -68,16 +66,6 @@ export default function RegisterScreen() {
 
           <View style={styles.formContainer}>
             <BentoCard padding={0} radius={Radii.card}>
-              <GroupedInputRow
-                label={t('auth.inviteCode')}
-                icon="key"
-                placeholder={t('auth.enterInviteCode')}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                value={inviteCode}
-                onChangeText={setInviteCode}
-              />
-
               <GroupedInputRow
                 label={t('auth.email')}
                 icon="mail"

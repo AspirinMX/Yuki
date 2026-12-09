@@ -110,7 +110,7 @@ frontend/app/src/app/
 ├── _layout.tsx                  # GestureHandler + SafeArea + 主题 + 认证状态 + WS 实时同步
 ├── (auth)/
 │   ├── login.tsx                # 登录
-│   └── register.tsx             # 邀请码注册
+│   └── register.tsx             # 开放注册
 ├── (tabs)/
 │   ├── _layout.tsx              # 底部悬浮液态玻璃岛屿导航（消息 / 定时 / 我的，支持点击与拖拽滑选）
 │   ├── index.tsx                # 消息（置顶头像条 + 左/右滑手势 Telegram 聊天列表 + `+` 新建入口）

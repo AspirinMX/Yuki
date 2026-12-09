@@ -85,23 +85,6 @@ func RandomToken(byteLen int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// RandomInviteCode returns a human-friendly uppercase invite code like YUKI-XXXX-XXXX.
-func RandomInviteCode(prefix string) (string, error) {
-	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	buf := make([]byte, 8)
-	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
-		return "", fmt.Errorf("generate invite code: %w", err)
-	}
-	out := make([]byte, 8)
-	for i, b := range buf {
-		out[i] = alphabet[int(b)%len(alphabet)]
-	}
-	if prefix == "" {
-		prefix = "YUKI"
-	}
-	return fmt.Sprintf("%s-%s-%s", strings.ToUpper(prefix), string(out[:4]), string(out[4:])), nil
-}
-
 // DeriveKey32 derives a fixed 32-byte AES-256 key from either a 64-char hex string or arbitrary passphrase.
 func DeriveKey32(raw string) []byte {
 	if decoded, err := hex.DecodeString(strings.TrimSpace(raw)); err == nil && len(decoded) == 32 {

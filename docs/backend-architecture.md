@@ -2,7 +2,7 @@
 
 > **仓库形态**：Monorepo（`backend/` Go 1.27.4 `github.com/AspirinMX/yuki` · `frontend/app/` Expo iOS/Android/Web · `frontend/admin/` Next.js 16 管理后台）  
 > **核心技术栈**：Go · PostgreSQL 17 · Redis 7 · Temporal · RustFS (S3) · OpenAI Responses API (`gpt-6.2-astra`) · Tavily Search  
-> **核心范式**：**多用户（邀请码注册）**、按 **助手（Assistant）** 组织的类 Telegram 聊天式 Agent 系统；采用 **Codex 风格统一 6 步 Agent Loop**，用户消息通过非流式原子 **`send_message` 工具调用** 分多次简短发出，全量持久化工具调用、`system_reminder` 与加密思维链；后端采用清晰的 **四层依赖倒置架构（`app` / `delivery` / `core` / `adapter`）**，记忆模块直接以具体语义命名（`core` / `episodic` / `summary`），模型上下文直接归属 `core/agent`；L3 采用 **epoch 摘要 + 两阶段上下文召回**，不再使用文档 chunk RAG。
+> **核心范式**：**多用户（开放注册 + credit 账本）**、按 **助手（Assistant）** 组织的类 Telegram 聊天式 Agent 系统；采用 **Codex 风格统一 6 步 Agent Loop**，用户消息通过非流式原子 **`send_message` 工具调用** 分多次简短发出，全量持久化工具调用、`system_reminder` 与加密思维链；后端采用清晰的 **四层依赖倒置架构（`app` / `delivery` / `core` / `adapter`）**，记忆模块直接以具体语义命名（`core` / `episodic` / `summary`），模型上下文直接归属 `core/agent`；L3 采用 **epoch 摘要 + 两阶段上下文召回**，不再使用文档 chunk RAG。
 
 ---
 
@@ -110,7 +110,7 @@ yuki/
         │   └── temporal/            # 薄层 Temporal Workflow（AssistantLoopWorkflow 信号收件箱 + Schedules）
         │
         ├── core/                    # 【核心业务层 Domain & Application】
-        │   ├── account/             # 用户、邀请码核销、多端会话/JWT/WS Ticket、RBAC、Expo Push Token、系统配置
+        │   ├── account/             # 用户、开放注册、多端会话/JWT/WS Ticket、RBAC、Expo Push Token、系统配置
         │   ├── chat/                # 助手实体、模板、类 Telegram 时间线（seq/幂等/分页/已读/同步）、定时任务管理
         │   ├── media/               # 媒体资产、预签名分片上传、视觉副本与 Base64 水合
         │   ├── memory/              # 记忆子系统（仅持久化记忆，上下文列表归属 agent）
@@ -641,7 +641,7 @@ CREATE TABLE assistant_schedules (
 
 ### 业务删除与外部资源停用
 
-- 业务删除仅写入删除标记。活跃列表、详情、编辑、搜索及助手运行路径过滤这些记录。删除助手会隐藏其聊天与运行历史，并标记其记忆、摘要和调度。核心记忆条目沿用 `is_deleted`，同名重建创建新 ID。已删除邀请码的凭证值继续保留唯一约束。
+- 业务删除仅写入删除标记。活跃列表、详情、编辑、搜索及助手运行路径过滤这些记录。删除助手会隐藏其聊天与运行历史，并标记其记忆、摘要和调度。核心记忆条目沿用 `is_deleted`，同名重建创建新 ID。
 - 助手与定时任务的待停用状态与删除标记在同一事务提交。调度触发和助手运行先检查有效记录。Worker 重试取消助手工作流、暂停 Temporal 调度以及将 CubeSandbox 旧实例连同快照登记为退役。显式重置会退役旧实例，下次使用时创建干净工作区。
 - L2/L3 的数据库正文保留；L3 的 `context_summaries` / `context_summary_chunks` / `context_items` 按 `assistant_id` / `epoch` / `summary_id` 写删除标记或 `delete_by_query`，旧索引事件只合并业务字段，删除标记继续生效。删除助手时同时取消 pending summary job。RustFS 原件保持用户资产归属。未完成上传的分片、过期沙箱租约和临时文件按各自生命周期回收。
 
@@ -649,11 +649,11 @@ CREATE TABLE assistant_schedules (
 
 ### 6.1 用户端 REST API（`/api/v1`，面向 `frontend/app`）
 
-V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
+注册开放；平台使用 append-only credit 账本计量模型、搜索与沙箱用量，管理员只能追加正负 delta，不能直接修改余额。
 
 | 领域 | Method & Path | 说明 |
 | :--- | :--- | :--- |
-| **认证与设备** | `POST /auth/register` · `/auth/login` · `/auth/refresh` · `/auth/logout` | 注册必填 `invite_code` 原子核销；JWT + Refresh 轮换 |
+| **认证与设备** | `POST /auth/register` · `/auth/login` · `/auth/refresh` · `/auth/logout` | 开放注册，新账号初始 0 credits；JWT + Refresh 轮换 |
 | **WS 票据与推送** | `POST /auth/ws-ticket` · `PUT /devices/{device_id}/push-token` | 30 秒一次性 WS 握手票据；绑定 Expo Push Token |
 | **多端同步** | `GET /sync/bootstrap` · `GET /sync/delta` | 首屏全助手加载与按 `seq` 增量补齐 |
 | **助手管理** | `GET/POST /assistants` · `GET/PATCH/DELETE /assistants/{id}` · `GET /assistant-templates` | 助手配置（6 档 `reasoning_effort`、1M/80% 阈值、Tavily/MCP 开关） |
@@ -670,8 +670,8 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 
 | Method | Path | 说明 |
 | :--- | :--- | :--- |
-| `GET` | `/admin/overview` | 平台概览：用户数、邀请码核销数、活跃助手与运行中 Loop 数、平均 Prompt Cache 命中率 |
-| `GET / POST / PATCH / DELETE` | `/admin/invite-codes` · `/admin/invite-codes/{id}` | 生成/批量生成邀请码、使用上限/有效期、禁用与核销用户查询 |
+| `GET` | `/admin/overview` | 平台概览：用户数、平台 credit 总量、冻结账户数、活跃助手与运行中 Loop 数、平均 Prompt Cache 命中率 |
+| `GET / POST` | `/admin/credits/accounts` · `/admin/credits/accounts/{user_id}/entries` | 查看 credit 余额/流水，追加发放或扣减 |
 | `GET / PATCH` | `/admin/users` · `/admin/users/{id}` | 用户查询、启停封禁、角色管理 |
 | `GET / POST / PATCH / DELETE` | `/admin/assistant-templates` | 预置助手模板管理 |
 | `GET` | `/admin/runs` · `/admin/runs/{id}/trace` · `/admin/tool-calls` | 运行诊断（含超步数/硬停筛选）、工具调用与审核 Agent 审计、`system_reminders` 检视 |

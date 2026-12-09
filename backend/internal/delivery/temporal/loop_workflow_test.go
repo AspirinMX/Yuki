@@ -5,11 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -21,6 +23,10 @@ type sandboxMaintenanceSpy struct {
 func (s *sandboxMaintenanceSpy) PauseIdleSandboxes(context.Context, int) (int, error) {
 	s.actions = append(s.actions, "pause")
 	return 1, nil
+}
+
+func (s *sandboxMaintenanceSpy) Pause(context.Context, uuid.UUID, uuid.UUID) (sandbox.Instance, error) {
+	return sandbox.Instance{}, nil
 }
 
 func TestSandboxSweepWorkflowPausesIdleSandboxes(t *testing.T) {

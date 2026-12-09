@@ -1,4 +1,4 @@
-import type { InviteCode, ReasoningEffort } from '@/lib/types/admin';
+import type { ReasoningEffort } from '@/lib/types/admin';
 
 export interface BadgeMeta {
   label: string;
@@ -47,6 +47,7 @@ export const RUN_STATUS_META: Record<string, BadgeMeta> = {
   running: { label: '运行中', color: 'arcoblue' },
   completed: { label: '已完成', color: 'green' },
   force_stopped: { label: '超步强停', color: 'orange' },
+  insufficient_credits: { label: '额度不足', color: 'red' },
   failed: { label: '执行失败', color: 'red' },
   cancelled: { label: '已取消', color: 'gray' },
 };
@@ -86,7 +87,6 @@ export const ACTOR_TYPE_LABEL: Record<string, string> = {
 };
 
 export const AUDIT_ACTION_LABEL: Record<string, string> = {
-  'admin.invite.created': '生成邀请码',
   'admin.user.updated': '变更用户权限或状态',
   'admin.run_trace.viewed': '查阅对话运行追踪',
   'admin.settings.updated': '修改系统参数配置',
@@ -106,7 +106,6 @@ export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABEL).map(([val
 }));
 
 export const RESOURCE_TYPE_LABEL: Record<string, string> = {
-  invite_code: '邀请码',
   user: '用户账号',
   agent_run: '对话运行',
   system_settings: '系统参数',
@@ -209,19 +208,6 @@ export function formatResourceType(resourceType?: string): string {
   return RESOURCE_TYPE_LABEL[resourceType] ?? '平台资源';
 }
 
-export function getInviteStatusMeta(invite: InviteCode): BadgeMeta {
-  if (invite.disabled) {
-    return { label: '已禁用', color: 'gray' };
-  }
-  if (invite.expires_at && new Date(invite.expires_at).getTime() <= Date.now()) {
-    return { label: '已过期', color: 'orange' };
-  }
-  if (invite.max_uses != null && invite.max_uses > 0 && invite.used_count >= invite.max_uses) {
-    return { label: '已用尽', color: 'arcoblue' };
-  }
-  return { label: '生效中', color: 'green' };
-}
-
 export function formatDateTime(value?: string | null): string {
   if (!value) return '—';
   const d = new Date(value);
@@ -256,11 +242,6 @@ export function formatNumber(n?: number | null): string {
 export function formatAuditSummary(action: string, metadata?: Record<string, unknown>): string {
   if (!metadata || Object.keys(metadata).length === 0) {
     return formatAuditAction(action);
-  }
-  if (action === 'admin.invite.created') {
-    const count = typeof metadata.count === 'number' ? metadata.count : 1;
-    const note = typeof metadata.note === 'string' && metadata.note ? `（${metadata.note}）` : '';
-    return `生成 ${count} 个邀请码${note}`;
   }
   if (action === 'admin.user.updated') {
     const changes: string[] = [];

@@ -140,7 +140,7 @@ export default function LoginScreen() {
           >
             <Text style={[styles.switchText, { color: palette.textSecondary }]}>
               {t('auth.noAccount')}{' '}
-              <Text style={{ color: palette.accent, fontWeight: '600' }}>{t('auth.inviteSignup')}</Text>
+              <Text style={{ color: palette.accent, fontWeight: '600' }}>{t('auth.createAccount')}</Text>
             </Text>
           </JellyPressable>
         </ScrollView>

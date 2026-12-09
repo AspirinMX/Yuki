@@ -92,7 +92,7 @@ cp .env.example .env
 
 Before exposing Yuki beyond localhost, update these values in `.env`:
 - `JWT_SECRET` and `ENCRYPTION_KEY` (strong random secret; `ENCRYPTION_KEY` must be at least 64 hex characters)
-- `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`, `BOOTSTRAP_INVITE_CODE`
+- `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD`
 - `RUSTFS_PUBLIC_ENDPOINT` (publicly reachable object storage endpoint for signed media URLs)
 - `CORS_ALLOWED_ORIGINS` (your Admin Console / Web origins)
 
@@ -104,7 +104,7 @@ LLM (OpenAI-compatible) and web search (Tavily) keys are optional in `.env`—yo
 docker compose --profile app up -d
 ```
 
-This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and invite code and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working and CubeSandbox stays reachable.
+This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working and CubeSandbox stays reachable.
 
 To build the images from source instead of pulling them:
 
@@ -134,7 +134,7 @@ go -C backend run ./cmd/audit-sink # Optional: ClickHouse audit sink & risk poli
 
 ### 3. Admin Console
 
-The Admin Console is already running on `http://localhost:3000`. Sign in with your bootstrap admin account to configure model providers and mint invite codes, and put the API behind an HTTPS reverse proxy (e.g. `https://yuki-api.example.com`) with WebSocket upgrade support enabled.
+The Admin Console is already running on `http://localhost:3000`. Sign in with your bootstrap admin account to configure model providers and grant credits, and put the API behind an HTTPS reverse proxy (e.g. `https://yuki-api.example.com`) with WebSocket upgrade support enabled.
 
 To develop or run it outside Compose:
 

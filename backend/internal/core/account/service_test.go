@@ -12,13 +12,11 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 type memAccountRepo struct {
 	mu       sync.Mutex
 	users    map[uuid.UUID]account.User
-	invites  map[string]account.InviteCode
 	sessions map[uuid.UUID]account.Session
 	settings map[string]json.RawMessage
 }
@@ -26,32 +24,19 @@ type memAccountRepo struct {
 func newMemAccountRepo() *memAccountRepo {
 	return &memAccountRepo{
 		users:    make(map[uuid.UUID]account.User),
-		invites:  make(map[string]account.InviteCode),
 		sessions: make(map[uuid.UUID]account.Session),
 		settings: make(map[string]json.RawMessage),
 	}
 }
 
-func (m *memAccountRepo) RegisterWithInvite(ctx context.Context, user account.User, code string) (account.User, error) {
+func (m *memAccountRepo) CreateUser(ctx context.Context, user account.User) (account.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	inv, ok := m.invites[code]
-	if !ok || inv.Disabled {
-		return account.User{}, domain.ErrInviteInvalid
-	}
-	if inv.ExpiresAt != nil && time.Now().UTC().After(*inv.ExpiresAt) {
-		return account.User{}, domain.ErrInviteInvalid
-	}
-	if inv.MaxUses != nil && inv.UsedCount >= *inv.MaxUses {
-		return account.User{}, domain.ErrInviteInvalid
-	}
 	for _, existing := range m.users {
 		if existing.Email == user.Email || existing.Username == user.Username {
 			return account.User{}, domain.ErrConflict
 		}
 	}
-	inv.UsedCount++
-	m.invites[code] = inv
 	m.users[user.ID] = user
 	return user, nil
 }
@@ -202,72 +187,6 @@ func (m *memAccountRepo) ListActivePushTokens(ctx context.Context, userID uuid.U
 	return tokens, nil
 }
 
-func (m *memAccountRepo) CreateInviteCodes(ctx context.Context, codes []account.InviteCode) ([]account.InviteCode, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, c := range codes {
-		m.invites[c.Code] = c
-	}
-	return codes, nil
-}
-
-func (m *memAccountRepo) ListInviteCodes(ctx context.Context, limit, offset int) ([]account.InviteCode, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]account.InviteCode, 0, len(m.invites))
-	for _, c := range m.invites {
-		out = append(out, c)
-	}
-	return out, nil
-}
-
-func (m *memAccountRepo) GetInviteCode(ctx context.Context, codeID uuid.UUID) (account.InviteCode, []account.InviteRedemption, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, c := range m.invites {
-		if c.ID == codeID {
-			return c, nil, nil
-		}
-	}
-	return account.InviteCode{}, nil, domain.ErrNotFound
-}
-
-func (m *memAccountRepo) UpdateInviteCode(ctx context.Context, codeID uuid.UUID, disabled *bool, maxUses *int, expiresAt *time.Time, note *string) (account.InviteCode, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for code, c := range m.invites {
-		if c.ID == codeID {
-			if disabled != nil {
-				c.Disabled = *disabled
-			}
-			if maxUses != nil {
-				c.MaxUses = maxUses
-			}
-			if expiresAt != nil {
-				c.ExpiresAt = expiresAt
-			}
-			if note != nil {
-				c.Note = *note
-			}
-			m.invites[code] = c
-			return c, nil
-		}
-	}
-	return account.InviteCode{}, domain.ErrNotFound
-}
-
-func (m *memAccountRepo) DeleteInviteCode(ctx context.Context, codeID uuid.UUID) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for code, c := range m.invites {
-		if c.ID == codeID {
-			delete(m.invites, code)
-			return nil
-		}
-	}
-	return domain.ErrNotFound
-}
-
 func (m *memAccountRepo) ListSettings(ctx context.Context) (map[string]json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -313,7 +232,7 @@ func (t *memTickets) ConsumeWSTicket(ctx context.Context, ticket string) (accoun
 	return uid, nil
 }
 
-func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
+func TestRegistrationAndAuthLifecycle(t *testing.T) {
 	ctx := context.Background()
 	repo := newMemAccountRepo()
 	tickets := &memTickets{}
@@ -321,44 +240,24 @@ func TestInviteRegistrationAndAuthLifecycle(t *testing.T) {
 		JWTSecret: "test-jwt-secret-must-be-long-enough",
 	})
 
-	maxOne := 1
-	codes, err := svc.CreateInviteCodes(ctx, id.New(), account.CreateInviteCodesInput{
-		Code:    "YUKI-TEST-0001",
-		MaxUses: &maxOne,
-	})
-	require.NoError(t, err)
-	require.Len(t, codes, 1)
-
-	// Registration without valid invite fails.
-	_, err = svc.Register(ctx, account.RegisterInput{
-		Email:      "bad@example.com",
-		Username:   "baduser",
-		Password:   "secret123",
-		InviteCode: "WRONG-CODE",
-	})
-	require.ErrorIs(t, err, domain.ErrInviteInvalid)
-
-	// Registration with valid invite succeeds.
 	tokens, err := svc.Register(ctx, account.RegisterInput{
-		Email:      "alice@example.com",
-		Username:   "alice",
-		Password:   "secret123",
-		InviteCode: "YUKI-TEST-0001",
-		Platform:   "ios",
+		Email:    "alice@example.com",
+		Username: "alice",
+		Password: "secret123",
+		Platform: "ios",
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, tokens.AccessToken)
 	require.NotEmpty(t, tokens.RefreshToken)
 	require.Equal(t, "alice", tokens.User.Username)
 
-	// Second user using exhausted invite fails (atomic max_uses=1 enforcement).
+	// Open registration still enforces unique email and username.
 	_, err = svc.Register(ctx, account.RegisterInput{
-		Email:      "bob@example.com",
-		Username:   "bob",
-		Password:   "secret123",
-		InviteCode: "YUKI-TEST-0001",
+		Email:    "alice@example.com",
+		Username: "alice2",
+		Password: "secret123",
 	})
-	require.ErrorIs(t, err, domain.ErrInviteInvalid)
+	require.ErrorIs(t, err, domain.ErrConflict)
 
 	// Validate access token & rotate refresh token.
 	claims, err := svc.ParseAccessToken(ctx, tokens.AccessToken)
@@ -418,15 +317,11 @@ func TestUpdateMeMergesUserSettingsAndNormalizesInterests(t *testing.T) {
 		JWTSecret: "test-jwt-secret-must-be-long-enough",
 	})
 
-	_, err := svc.CreateInviteCodes(ctx, id.New(), account.CreateInviteCodesInput{Code: "YUKI-MERGE-1"})
-	require.NoError(t, err)
-
 	tokens, err := svc.Register(ctx, account.RegisterInput{
-		Email:      "merge@example.com",
-		Username:   "mergeuser",
-		Password:   "secret123",
-		InviteCode: "YUKI-MERGE-1",
-		Timezone:   "Asia/Tokyo",
+		Email:    "merge@example.com",
+		Username: "mergeuser",
+		Password: "secret123",
+		Timezone: "Asia/Tokyo",
 	})
 	require.NoError(t, err)
 	require.Equal(t, "Asia/Tokyo", tokens.User.Settings.Timezone)

@@ -92,7 +92,7 @@ cp .env.example .env
 
 公网自部署前，请务必修改 `.env` 中的以下关键配置：
 - `JWT_SECRET`、`ENCRYPTION_KEY`（至少 64 位十六进制随机串）
-- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_INVITE_CODE`
+- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD`
 - `RUSTFS_PUBLIC_ENDPOINT`（设为外部可访问的对象存储地址，用于图片与文件预签名下载）
 - `CORS_ALLOWED_ORIGINS`（填入你的管理后台与 Web 域名）
 
@@ -104,7 +104,7 @@ cp .env.example .env
 docker compose --profile app up -d
 ```
 
-一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员与邀请码后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改，也能直接访问宿主机上的 CubeSandbox。
+一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改，也能直接访问宿主机上的 CubeSandbox。
 
 如需从源码构建镜像：
 
@@ -134,7 +134,7 @@ go -C backend run ./cmd/audit-sink # 可选：ClickHouse 审计数据湖落盘�
 
 ### 第三步：管理后台
 
-管理后台已随 Compose 启动在 `http://localhost:3000`。使用 `.env` 中的初始管理员账号登录，配置模型服务并生成邀请码，并将后端 API 反代为 HTTPS 域名（如 `https://yuki-api.example.com`，记得开启 WebSocket 升级转发）。
+管理后台已随 Compose 启动在 `http://localhost:3000`。使用 `.env` 中的初始管理员账号登录，配置模型服务并发放额度，并将后端 API 反代为 HTTPS 域名（如 `https://yuki-api.example.com`，记得开启 WebSocket 升级转发）。
 
 本地开发或脱离 Compose 运行时：
 

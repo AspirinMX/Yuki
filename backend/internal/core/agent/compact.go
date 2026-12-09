@@ -78,6 +78,9 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		ReasoningEffort:   compactEffort,
 		PromptCacheKey:    fmt.Sprintf("yuki:compact:%s", assistantID.String()),
 		ParallelToolCalls: false,
+		AuditUserID:       userID.String(),
+		AuditAssistantID:  assistantID.String(),
+		BillingSource:     "compact",
 	}, nil, nil)
 	if err != nil {
 		return AssembledContext{}, nil, fmt.Errorf("self-sent compact responses request: %w", err)

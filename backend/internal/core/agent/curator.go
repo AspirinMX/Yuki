@@ -197,6 +197,10 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		ReasoningEffort:   effort,
 		PromptCacheKey:    fmt.Sprintf("yuki:curator:%s", assistantID.String()),
 		ParallelToolCalls: true,
+		AuditUserID:       userID.String(),
+		AuditAssistantID:  assistantID.String(),
+		AuditRunID:        runID.String(),
+		BillingSource:     "curator",
 	}, nil, nil)
 	if err != nil {
 		return fmt.Errorf("curator llm call: %w", err)

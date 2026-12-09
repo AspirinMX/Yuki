@@ -47,6 +47,7 @@ type Service struct {
 	guest     GuestClient
 	media     MediaPort
 	auditSink AuditRecorder
+	usage     UsageRecorder
 	cfg       Config
 	nowFunc   func() time.Time
 }
@@ -55,6 +56,26 @@ type Service struct {
 func (s *Service) WithAudit(auditSink AuditRecorder) *Service {
 	s.auditSink = auditSink
 	return s
+}
+
+// WithUsageRecorder attaches the credit usage segment recorder.
+func (s *Service) WithUsageRecorder(recorder UsageRecorder) *Service {
+	s.usage = recorder
+	return s
+}
+
+func (s *Service) recordUsageOpen(inst Instance) {
+	if s.usage == nil {
+		return
+	}
+	_ = s.usage.OpenSandboxUsage(context.Background(), inst.UserID, inst.AssistantID, inst.ID, inst.TemplateID, s.nowFunc().UTC())
+}
+
+func (s *Service) recordUsageClose(inst Instance) {
+	if s.usage == nil {
+		return
+	}
+	_ = s.usage.CloseSandboxUsage(context.Background(), inst.ID, s.nowFunc().UTC())
 }
 
 func (s *Service) recordSandboxAudit(ctx context.Context, userID, assistantID uuid.UUID, sandboxID, action string, err error, meta map[string]any) {
@@ -219,6 +240,9 @@ func (s *Service) saveRunning(ctx context.Context, store LifecycleStore, inst In
 	inst.Status = StatusRunning
 	inst.IdleTimeoutSec = s.cfg.IdleTimeoutSec
 	saved, err := s.saveGuestUse(ctx, store, inst, leaseID)
+	if err == nil {
+		s.recordUsageOpen(saved)
+	}
 	return saved, token, err
 }
 
@@ -284,6 +308,7 @@ func (s *Service) createSandbox(ctx context.Context, store LifecycleStore, userI
 		_ = s.provider.DeleteSandbox(cleanupCtx, extID)
 		return Instance{}, "", err
 	}
+	s.recordUsageOpen(saved)
 	return saved, rawToken, nil
 }
 
@@ -394,6 +419,9 @@ func (s *Service) pauseInstance(ctx context.Context, store LifecycleStore, inst 
 	}
 	inst.UpdatedAt = s.nowFunc().UTC()
 	saved, err := store.Upsert(ctx, inst)
+	if err == nil {
+		s.recordUsageClose(saved)
+	}
 	return saved, didPause, err
 }
 
@@ -495,7 +523,11 @@ func (s *Service) retireInstance(ctx context.Context, store LifecycleStore, inst
 			inst.Status = StatusPaused
 		}
 	}
-	return inst, store.Retire(ctx, inst, s.nowFunc().UTC())
+	if err := store.Retire(ctx, inst, s.nowFunc().UTC()); err != nil {
+		return inst, err
+	}
+	s.recordUsageClose(inst)
+	return inst, nil
 }
 
 // PauseIdleSandboxes pauses confirmed idle instances and reconciles instances the provider removed.

@@ -7,6 +7,7 @@ import (
 
 	sdkworker "go.temporal.io/sdk/worker"
 
+	"github.com/AspirinMX/yuki/internal/adapter/creditllm"
 	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
@@ -25,6 +26,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
+	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
@@ -119,6 +121,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	mcpRepo := postgres.NewMCPRepository(db)
 	auditRepo := postgres.NewAuditRepository(db)
 	riskRepo := postgres.NewRiskRepository(db)
+	creditRepo := postgres.NewCreditRepository(db)
 
 	auditSvc := audit.NewService(auditRepo, rfs, cfg.KafkaAuditTopic)
 	riskSvc := risk.NewService(riskRepo, cfg.KafkaAuditTopic, cfg.KafkaRiskPolicyTopic)
@@ -135,6 +138,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		RefreshTTL: cfg.JWTRefreshTTL,
 	})
 	providerSvc := BuildProviderService(db, cfg)
+	creditSvc := credit.NewService(creditRepo)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	coreSvc := core.NewService(coreRepo, rdb)
@@ -145,7 +149,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc).
 		WithSummaryStarter(summaryStarter)
 
-	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
+	llmClient := creditllm.New(buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger)), creditSvc)
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
 	var epIndex episodic.SearchIndex
@@ -167,7 +171,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		TemplateID:     cfg.CubeSandboxTemplateID,
 		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
 		EncryptionKey:  cfg.EncryptionKey,
-	}).WithAudit(auditSvc)
+	}).WithAudit(auditSvc).WithUsageRecorder(creditSvc)
 
 	var jsWorker *jsworker.Client
 	var codeExecSvc *codeexec.Service
@@ -217,7 +221,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	if codeExecSvc != nil {
 		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
 	}
-	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
+	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient, creditSvc)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
@@ -261,6 +265,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Signaler:       dispatcher,
 		Proactive:      proactiveSvc,
 		Sandbox:        sandboxSvc,
+		Credit:         creditSvc,
 		Uploads:        mediaSvc,
 		Deactivations:  chat.NewDeactivationService(chatRepo, dispatcher, sandboxSvc),
 		ScheduleSource: chatRepo,

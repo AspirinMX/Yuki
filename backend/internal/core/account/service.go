@@ -26,7 +26,7 @@ type Config struct {
 	WSTicketTTL time.Duration
 }
 
-// Service implements multi-user registration (invite-gated), authentication,
+// Service implements open multi-user registration, authentication,
 // device/push token management, WS ticket issuance, and admin account governance.
 type Service struct {
 	repo    Repository
@@ -52,13 +52,12 @@ func NewService(repo Repository, tickets TicketStore, cfg Config) *Service {
 	}
 }
 
-// RegisterInput carries required invite-code registration fields.
+// RegisterInput carries required registration fields.
 type RegisterInput struct {
 	Email       string   `json:"email"`
 	Username    string   `json:"username"`
 	Password    string   `json:"password"`
 	DisplayName string   `json:"display_name"`
-	InviteCode  string   `json:"invite_code"`
 	DeviceID    string   `json:"device_id"`
 	DeviceName  string   `json:"device_name"`
 	Platform    string   `json:"platform"`
@@ -70,7 +69,6 @@ type RegisterInput struct {
 func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, error) {
 	email := strings.ToLower(strings.TrimSpace(in.Email))
 	username := strings.TrimSpace(in.Username)
-	code := strings.TrimSpace(in.InviteCode)
 	if email == "" || !strings.Contains(email, "@") {
 		return AuthTokens{}, domain.ValidationError("valid email is required")
 	}
@@ -79,9 +77,6 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 	}
 	if len(in.Password) < 6 {
 		return AuthTokens{}, domain.ValidationError("password must be at least 6 characters")
-	}
-	if code == "" {
-		return AuthTokens{}, domain.ErrInviteInvalid
 	}
 	hash, err := crypto.HashPassword(in.Password)
 	if err != nil {
@@ -106,20 +101,19 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 		settings.OnboardingCompleted = &done
 	}
 	u := User{
-		ID:            id.New(),
-		Email:         email,
-		Username:      username,
-		PasswordHash:  hash,
-		DisplayName:   displayName,
-		Role:          RoleUser,
-		Status:        StatusActive,
-		InvitedByCode: code,
-		Settings:      settings,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ID:           id.New(),
+		Email:        email,
+		Username:     username,
+		PasswordHash: hash,
+		DisplayName:  displayName,
+		Role:         RoleUser,
+		Status:       StatusActive,
+		Settings:     settings,
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 
-	created, err := s.repo.RegisterWithInvite(ctx, u, code)
+	created, err := s.repo.CreateUser(ctx, u)
 	if err != nil {
 		return AuthTokens{}, err
 	}
@@ -337,75 +331,6 @@ func (s *Service) UpsertPushToken(ctx context.Context, userID uuid.UUID, deviceI
 // ListActivePushTokens returns non-empty push tokens across the user's active devices.
 func (s *Service) ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	return s.repo.ListActivePushTokens(ctx, userID)
-}
-
-// CreateInviteCodesInput defines admin single/batch invite code generation parameters.
-type CreateInviteCodesInput struct {
-	Code      string     `json:"code"`
-	Prefix    string     `json:"prefix"`
-	Count     int        `json:"count"`
-	Note      string     `json:"note"`
-	MaxUses   *int       `json:"max_uses"`
-	ExpiresAt *time.Time `json:"expires_at"`
-}
-
-// CreateInviteCodes creates one or multiple invite codes (admin only).
-func (s *Service) CreateInviteCodes(ctx context.Context, adminID uuid.UUID, in CreateInviteCodesInput) ([]InviteCode, error) {
-	count := in.Count
-	if count <= 0 {
-		count = 1
-	}
-	if count > 100 {
-		return nil, domain.ValidationError("count must be <= 100")
-	}
-	if in.MaxUses != nil && *in.MaxUses <= 0 {
-		return nil, domain.ValidationError("max_uses must be positive when set")
-	}
-	now := time.Now().UTC()
-	codes := make([]InviteCode, 0, count)
-	for i := 0; i < count; i++ {
-		c := strings.TrimSpace(in.Code)
-		if c == "" || count > 1 {
-			gen, err := crypto.RandomInviteCode(in.Prefix)
-			if err != nil {
-				return nil, err
-			}
-			c = gen
-		}
-		codes = append(codes, InviteCode{
-			ID:        id.New(),
-			Code:      c,
-			CreatedBy: &adminID,
-			Note:      strings.TrimSpace(in.Note),
-			MaxUses:   in.MaxUses,
-			ExpiresAt: in.ExpiresAt,
-			CreatedAt: now,
-		})
-	}
-	return s.repo.CreateInviteCodes(ctx, codes)
-}
-
-func (s *Service) ListInviteCodes(ctx context.Context, limit, offset int) ([]InviteCode, error) {
-	limit = pagination.ClampLimit(limit, 50, 200)
-	if offset < 0 {
-		offset = 0
-	}
-	return s.repo.ListInviteCodes(ctx, limit, offset)
-}
-
-func (s *Service) GetInviteCode(ctx context.Context, codeID uuid.UUID) (InviteCode, []InviteRedemption, error) {
-	return s.repo.GetInviteCode(ctx, codeID)
-}
-
-func (s *Service) UpdateInviteCode(ctx context.Context, codeID uuid.UUID, disabled *bool, maxUses *int, expiresAt *time.Time, note *string) (InviteCode, error) {
-	if maxUses != nil && *maxUses <= 0 {
-		return InviteCode{}, domain.ValidationError("max_uses must be positive")
-	}
-	return s.repo.UpdateInviteCode(ctx, codeID, disabled, maxUses, expiresAt, note)
-}
-
-func (s *Service) DeleteInviteCode(ctx context.Context, codeID uuid.UUID) error {
-	return s.repo.DeleteInviteCode(ctx, codeID)
 }
 
 func (s *Service) ListUsers(ctx context.Context, query string, limit, offset int) ([]User, int, error) {

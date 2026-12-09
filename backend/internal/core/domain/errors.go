@@ -11,7 +11,6 @@ var (
 	ErrForbidden     = errors.New("forbidden")
 	ErrConflict      = errors.New("resource conflict")
 	ErrInvalidInput  = errors.New("invalid input")
-	ErrInviteInvalid = errors.New("invite code is invalid, expired, disabled, or exhausted")
 	ErrUserSuspended = errors.New("user account is suspended")
 )
 

@@ -62,6 +62,12 @@ type GuestClient interface {
 	ExportFile(ctx context.Context, target GuestTarget, sourcePath, uploadURL, contentType string, maxBytes int64) (sizeBytes int64, sha256 string, detectedCT string, err error)
 }
 
+// UsageRecorder opens and closes running-time segments for credit settlement.
+type UsageRecorder interface {
+	OpenSandboxUsage(ctx context.Context, userID, assistantID, sandboxID uuid.UUID, templateID string, at time.Time) error
+	CloseSandboxUsage(ctx context.Context, sandboxID uuid.UUID, at time.Time) error
+}
+
 // MediaPort connects core/sandbox to core/media for zero-secret short-lived Presigned URL transfers.
 type MediaPort interface {
 	PrepareSandboxImport(ctx context.Context, userID, assetID uuid.UUID) (downloadURL, expectedSHA256, filename string, sizeBytes int64, err error)

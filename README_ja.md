@@ -93,7 +93,7 @@ cp .env.example .env
 Yuki を外部に公開する前に、`.env` の以下の値を変更してください。
 
 - `JWT_SECRET` と `ENCRYPTION_KEY` には推測しにくいランダムな値を設定します。`ENCRYPTION_KEY` は 64 桁以上の 16 進数文字列が必要です。
-- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_INVITE_CODE` を設定します。
+- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD` を設定します。
 - `RUSTFS_PUBLIC_ENDPOINT` には、画像やファイルの署名付き URL を使うために、外部からアクセスできるオブジェクトストレージのエンドポイントを指定します。
 - `CORS_ALLOWED_ORIGINS` には、管理コンソールと Web クライアントのオリジンを指定します。
 
@@ -105,7 +105,7 @@ LLM（OpenAI 互換 API）とウェブ検索（Tavily）の API キーは、`.en
 docker compose --profile app up -d
 ```
 
-このコマンドは共通サービスを起動し、GHCR からビルド済みのバックエンドと管理コンソールのイメージを取得して、データベースのマイグレーションを実行します。`yuki-migrate` が初期管理者と招待コードを登録して終了した後、残りのサービスが起動します。管理コンソールは `http://localhost:3000` で利用できます。すべてのアプリケーションコンテナは Linux のホストネットワークを使うため、`.env` の `localhost` アドレスをそのまま使えます。ホスト上の CubeSandbox にも接続できます。
+このコマンドは共通サービスを起動し、GHCR からビルド済みのバックエンドと管理コンソールのイメージを取得して、データベースのマイグレーションを実行します。`yuki-migrate` が初期管理者を登録して終了した後、残りのサービスが起動します。管理コンソールは `http://localhost:3000` で利用できます。すべてのアプリケーションコンテナは Linux のホストネットワークを使うため、`.env` の `localhost` アドレスをそのまま使えます。ホスト上の CubeSandbox にも接続できます。
 
 イメージをソースからビルドする場合は、次のコマンドを実行します。
 
@@ -135,7 +135,7 @@ go -C backend run ./cmd/audit-sink # オプション。ClickHouse への監査�
 
 ### 3. 管理コンソールを設定する
 
-Compose で起動した管理コンソールには `http://localhost:3000` からアクセスできます。`.env` に設定した初期管理者アカウントでログインし、モデルプロバイダーを設定して招待コードを発行します。バックエンド API は、WebSocket のアップグレードに対応したリバースプロキシを通じて、`https://yuki-api.example.com` などの HTTPS URL で公開します。
+Compose で起動した管理コンソールには `http://localhost:3000` からアクセスできます。`.env` に設定した初期管理者アカウントでログインし、モデルプロバイダーを設定してクレジットを付与します。バックエンド API は、WebSocket のアップグレードに対応したリバースプロキシを通じて、`https://yuki-api.example.com` などの HTTPS URL で公開します。
 
 ローカル開発時や、Compose を使わずに実行する場合は、次のコマンドを使います。
 

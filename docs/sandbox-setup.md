@@ -528,7 +528,7 @@ docker compose up -d
 docker compose --profile app --profile js up -d
 ```
 
-`yuki-migrate` 会初始化数据库、管理员和初始邀请码后退出。
+`yuki-migrate` 会初始化数据库和管理员后退出。
 
 ### 7.3 Nginx 只监听 443
 

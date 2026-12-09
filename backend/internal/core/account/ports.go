@@ -8,10 +8,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// Repository abstracts PostgreSQL persistence for accounts, invites, sessions, and system settings.
+// Repository abstracts PostgreSQL persistence for accounts, sessions, and system settings.
 type Repository interface {
 	// Registration & Users
-	RegisterWithInvite(ctx context.Context, user User, inviteCode string) (User, error)
+	CreateUser(ctx context.Context, user User) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserByEmailOrUsername(ctx context.Context, identifier string) (User, error)
 	UpdateUserProfile(ctx context.Context, userID uuid.UUID, displayName *string, avatarAssetID *uuid.UUID, settings *UserSettings) (User, error)
@@ -26,13 +26,6 @@ type Repository interface {
 	RevokeSession(ctx context.Context, sessionID, userID uuid.UUID) error
 	UpsertDevicePushToken(ctx context.Context, userID uuid.UUID, deviceID, pushToken string) error
 	ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error)
-
-	// Invite Codes
-	CreateInviteCodes(ctx context.Context, codes []InviteCode) ([]InviteCode, error)
-	ListInviteCodes(ctx context.Context, limit, offset int) ([]InviteCode, error)
-	GetInviteCode(ctx context.Context, id uuid.UUID) (InviteCode, []InviteRedemption, error)
-	UpdateInviteCode(ctx context.Context, id uuid.UUID, disabled *bool, maxUses *int, expiresAt *time.Time, note *string) (InviteCode, error)
-	DeleteInviteCode(ctx context.Context, id uuid.UUID) error
 
 	// System Settings
 	ListSettings(ctx context.Context) (map[string]json.RawMessage, error)

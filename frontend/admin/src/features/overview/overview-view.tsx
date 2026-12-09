@@ -33,7 +33,7 @@ const { Row, Col } = Grid;
 
 const QUICK_ENTRIES = [
   { href: '/users', title: '用户管理', icon: <IconUserGroup /> },
-  { href: '/invites', title: '邀请码管理', icon: <IconIdcard /> },
+  { href: '/credits', title: '额度管理', icon: <IconIdcard /> },
   { href: '/templates', title: '助手模板', icon: <IconRobot /> },
   { href: '/runs', title: '运行记录', icon: <IconThunderbolt /> },
   { href: '/tool-calls', title: '工具审核', icon: <IconTool /> },
@@ -98,16 +98,16 @@ export function OverviewView() {
         </Col>
 
         <Col xs={24} sm={12} lg={6}>
-          <Card hoverable onClick={() => router.push('/invites')} style={{ cursor: 'pointer' }}>
+          <Card hoverable onClick={() => router.push('/credits')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
-                title="邀请码总数"
-                value={data?.total_invite_codes ?? 0}
-                suffix="个"
+                title="平台额度"
+                value={data?.total_credits ?? 0}
+                suffix="credits"
                 groupSeparator
               />
               <div className="mt-2 text-xs text-[var(--color-text-3)]">
-                已核销 {data?.redeemed_invites ?? 0} 次
+                冻结账户 {data?.frozen_credit_accounts ?? 0} 个
               </div>
             </Skeleton>
           </Card>

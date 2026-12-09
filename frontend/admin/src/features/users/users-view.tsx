@@ -127,12 +127,6 @@ export function UsersView() {
       },
     },
     {
-      title: '邀请码来源',
-      dataIndex: 'invited_by_code',
-      width: 160,
-      render: (code?: string) => (code ? <span className="font-mono text-xs">{code}</span> : '—'),
-    },
-    {
       title: '注册时间',
       dataIndex: 'created_at',
       width: 180,

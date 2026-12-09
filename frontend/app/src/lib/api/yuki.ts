@@ -52,7 +52,6 @@ export const yukiApi = {
     username: string;
     display_name?: string;
     password: string;
-    invite_code: string;
   }): Promise<AuthTokens> {
     const deviceId = await getOrCreateDeviceId();
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai';

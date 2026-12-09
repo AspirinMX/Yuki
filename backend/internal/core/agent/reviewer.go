@@ -82,6 +82,9 @@ func (r *LLMReviewer) ReviewToolCall(ctx context.Context, req ReviewRequest) (Re
 		ReasoningEffort:   effort,
 		PromptCacheKey:    fmt.Sprintf("yuki:review:%s", req.UserID.String()),
 		ParallelToolCalls: false,
+		AuditUserID:       req.UserID.String(),
+		AuditAssistantID:  req.AssistantID.String(),
+		BillingSource:     "reviewer",
 	}, nil, nil)
 	if err != nil {
 		return ReviewDecision{Allow: false, Reason: fmt.Sprintf("reviewer call failed: %v", err)}, nil

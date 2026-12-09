@@ -7,6 +7,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
@@ -19,6 +20,7 @@ import (
 type RoutesDeps struct {
 	Accounts   *account.Service
 	Chat       *chat.Service
+	Credit     *credit.Service
 	Agent      *agent.Engine
 	CoreMemory *core.Service
 	Episodic   *episodic.Service
@@ -38,6 +40,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 	ah := &accountHandler{svc: deps.Accounts, audit: deps.Audit}
 	ch := &chatHandler{svc: deps.Chat}
+	crh := &creditHandler{svc: deps.Credit}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic}
@@ -71,6 +74,14 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.PATCH("/me", ah.updateMe)
 		authed.GET("/interests", ah.listInterests)
 		authed.PUT("/devices/:device_id/push-token", ah.upsertPushToken)
+
+		if deps.Credit != nil {
+			authed.GET("/credits/account", crh.getAccount)
+			authed.GET("/credits/usage", crh.listUsage)
+			authed.GET("/credits/ledger", crh.listLedger)
+			authed.GET("/credits/price-books", crh.listPriceBooks)
+			authed.GET("/credits/products", crh.listProducts)
+		}
 
 		authed.GET("/sync/bootstrap", ch.syncBootstrap)
 		authed.GET("/sync/delta", ch.syncDelta)
@@ -157,11 +168,18 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	{
 		adminGroup.GET("/overview", adm.overview)
 
-		adminGroup.GET("/invite-codes", ah.adminListInvites)
-		adminGroup.POST("/invite-codes", ah.adminCreateInvites)
-		adminGroup.GET("/invite-codes/:id", ah.adminGetInvite)
-		adminGroup.PATCH("/invite-codes/:id", ah.adminUpdateInvite)
-		adminGroup.DELETE("/invite-codes/:id", ah.adminDeleteInvite)
+		if deps.Credit != nil {
+			adminGroup.GET("/credits/accounts", crh.adminListAccounts)
+			adminGroup.GET("/credits/accounts/:user_id", crh.adminGetAccount)
+			adminGroup.GET("/credits/accounts/:user_id/ledger", crh.adminListLedger)
+			adminGroup.GET("/credits/accounts/:user_id/usage", crh.adminListUsage)
+			adminGroup.POST("/credits/accounts/:user_id/entries", crh.adminAdjust)
+			adminGroup.GET("/credits/price-books", crh.listPriceBooks)
+			adminGroup.POST("/credits/price-books", crh.adminCreatePriceBook)
+			adminGroup.GET("/credits/price-books/:id", crh.adminGetPriceBook)
+			adminGroup.POST("/credits/price-books/:id/publish", crh.adminPublishPriceBook)
+			adminGroup.GET("/credits/products", crh.listProducts)
+		}
 
 		adminGroup.GET("/users", ah.adminListUsers)
 		adminGroup.PATCH("/users/:id", ah.adminUpdateUser)

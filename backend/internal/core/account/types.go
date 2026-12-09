@@ -40,34 +40,10 @@ type User struct {
 	AvatarAssetID *uuid.UUID      `json:"avatar_asset_id,omitempty"`
 	Role          string          `json:"role"`
 	Status        string          `json:"status"`
-	InvitedByCode string          `json:"invited_by_code,omitempty"`
 	Settings      UserSettings    `json:"settings"`
 	RawSettings   json.RawMessage `json:"-"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
-}
-
-// InviteCode gates user registration without a billing ledger.
-type InviteCode struct {
-	ID        uuid.UUID  `json:"id"`
-	Code      string     `json:"code"`
-	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
-	Note      string     `json:"note"`
-	MaxUses   *int       `json:"max_uses,omitempty"`
-	UsedCount int        `json:"used_count"`
-	Disabled  bool       `json:"disabled"`
-	ExpiresAt *time.Time `json:"expires_at,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-}
-
-// InviteRedemption audits which user redeemed a given invite code.
-type InviteRedemption struct {
-	ID           int64     `json:"id"`
-	InviteCodeID uuid.UUID `json:"invite_code_id"`
-	UserID       uuid.UUID `json:"user_id"`
-	Username     string    `json:"username,omitempty"`
-	Email        string    `json:"email,omitempty"`
-	RedeemedAt   time.Time `json:"redeemed_at"`
 }
 
 // Session represents one logged-in client device (Expo iOS/Android/Web or Admin Web).

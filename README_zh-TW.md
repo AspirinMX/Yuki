@@ -93,7 +93,7 @@ cp .env.example .env
 將 Yuki 對外公開前，請先修改 `.env` 裡的下列設定。
 
 - `JWT_SECRET` 和 `ENCRYPTION_KEY` 請使用難以猜測的隨機值。`ENCRYPTION_KEY` 至少要有 64 個十六進位字元。
-- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD`、`BOOTSTRAP_INVITE_CODE`
+- `BOOTSTRAP_ADMIN_EMAIL`、`BOOTSTRAP_ADMIN_PASSWORD`
 - `RUSTFS_PUBLIC_ENDPOINT`（設為外部可存取的物件儲存位址，用於圖片與檔案預先簽署下載）
 - `CORS_ALLOWED_ORIGINS`（填入你的管理後台與 Web 網域）
 
@@ -105,7 +105,7 @@ cp .env.example .env
 docker compose --profile app up -d
 ```
 
-這個指令會啟動共用服務、從 GHCR 下載預先建置的後端與管理後台映像檔，並執行一次資料庫遷移。`yuki-migrate` 建立初始管理員和邀請碼後結束，其餘服務會在遷移完成後啟動。管理後台位於 `http://localhost:3000`。應用程式容器使用 Linux 的 host 網路，因此可直接使用 `.env` 裡的 `localhost` 位址，也能連線至主機上的 CubeSandbox。
+這個指令會啟動共用服務、從 GHCR 下載預先建置的後端與管理後台映像檔，並執行一次資料庫遷移。`yuki-migrate` 建立初始管理員後結束，其餘服務會在遷移完成後啟動。管理後台位於 `http://localhost:3000`。應用程式容器使用 Linux 的 host 網路，因此可直接使用 `.env` 裡的 `localhost` 位址，也能連線至主機上的 CubeSandbox。
 
 如需從原始碼建置映像檔：
 
@@ -135,7 +135,7 @@ go -C backend run ./cmd/audit-sink # 選用：儲存稽核紀錄至 ClickHouse �
 
 ### 第三步：管理後台
 
-開啟 `http://localhost:3000`，用 `.env` 裡的初始管理員帳號登入管理後台，設定模型供應商並產生邀請碼。透過支援 WebSocket 升級的反向代理，以 HTTPS 公開後端 API，例如 `https://yuki-api.example.com`。
+開啟 `http://localhost:3000`，用 `.env` 裡的初始管理員帳號登入管理後台，設定模型供應商並發放額度。透過支援 WebSocket 升級的反向代理，以 HTTPS 公開後端 API，例如 `https://yuki-api.example.com`。
 
 本機開發或脫離 Compose 執行時：
 

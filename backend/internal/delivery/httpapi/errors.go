@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -19,9 +20,18 @@ func writeError(c *gin.Context, err error) {
 	case errors.Is(err, domain.ErrInvalidInput):
 		status = http.StatusBadRequest
 		code = "invalid_input"
-	case errors.Is(err, domain.ErrInviteInvalid):
+	case errors.Is(err, credit.ErrInsufficient):
+		status = http.StatusPaymentRequired
+		code = "insufficient_credits"
+	case errors.Is(err, credit.ErrFrozen):
+		status = http.StatusForbidden
+		code = "credit_account_frozen"
+	case errors.Is(err, credit.ErrPriceMissing):
+		status = http.StatusServiceUnavailable
+		code = "credit_price_missing"
+	case errors.Is(err, credit.ErrInvalidDelta):
 		status = http.StatusBadRequest
-		code = "invite_invalid"
+		code = "invalid_credit_delta"
 	case errors.Is(err, domain.ErrUnauthorized):
 		status = http.StatusUnauthorized
 		code = "unauthorized"

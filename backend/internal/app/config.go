@@ -24,11 +24,10 @@ type Config struct {
 	JWTRefreshTTL time.Duration
 	EncryptionKey string
 
-	// Bootstrap Admin & Seed Invite Code
+	// Bootstrap Admin
 	BootstrapAdminEmail    string
 	BootstrapAdminUsername string
 	BootstrapAdminPassword string
-	BootstrapInviteCode    string
 
 	// PostgreSQL
 	DatabaseURL string
@@ -163,7 +162,6 @@ func LoadConfig() (Config, error) {
 		BootstrapAdminEmail:    envString("BOOTSTRAP_ADMIN_EMAIL", "admin@yuki.local"),
 		BootstrapAdminUsername: envString("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: envString("BOOTSTRAP_ADMIN_PASSWORD", "changeme123456"),
-		BootstrapInviteCode:    envString("BOOTSTRAP_INVITE_CODE", "YUKI-INIT-2026"),
 
 		DatabaseURL: envString("DATABASE_URL", "postgres://yuki:yukipassword@localhost:5432/yuki?sslmode=disable"),
 

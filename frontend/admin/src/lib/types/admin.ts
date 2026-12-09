@@ -4,7 +4,13 @@ export type UserStatus = 'active' | 'suspended';
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type ReviewPolicy = 'default' | 'strict';
 export type RunTriggerType = 'user_message' | 'schedule';
-export type RunStatus = 'running' | 'completed' | 'force_stopped' | 'failed' | 'cancelled';
+export type RunStatus =
+  | 'running'
+  | 'completed'
+  | 'force_stopped'
+  | 'failed'
+  | 'cancelled'
+  | 'insufficient_credits';
 export type ToolCallStatus = 'running' | 'succeeded' | 'failed' | 'blocked_by_reviewer';
 export type ReviewDecision = 'skipped' | 'allow' | 'deny';
 export type AuditSeverity = 'info' | 'warn' | 'high' | 'critical';
@@ -24,7 +30,6 @@ export interface User {
   avatar_asset_id?: string | null;
   role: UserRole;
   status: UserStatus;
-  invited_by_code?: string;
   settings?: UserSettings;
   created_at: string;
   updated_at: string;
@@ -40,8 +45,8 @@ export interface AuthTokens {
 export interface AdminOverview {
   total_users: number;
   active_users: number;
-  total_invite_codes: number;
-  redeemed_invites: number;
+  total_credits: number;
+  frozen_credit_accounts: number;
   total_assistants: number;
   running_loops: number;
   force_stopped_runs: number;
@@ -49,41 +54,40 @@ export interface AdminOverview {
   avg_cache_hit_ratio: number;
 }
 
-export interface InviteCode {
-  id: string;
-  code: string;
-  created_by?: string | null;
-  note: string;
-  max_uses?: number | null;
-  used_count: number;
-  disabled: boolean;
-  expires_at?: string | null;
-  created_at: string;
-}
-
-export interface InviteRedemption {
-  id: number;
-  invite_code_id: string;
+export interface CreditAccount {
   user_id: string;
   username?: string;
   email?: string;
-  redeemed_at: string;
+  balance: number;
+  reserved: number;
+  available: number;
+  status: 'active' | 'frozen';
+  frozen_reason?: string;
+  frozen_at?: string;
+  updated_at: string;
 }
 
-export interface CreateInviteCodesPayload {
-  code?: string;
-  prefix?: string;
-  count?: number;
-  note?: string;
-  max_uses?: number | null;
-  expires_at?: string | null;
+export interface CreditLedgerEntry {
+  id: number;
+  user_id: string;
+  delta: number;
+  balance_after: number;
+  kind: 'grant' | 'usage' | 'adjustment' | 'reversal';
+  reason: string;
+  actor_id?: string;
+  reference_type?: string;
+  reference_id?: string;
+  reverses_entry_id?: number;
+  idempotency_key: string;
+  created_at: string;
 }
 
-export interface UpdateInviteCodePayload {
-  disabled?: boolean;
-  max_uses?: number | null;
-  expires_at?: string | null;
-  note?: string;
+export interface CreditPriceBook {
+  id: string;
+  version: number;
+  status: 'draft' | 'active' | 'retired';
+  effective_from: string;
+  created_at: string;
 }
 
 export interface ModelConfig {

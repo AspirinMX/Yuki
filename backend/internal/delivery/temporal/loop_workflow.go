@@ -1,6 +1,7 @@
 package temporal
 
 import (
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/temporal"
@@ -365,6 +366,12 @@ func AssistantLoopWorkflow(ctx workflow.Context, in LoopWorkflowInput) error {
 			activeRunID = nil
 			stepNo = 0
 			softWarnedAt = nil
+			status := "failed"
+			msg := stepErr.Error()
+			lower := strings.ToLower(msg)
+			if strings.Contains(lower, "insufficient credits") || strings.Contains(lower, "credit account is frozen") {
+				status = "insufficient_credits"
+			}
 			_ = workflow.ExecuteActivity(
 				workflow.WithActivityOptions(ctx, shortActOpts),
 				acts.FinishRunActivity,
@@ -372,8 +379,8 @@ func AssistantLoopWorkflow(ctx workflow.Context, in LoopWorkflowInput) error {
 					UserID:      in.UserID,
 					AssistantID: in.AssistantID,
 					RunID:       finishedRun,
-					Status:      "failed",
-					ErrorMsg:    stepErr.Error(),
+					Status:      status,
+					ErrorMsg:    msg,
 				},
 			).Get(ctx, nil)
 			continue

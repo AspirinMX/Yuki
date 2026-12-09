@@ -10,8 +10,10 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
+	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
+	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // LoopSignaler sends signals from ScheduleTriggerWorkflow into AssistantLoopWorkflow.
@@ -31,6 +33,7 @@ type ProactiveRunner interface {
 
 type SandboxMaintenance interface {
 	PauseIdleSandboxes(ctx context.Context, limit int) (int, error)
+	Pause(ctx context.Context, userID, assistantID uuid.UUID) (sandbox.Instance, error)
 }
 
 // Activities hosts thin Temporal Activity wrappers around core/agent and core/proactive services.
@@ -40,6 +43,7 @@ type Activities struct {
 	Signaler       LoopSignaler
 	Proactive      ProactiveRunner
 	Sandbox        SandboxMaintenance
+	Credit         *credit.Service
 	Uploads        interface{ SweepExpiredUploads(context.Context) error }
 	Deactivations  interface{ SweepDeactivations(context.Context) error }
 	ScheduleSource interface {
@@ -48,7 +52,16 @@ type Activities struct {
 }
 
 func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
-	_, err := a.Sandbox.PauseIdleSandboxes(ctx, 25)
+	if _, err := a.Sandbox.PauseIdleSandboxes(ctx, 25); err != nil {
+		return err
+	}
+	if a.Credit == nil {
+		return nil
+	}
+	_, _, err := a.Credit.SweepSandbox(ctx, 50, func(ctx context.Context, userID, assistantID uuid.UUID) error {
+		_, pauseErr := a.Sandbox.Pause(ctx, userID, assistantID)
+		return pauseErr
+	})
 	return err
 }
 

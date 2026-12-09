@@ -62,7 +62,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { key: '/', label: '运营总览', group: '概览', icon: <IconDashboard /> },
   { key: '/users', label: '用户管理', group: '账号准入', icon: <IconUserGroup /> },
-  { key: '/invites', label: '邀请码管理', group: '账号准入', icon: <IconIdcard /> },
+  { key: '/credits', label: '额度管理', group: '账号准入', icon: <IconIdcard /> },
   { key: '/templates', label: '助手模板', group: '助手与运行', icon: <IconRobot /> },
   { key: '/runs', label: '运行记录', group: '助手与运行', icon: <IconThunderbolt /> },
   { key: '/tool-calls', label: '工具审核', group: '助手与运行', icon: <IconTool /> },

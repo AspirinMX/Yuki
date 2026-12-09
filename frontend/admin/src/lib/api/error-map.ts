@@ -5,7 +5,6 @@ export interface BackendErrorPayload {
 
 const CODE_MESSAGES: Record<string, string> = {
   invalid_input: '提交的参数格式有误，请检查后重试',
-  invite_invalid: '邀请码无效或已失效',
   unauthorized: '登录已过期或账号密码错误，请重新登录',
   forbidden: '当前账号无权限执行此操作',
   not_found: '目标记录不存在或已被删除',

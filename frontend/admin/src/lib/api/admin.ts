@@ -5,11 +5,10 @@ import type {
   AssistantTemplate,
   AssistantTemplateInput,
   AuditEvent,
-  CreateInviteCodesPayload,
   CreateModelPayload,
   CreateProviderPayload,
-  InviteCode,
-  InviteRedemption,
+  CreditAccount,
+  CreditLedgerEntry,
   ProviderCategory,
   ProviderItem,
   ProviderModel,
@@ -20,7 +19,6 @@ import type {
   SystemSettingsMap,
   TestProviderResult,
   ToolCallRecord,
-  UpdateInviteCodePayload,
   UpdateModelPayload,
   UpdateProviderPayload,
   User,
@@ -50,28 +48,31 @@ export const adminApi = {
   updateUser: (id: string, payload: { role?: UserRole; status?: UserStatus }) =>
     adminRequest<User>(`/admin/users/${id}`, { method: 'PATCH', body: payload }),
 
-  listInvites: (params?: { limit?: number; offset?: number }) =>
-    adminRequest<{ items: InviteCode[] }>('/admin/invite-codes', { query: params }),
-
-  createInvites: (payload: CreateInviteCodesPayload) =>
-    adminRequest<{ items: InviteCode[] }>('/admin/invite-codes', {
-      method: 'POST',
-      body: payload,
+  listCreditAccounts: (params?: { q?: string; limit?: number; offset?: number }) =>
+    adminRequest<{ items: CreditAccount[]; total: number }>('/admin/credits/accounts', {
+      query: params,
     }),
 
-  getInvite: (id: string) =>
-    adminRequest<{ invite_code: InviteCode; redemptions: InviteRedemption[] }>(
-      `/admin/invite-codes/${id}`,
+  adjustCredit: (
+    userId: string,
+    payload: {
+      delta: number;
+      reason: string;
+      request_id: string;
+      kind?: 'grant' | 'adjustment' | 'reversal';
+      allow_negative?: boolean;
+      reverses_entry_id?: number;
+    },
+  ) =>
+    adminRequest<{ entry: CreditLedgerEntry; account: CreditAccount }>(
+      '/admin/credits/accounts/' + userId + '/entries',
+      { method: 'POST', body: payload },
     ),
 
-  updateInvite: (id: string, payload: UpdateInviteCodePayload) =>
-    adminRequest<InviteCode>(`/admin/invite-codes/${id}`, {
-      method: 'PATCH',
-      body: payload,
+  listCreditLedger: (userId: string, params?: { limit?: number; offset?: number }) =>
+    adminRequest<{ items: CreditLedgerEntry[] }>('/admin/credits/accounts/' + userId + '/ledger', {
+      query: params,
     }),
-
-  deleteInvite: (id: string) =>
-    adminRequest<void>(`/admin/invite-codes/${id}`, { method: 'DELETE' }),
 
   listTemplates: () =>
     adminRequest<{ items: AssistantTemplate[] }>('/admin/assistant-templates'),

@@ -64,6 +64,8 @@ func (e *Engine) runStreamAndTools(
 		AuditAssistantID:  assistantID.String(),
 		AuditRunID:        runID.String(),
 		AuditStepNo:       stepNo,
+		BillingSource:     "chat",
+		Billable:          true,
 	}
 	mode := e.cfg.PTCMode
 	if plan != nil {
