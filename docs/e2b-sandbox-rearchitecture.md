@@ -1,16 +1,16 @@
 # E2B 桌面沙箱重构计划
 
-> 状态：已定稿，待实施
+> 状态：镜像与 E2B Cloud 已验证，待实施
 > 日期：2026-12-10
 > 影响：破坏性变更。删除 CubeSandbox 与旧 sandbox 实现，不保留兼容层。当前无已部署沙箱实例，不做数据迁移。
 
 ## 1. 决策摘要
 
-1. 沙箱统一改用 E2B Cloud，默认 2 vCPU / 4GB 内存 / 10GB 总磁盘。
+1. 沙箱统一改用 E2B Cloud，默认 2 vCPU / 4GB 内存 / 10GB 总磁盘；使用 Hobby 限额，单次连续运行上限 15 分钟，超时自动 pause。
 2. 删除 CubeSandbox 全部代码、配置、镜像、网络脚本和部署说明；不保留兼容分支。
 3. 桌面镜像使用 Ubuntu 24.04 + XFCE + Google Chrome stable deb，预装常用软件；不追求 Chromium 开源构建。
-4. 不挂载 RustFS FUSE。用户文件、Chromium profile 和 cookie 全部先写沙箱本地盘。
-5. pause 和 destroy 都执行备份；备份上传到 RustFS 时加密。运行中的沙箱磁盘不做应用层加密。
+4. 不挂载 RustFS FUSE。用户文件、Chrome profile 和 cookie 全部先写沙箱本地盘。
+5. 显式 pause 和 destroy 都执行备份；备份上传到 RustFS 时加密。15 分钟超时触发的自动 pause 只保留 E2B 快照，不执行 restic。运行中的沙箱磁盘不做应用层加密。
 6. 加密使用 per-user DEK；DEK 由 master key 包裹后存 PostgreSQL；master key 放进程环境或受控 secret。
 7. VNC 使用 x11vnc + noVNC + Yuki Gateway；用户浏览器通过 HTTPS/WSS 观看和操作，不直接暴露 E2B 端口。
 8. Xray 保留，但不再做 CubeSandbox TPROXY；改为 E2B BYOP SOCKS5 出网代理，继续提供动态封禁和出网审计。
@@ -23,7 +23,7 @@
 
 - 每个助手拥有可创建、暂停、恢复、销毁的远程 XFCE 桌面。
 - 用户可在普通浏览器中实时看到桌面，并用鼠标、键盘控制。
-- Chromium 的 cookie、登录态、localStorage 在 pause/resume 后保留；destroy 后可从加密备份恢复。
+- Chrome 的 cookie、登录态、localStorage 在 pause/resume 后保留；destroy 后可从加密备份恢复。
 - 出网流量可审计、可动态封禁，并保留稳定出口。
 - JS 代码执行与桌面沙箱隔离，不共享宿主内核边界。
 - 删除 CubeSandbox 后，部署面收敛为 E2B Cloud + Yuki Gateway + Xray + 宿主 runsc。
@@ -115,7 +115,7 @@
 
 1. Xvfb :0 -screen 0 1440x900x24
 2. startxfce4
-3. novnc_proxy --vnc localhost:5900 --listen 6080
+3. websockify（或 novnc_proxy）监听 6080，转发到 localhost:5900
 4. 不启动 x11vnc；此时没有 per-sandbox 密码。
 
 沙箱创建后（Yuki 调 E2B commands.run）：
@@ -129,6 +129,7 @@
 
 ### 4.4 Chrome
 
+- Profile 固定 `/home/user/.config/google-chrome-yuki`；不能使用 Chrome 默认 profile，否则 CDP 拒绝启动。
 - 启动参数固定 --password-store=basic，保证 profile 跨沙箱可恢复。
 - --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1。
 - --no-first-run --no-default-browser-check --disable-dev-shm-usage。
@@ -159,12 +160,13 @@
 2. E2B CreateSandbox：
    - cpuCount=2
    - memoryMB=4096
-   - diskSizeMB=10240
    - templateID=yuki-desktop-v1
-   - timeout=86400
+   - timeout=900（`DESKTOP_MAX_RUNTIME=15m`）
    - lifecycle.onTimeout=pause
    - network.allowPublicTraffic=false
+   - network.exposeLocalhostPorts=false
    - network.egressProxy 指向 Xray SOCKS5
+   - 磁盘由模板构建决定，不在 create 参数里设置
 3. 调 init-desktop.sh：VNC 密码、启动 x11vnc、Chrome。
 4. 如果存在上一次 pause/destroy 的备份：从 RustFS 恢复 /home/user。
 5. 打开 desktop usage segment。
@@ -184,10 +186,11 @@
 ### 5.4 Resume
 
 1. E2B resume。
-2. 调 init-desktop.sh；如 x11vnc/Chrome 已随内存快照恢复，则只做健康检查。
-3. 新 VNC ticket。
-4. 打开 usage segment。
-5. 前端重连 noVNC。
+2. 重新设置 `timeout=900`，继续保持 `lifecycle.onTimeout=pause`；每次 resume 重新计算 15 分钟。
+3. 调 init-desktop.sh；如 x11vnc/Chrome 已随内存快照恢复，则只做健康检查。
+4. 新 VNC ticket。
+5. 打开 usage segment。
+6. 前端重连 noVNC。
 
 ### 5.5 Destroy
 
@@ -202,18 +205,20 @@
 
 ### 5.6 自动超时
 
-- E2B Pro 最长连续运行 24h；Yuki 在到期前主动 pause。
-- onTimeout=pause 只作为兜底；自动 pause 不执行备份 hook，可能留下未备份数据。
+- 产品单次运行上限 15m，由 create/resume 设置 `timeout=900`，超时由 E2B 直接 pause。
+- Hobby 自身最长连续运行 1h；15m 上限低于该限制，因此不再需要 Pro 的 24h 能力。
+- `onTimeout=pause` 是硬上限，不是空闲检测；用户操作不会延长这 15 分钟。
+- 自动 pause 不关闭 Chrome、不执行 restic；数据保留在 E2B 的内存和磁盘快照里。显式 pause/destroy 才走备份。
 - E2B paused retention 设为产品可接受的长周期；到期删除前必须告警。
-- 崩溃/节点丢失时，RPO 为最近一次 pause 备份。
+- 崩溃/节点丢失时，RPO 为最近一次显式备份，不是最近一次超时 pause。
 
 ## 6. 数据与备份
 
 ### 6.1 10GB 总盘
 
     10GB total
-      ├─ OS + XFCE + Chrome + 常用软件   目标 <= 5GB
-      └─ /home/user                     剩余约 5GB
+      ├─ OS + XFCE + Chrome + 常用软件   目标 <= 5GB（当前实测约 2.1GB）
+      └─ /home/user                     剩余约 8GB
 
 - 不设独立 10GB 用户数据盘。
 - 用户数据配额按剩余空间动态计算；写满时拒绝写入并提示清理。
@@ -221,7 +226,7 @@
 
 ### 6.2 本地数据
 
-- /home/user/.config/chromium：profile、Cookies、Login Data、Local Storage、IndexedDB、Local State。
+- /home/user/.config/google-chrome-yuki：profile、Cookies、Login Data、Local Storage、IndexedDB、Local State。
 - /home/user/Documents、Downloads、workspace。
 - 运行中不加密；依靠 E2B microVM 边界和平台磁盘保护。
 
@@ -231,7 +236,7 @@
 - restic 密码由 per-user DEK 派生。
 - 备份范围：/home/user。
 - 排除：Cache、Code Cache、GPUCache、ShaderCache、Crashpad。
-- 备份点：pause、destroy；不做周期备份。
+- 备份点：显式 pause、destroy；15 分钟超时自动 pause 不备份，不做周期备份。
 - 保留：最近 7 个 pause + 最近 2 个 destroy（可调）。
 - 备份通过 Xray/TCP 到 RustFS；Xray 规则必须放行 RustFS endpoint。
 
@@ -256,7 +261,7 @@
 
 ### 6.5 Cookie 与 session
 
-- 备份整个 Chromium profile，不是只备份 Cookies。
+- 备份整个 Chrome profile，不是只备份 Cookies。
 - --password-store=basic 固定加密方式，避免 keyring 密钥丢失导致 cookie 解不开。
 - pause/resume：E2B 内存快照保留，cookie 不丢。
 - destroy/恢复：从 restic 恢复 profile；持久 cookie 可恢复，部分 session cookie 可能要求重新登录。
@@ -411,6 +416,7 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
     DESKTOP_DOMAIN=desktop.example.com
     DESKTOP_VNC_PORT=6080
+    DESKTOP_MAX_RUNTIME=15m   # create/resume 的单次运行上限；到点 onTimeout=pause
 
     XRAY_API_ADDR=127.0.0.1:10085
     XRAY_EGRESS_ADDR=xray.example.com:1080
@@ -428,8 +434,10 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 - create 2C4G/10GB，Xvfb/XFCE/Chrome 启动。
 - 用户浏览器通过 VNC 看到画面，鼠标/键盘/滚动/剪贴板可用。
-- 中文输入、LibreOffice、Chromium 下载、文件管理器可用。
+- 中文输入、LibreOffice、Chrome 下载、文件管理器可用。
 - pause/resume 后桌面恢复；destroy 后从 RustFS 恢复。
+- create/resume 后 15 分钟到点自动 pause；resume 后重新计时。
+- 超时 pause 不执行 Chrome 优雅关闭或 restic，但 resume 后页面与文件仍在。
 - 10GB 写满时拒绝写入，不损坏现有数据。
 
 ### 12.2 Cookie
@@ -440,8 +448,9 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 ### 12.3 备份与密钥
 
-- pause 备份成功后才 pause。
+- 显式 pause 备份成功后才 pause。
 - destroy 备份校验通过后才 kill。
+- 15 分钟超时 pause 不执行备份，但 E2B paused 快照可 resume。
 - RustFS 对象无法在无 DEK 情况下解密。
 - DB 只有 wrapped DEK，无明文。
 - 删除用户后备份和密钥不可恢复。
@@ -450,7 +459,7 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 - 无 ticket 访问 viewer 被拒绝。
 - 无 E2B traffic token 访问 6080 返回 403。
-- 5900 不对外。
+- `network.exposeLocalhostPorts=false`；带 token 访问 5900/9222 仍返回 502。
 - 页面不能访问 9222（CDP）。
 - pause 后旧 ticket 失效。
 
@@ -477,12 +486,12 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 ## 13. 已知风险与限制
 
-1. 10GB 总盘容量：OS + Chrome + 常用软件后，用户可用空间约 5GB；10GB 用户数据无法兑现。写满时必须阻断写入。
+1. 10GB 总盘容量：当前镜像约 2.1GB，实测剩余约 8GB；后续增加软件会压缩用户空间。写满时必须阻断写入。
 2. pause 备份延迟：首次全量备份可能几分钟；后续增量。用户恢复时可能等待。
-3. 崩溃 RPO：只 pause/destroy 备份；运行中崩溃会丢最近一次 pause 后的改动。
+3. 崩溃 RPO：只有显式 pause/destroy 备份；15 分钟超时 pause 不执行 restic，E2B 侧丢失时回到最近一次显式备份。
 4. Xray 审计粒度：首期按用户，不按沙箱；SOCKS 动态账号不受支持。
 5. BYOP UDP 缺口：DNS/QUIC/WebRTC 不走 Xray；必须禁用浏览器 QUIC/WebRTC UDP。
-6. E2B 供应商风险：Cloud 区域、配额、暂停保留期、价格变化；需监控。
+6. E2B 供应商风险：Hobby 并发 10、创建速率 1/s、区域、暂停保留期、价格变化；需监控。
 7. Chrome stable 更新：镜像固定版本，需定期重建；不能依赖容器内自动更新。
 8. 无 guest agent：VNC 初始化、备份、Chrome 控制全部依赖 E2B commands；命令失败要有重试和状态机。
 9. CDP 本地暴露：9222 只绑 loopback，但页面仍可能访问；需要 owner 规则或 pipe。
@@ -490,7 +499,7 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 ## 14. 实施顺序
 
-1. 构建 sandbox/e2b 镜像；在 E2B Cloud 验证 XFCE/Chrome/noVNC。
+1. 构建 sandbox/e2b 镜像；在 E2B Cloud 验证 XFCE/Chrome/noVNC。（已完成）
 2. 实现 adapter/e2b + core/desktop 生命周期与备份。
 3. 实现 desktopgateway（ticket、E2B token、WSS）。
 4. 接入 Xray BYOP SOCKS5，保留 audit-sink，删除 TPROXY。

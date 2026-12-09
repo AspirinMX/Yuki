@@ -97,6 +97,9 @@ type Config struct {
 	SandboxDaemonPort     int
 	SandboxIdleTimeout    time.Duration
 
+	// E2B desktop sandbox
+	DesktopMaxRuntime time.Duration
+
 	// Optional external Xray gRPC API for stats and dynamic blacklist synchronization.
 	XrayAPIAddr string
 
@@ -222,6 +225,7 @@ func LoadConfig() (Config, error) {
 		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "yuki-sandbox-base-v2"),
 		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
 		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
+		DesktopMaxRuntime:     envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
 		XrayAPIAddr:           envString("XRAY_API_ADDR", ""),
 		JSWorkerGRPCAddr:      strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
 		JSWorkerToken:         envRaw("JS_WORKER_TOKEN", ""),
@@ -322,6 +326,9 @@ func (c Config) Validate() error {
 	}
 	if c.SandboxDaemonPort <= 0 || c.SandboxDaemonPort > 65535 {
 		return fmt.Errorf("SANDBOX_DAEMON_PORT must be valid port, got %d", c.SandboxDaemonPort)
+	}
+	if c.DesktopMaxRuntime < time.Minute || c.DesktopMaxRuntime > time.Hour {
+		return fmt.Errorf("DESKTOP_MAX_RUNTIME must be between 1m and 1h, got %s", c.DesktopMaxRuntime)
 	}
 	switch c.AgentPTCMode {
 	case "", agent.PTCOff, agent.PTCMixed:
