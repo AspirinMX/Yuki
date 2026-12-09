@@ -11,9 +11,9 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/credit"
+	"github.com/AspirinMX/yuki/internal/core/desktop"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // LoopSignaler sends signals from ScheduleTriggerWorkflow into AssistantLoopWorkflow.
@@ -31,38 +31,19 @@ type ProactiveRunner interface {
 	RunTick(ctx context.Context) (proactive.DispatchStats, error)
 }
 
-type SandboxMaintenance interface {
-	PauseIdleSandboxes(ctx context.Context, limit int) (int, error)
-	Pause(ctx context.Context, userID, assistantID uuid.UUID) (sandbox.Instance, error)
-}
-
 // Activities hosts thin Temporal Activity wrappers around core/agent and core/proactive services.
 type Activities struct {
 	Engine         *agent.Engine
 	Curator        MemoryCurator
 	Signaler       LoopSignaler
 	Proactive      ProactiveRunner
-	Sandbox        SandboxMaintenance
+	Desktop        *desktop.Service
 	Credit         *credit.Service
 	Uploads        interface{ SweepExpiredUploads(context.Context) error }
 	Deactivations  interface{ SweepDeactivations(context.Context) error }
 	ScheduleSource interface {
 		WithActiveSchedule(context.Context, uuid.UUID, uuid.UUID, func(chat.AssistantSchedule) error) error
 	}
-}
-
-func (a *Activities) SweepSandboxesActivity(ctx context.Context) error {
-	if _, err := a.Sandbox.PauseIdleSandboxes(ctx, 25); err != nil {
-		return err
-	}
-	if a.Credit == nil {
-		return nil
-	}
-	_, _, err := a.Credit.SweepSandbox(ctx, 50, func(ctx context.Context, userID, assistantID uuid.UUID) error {
-		_, pauseErr := a.Sandbox.Pause(ctx, userID, assistantID)
-		return pauseErr
-	})
-	return err
 }
 
 type StartRunActivityInput struct {
@@ -74,6 +55,17 @@ type StartRunActivityInput struct {
 
 func (a *Activities) StartRunActivity(ctx context.Context, in StartRunActivityInput) (agent.Run, error) {
 	return a.Engine.StartRun(ctx, in.UserID, in.AssistantID, in.WorkflowID, in.TriggerType)
+}
+
+func (a *Activities) SweepDesktopsActivity(ctx context.Context) error {
+	if a.Desktop == nil || a.Credit == nil {
+		return nil
+	}
+	_, _, err := a.Credit.SweepSandbox(ctx, 25, func(ctx context.Context, userID, assistantID uuid.UUID) error {
+		_, pauseErr := a.Desktop.Pause(ctx, userID, assistantID)
+		return pauseErr
+	})
+	return err
 }
 
 func (a *Activities) SweepMediaUploadsActivity(ctx context.Context) error {

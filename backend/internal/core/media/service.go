@@ -101,7 +101,7 @@ func (s *Service) PrepareSandboxImport(ctx context.Context, userID, assetID uuid
 }
 
 // PrepareSandboxExport creates a pending media_assets row and issues a short-lived (3m) single-object
-// Presigned PUT URL for yuki-sandboxd to stream a workspace artifact into RustFS.
+// Presigned PUT URL for the desktop sandbox to stream an artifact into RustFS.
 func (s *Service) PrepareSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string) (Asset, string, error) {
 	cleanName := sanitizeFilename(filename)
 	ct := strings.TrimSpace(mimeType)

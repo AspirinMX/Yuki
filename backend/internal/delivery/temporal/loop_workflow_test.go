@@ -5,40 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
-
-type sandboxMaintenanceSpy struct {
-	actions []string
-}
-
-func (s *sandboxMaintenanceSpy) PauseIdleSandboxes(context.Context, int) (int, error) {
-	s.actions = append(s.actions, "pause")
-	return 1, nil
-}
-
-func (s *sandboxMaintenanceSpy) Pause(context.Context, uuid.UUID, uuid.UUID) (sandbox.Instance, error) {
-	return sandbox.Instance{}, nil
-}
-
-func TestSandboxSweepWorkflowPausesIdleSandboxes(t *testing.T) {
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestWorkflowEnvironment()
-	maintenance := &sandboxMaintenanceSpy{}
-	activities := &delivtemporal.Activities{Sandbox: maintenance}
-	env.RegisterActivity(activities.SweepSandboxesActivity)
-	env.ExecuteWorkflow(delivtemporal.SandboxSweepWorkflow)
-	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, []string{"pause"}, maintenance.actions)
-}
 
 func TestAssistantLoopWorkflowDebounceAndMidRunInjection(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite

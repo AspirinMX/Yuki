@@ -75,14 +75,14 @@
 ## 自部署指南
 
 > [!NOTE]
-> 服务器、PVM 内核、CubeSandbox、沙箱模板、反向代理与防火墙的完整配置见[沙箱部署说明](docs/sandbox-setup.md)。
+> E2B 桌面、加密备份、noVNC 网关与 Xray BYOP 的设计见 [E2B 沙箱重构计划](docs/e2b-sandbox-rearchitecture.md)。
 
 Yuki 有两种部署方式：核心版不需要任何沙箱基础设施，云端工作区按需开启。
 
 | 模式 | 能力 | 额外要求 |
 | :--- | :--- | :--- |
 | **核心版** | 无限聊天、长期记忆、主动分享、定时提醒、联网搜索、个人 MCP | 无 |
-| **核心版 + 云端工作区** | 在此基础上增加隔离 VM 内执行脚本、处理文档/表格与导出成品文件 | 支持 KVM 或 PVM 的 CubeSandbox 主机、8 GB 以上内存、`/data/cubelet` 需挂载 XFS 且至少 50 GB |
+| **核心版 + 云端工作区** | 在此基础上增加隔离桌面内的 Shell/文件工具与浏览器 | E2B Cloud API key；RustFS 备份；`YUKI_MASTER_KEY`；可选公网 Xray SOCKS5 |
 
 ### 第一步：准备配置
 
@@ -104,7 +104,7 @@ cp .env.example .env
 docker compose --profile app up -d
 ```
 
-一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改，也能直接访问宿主机上的 CubeSandbox。
+一条命令会启动共享服务、拉取 GHCR 上预构建的后端与管理后台镜像，并执行一次性数据库迁移。`yuki-migrate` 初始化管理员后退出，其余服务在迁移完成后启动；管理后台监听 `http://localhost:3000`。所有应用容器使用 host 网络（Linux），因此 `.env` 里的 `localhost` 地址无需修改。
 
 如需从源码构建镜像：
 
@@ -168,61 +168,45 @@ App 默认连接的后端地址为 **`https://yuki-api.pagefault.app`**，自部
 
 ### 第五步：开启云端工作区（可选）
 
-纯核心版部署可以完全跳过本节。没有 CubeSandbox 时，聊天、长期记忆、主动分享、定时提醒、联网搜索与个人 MCP 均正常可用；只是助手不能在隔离环境中执行代码、驱动浏览器或导出生成的文件。
+纯核心版部署可以跳过本节。没有 E2B 时，聊天、长期记忆、主动分享、定时提醒、联网搜索与个人 MCP 均正常可用；助手只是不能使用 Shell、文件与浏览器工具。
 
-#### 5.1 部署 CubeSandbox
-
-> 从裸机、PVM 内核、XFS、CubeSandbox 安装到模板注册、Nginx 和防火墙的完整步骤与注意事项，见 [沙箱部署说明](docs/sandbox-setup.md)。
-
-CubeSandbox 用硬件隔离的 microVM 运行每个沙箱，需要宿主机有 `/dev/kvm`，或在普通 x86_64 云服务器上安装 **PVM** 宿主内核（PVM 不支持 ARM64）。使用 PVM 时请参考腾讯云官方部署文档：
-
-- 简体中文：<https://cubesandbox.com/zh/guide/pvm-deploy.html>
-- English: <https://cubesandbox.com/guide/pvm-deploy.html>
-
-通用要求：root 权限、8 GB 以上内存、`/data/cubelet` 挂载 XFS 且至少 50 GB 可用空间（计划保留多个模板时建议 200 GB 以上）。
-
-#### 5.2 构建并注册 Yuki 模板
-
-基础镜像内置 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）和 Obscura 无头浏览器。在仓库根目录构建并注册模板。
+#### 5.1 构建 E2B 桌面模板
 
 ```bash
-docker build -f sandbox/images/base/Dockerfile \
-  -t <registry>/yuki-sandbox-base:v2 .
-docker push <registry>/yuki-sandbox-base:v2
-
-cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v2 \
-  --writable-layer-size 2G \
-  --expose-port 49983 \
-  --expose-port 49990 \
-  --probe 49983 \
-  --probe-path /health
+cd sandbox/e2b
+E2B_API_KEY=<your-e2b-key> ./build.sh
 ```
 
-记下命令返回的 `template_id`。沙箱使用 CubeSandbox 提供的默认 IPv4 路由和 DNS。Guest 防火墙拦截私网、保留地址、云元数据和高风险端口。
+模板包含 Ubuntu 24.04、XFCE、Google Chrome stable、X11VNC/noVNC、LibreOffice 与 fcitx5，构建为 `yuki-desktop-v1`，规格 2 vCPU / 4 GB，单次运行 15 分钟自动 pause。
 
-#### 5.3 配置后端与沙箱出网
+#### 5.2 配置后端
 
 ```env
-CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
-CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
-CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
-CUBESANDBOX_TEMPLATE_ID=<template-id>
+E2B_API_KEY=<your-e2b-key>
+E2B_TEMPLATE_ID=yuki-desktop-v1
+DESKTOP_PUBLIC_URL=https://yuki-api.example.com
+DESKTOP_MAX_RUNTIME=15m
+YUKI_MASTER_KEY=<32-byte-base64>
+RUSTFS_ENDPOINT=http://rustfs:9000
+RUSTFS_BUCKET=yuki-media
 ```
 
-若工作区通过预签名 URL 导入或导出文件，请将 `RUSTFS_PUBLIC_ENDPOINT` 指向公网可达的 HTTPS 地址。
+`YUKI_MASTER_KEY` 用于包裹每个用户的备份 DEK。pause/destroy 会把经过校验的 restic 快照写入 `RUSTFS_BUCKET/desktop-backups`；master key 必须保持稳定，否则旧备份无法解密。
 
-```bash
-docker compose --profile app up -d
+如需 Xray 出网审计与动态拦截，配置公网 TLS SOCKS5 入站，并让 E2B 使用它：
+
+```env
+E2B_EGRESS_PROXY_ADDR=xray.example.com:1080
+E2B_EGRESS_PROXY_USER=<user-id>
+E2B_EGRESS_PROXY_PASS=<socks-password>
+XRAY_API_ADDR=127.0.0.1:10085
 ```
 
-用新模板 ID 重启 `api` 和 `worker`。新建工作区使用新镜像，旧实例与快照沿用创建时的网络配置。重建旧实例前请先导出需要保留的文件。
+`docker compose --profile app up -d` 会重启 API 与 worker 并加载新配置。
 
-`audit-sink` 中的 Xray 集成仍可处理经过 Xray 的流量。已有部署如果依赖 Xray 动态拦截和流量审计，需先把这些控制迁移到宿主机出口，再切换到新模板。
+#### 5.3 可选的轻量 JavaScript 沙箱
 
-#### 5.4 可选的轻量 JavaScript 沙箱
-
-可选的 `yuki-js-worker` 在隔离的 Deno/V8 子进程中运行 JavaScript ES 模块。用 `export default` 返回 JSON 结果，用 `console.log` 记录日志。支持标准 `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder`，以及 `node:crypto`、`node:buffer`、`node:util`、`node:url` 和 `node:zlib`。
+可选的 `yuki-js-worker` 在宿主 **gVisor `runsc`** 下运行隔离的 Deno/V8 子进程。启用 `js` profile 前，先用 `infra/gvisor/install-runsc.sh` 安装并注册固定版本的 `runsc`。用 `export default` 返回 JSON 结果，用 `console.log` 记录日志。支持标准 `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder`，以及 `node:crypto`、`node:buffer`、`node:util`、`node:url` 和 `node:zlib`。
 
 镜像内置 `lodash`、`date-fns`、`decimal.js`、`fast-xml-parser`、`papaparse`、`semver`、`smol-toml`、`yaml` 和 `zod`，按包名导入即可。模块离线加载，脚本无法访问网络、宿主文件或环境变量，也无法启动子进程。
 
@@ -257,7 +241,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [管理后台设计规范](docs/admin/frontend-guidelines.md)
 - [REST 接口规范](docs/api/openapi.yaml) · [WebSocket 事件协议](docs/api/ws-events.yaml)
 - [技术架构设计](docs/backend-architecture.md)
-- [沙箱部署说明](docs/sandbox-setup.md)
+- [E2B 沙箱重构计划](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

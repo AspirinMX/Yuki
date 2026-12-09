@@ -14,7 +14,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
@@ -25,7 +24,6 @@ type RoutesDeps struct {
 	Agent          *agent.Engine
 	CoreMemory     *core.Service
 	Episodic       *episodic.Service
-	Sandbox        *sandbox.Service
 	Desktop        *desktop.Service
 	Audit          *audit.Service
 	Risk           *risk.Service
@@ -47,7 +45,6 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic}
-	sbxh := &sandboxHandler{svc: deps.Sandbox}
 	dh := &desktopHandler{svc: deps.Desktop}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
@@ -142,13 +139,6 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.POST("/desktop/start", dh.start)
 			activeAssistant.POST("/desktop/pause", dh.pause)
 			activeAssistant.POST("/desktop/destroy", dh.destroy)
-		}
-
-		// Legacy sandbox management (removed with the CubeSandbox cutover).
-		if deps.Sandbox != nil {
-			activeAssistant.GET("/sandbox", sbxh.getStatus)
-			activeAssistant.POST("/sandbox/pause", sbxh.pause)
-			activeAssistant.POST("/sandbox/reset", sbxh.reset)
 		}
 
 		authed.GET("/runs/:run_id", agh.getRun)

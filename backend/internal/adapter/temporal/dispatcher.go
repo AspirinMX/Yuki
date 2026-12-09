@@ -15,7 +15,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 // Dispatcher implements chat.LoopDispatcher, chat.ScheduleManager, and delivery/temporal.LoopSignaler
@@ -222,8 +221,8 @@ func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval t
 	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, 2*time.Minute, true)
 }
 
-func (d *Dispatcher) EnsureSandboxSweepSchedule(ctx context.Context) error {
-	return d.ensurePeriodicSchedule(ctx, "yuki-sandbox-sweep", "sandbox-sweep", sandbox.SweepWorkflowName, 30*time.Second, 0, false)
+func (d *Dispatcher) EnsureDesktopSweepSchedule(ctx context.Context) error {
+	return d.ensurePeriodicSchedule(ctx, "yuki-desktop-sweep", "desktop-sweep", "DesktopSweepWorkflow", 30*time.Second, 0, false)
 }
 
 func (d *Dispatcher) EnsureMediaUploadSweepSchedule(ctx context.Context) error {

@@ -1,6 +1,6 @@
 # E2B 桌面沙箱重构计划
 
-> 状态：镜像与 E2B Cloud 已验证，待实施
+> 状态：核心实现完成；E2B Cloud、restic 备份、noVNC Gateway 与 App 入口已联调。Xray BYOP 与宿主 runsc 需在生产环境完成运行时验收。
 > 日期：2026-12-10
 > 影响：破坏性变更。删除 CubeSandbox 与旧 sandbox 实现，不保留兼容层。当前无已部署沙箱实例，不做数据迁移。
 
@@ -330,6 +330,8 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
 当前计划采用按用户预置账号；审计粒度到用户。若需要按沙箱归因，再加前置代理，不在首期实现。
 
+当前代码从 `E2B_EGRESS_PROXY_USER/PASS` 读取一组账号，适合单用户/内测；多用户生产部署必须为每个用户生成 Xray 账号，或部署带用户鉴权的薄 SOCKS 前置，否则审计只能到服务级。
+
 ### 8.4 限制
 
 - E2B BYOP 只代理 TCP；DNS、QUIC/HTTP3、WebRTC UDP 不走 Xray。
@@ -500,13 +502,13 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 ## 14. 实施顺序
 
 1. 构建 sandbox/e2b 镜像；在 E2B Cloud 验证 XFCE/Chrome/noVNC。（已完成）
-2. 实现 adapter/e2b + core/desktop 生命周期与备份。
-3. 实现 desktopgateway（ticket、E2B token、WSS）。
-4. 接入 Xray BYOP SOCKS5，保留 audit-sink，删除 TPROXY。
-5. 接入 App 桌面 viewer；完成 cookie/pause/destroy 验收。
-6. 宿主安装 runsc；JS Worker 切 runtime: runsc 并跑兼容测试。
-7. 删除 CubeSandbox/旧 sandbox 代码、配置、文档。
-8. 更新 README、.env.example、架构文档、OpenAPI/WS 契约。
+2. 实现 adapter/e2b + core/desktop 生命周期与备份。（已完成）
+3. 实现 desktopgateway（ticket、E2B token、WSS）。（已完成）
+4. 接入 Xray BYOP SOCKS5，保留 audit-sink，删除 TPROXY。（配置已完成，生产 Xray 运行时待验收）
+5. 接入 App 桌面 viewer；完成 cookie/pause/destroy 验收。（已完成）
+6. 宿主安装 runsc；JS Worker 切 runtime: runsc 并跑兼容测试。（Compose/安装脚本已完成，宿主运行时待验收）
+7. 删除 CubeSandbox/旧 sandbox 代码、配置、文档。（已完成）
+8. 更新 README、.env.example、架构文档、OpenAPI/WS 契约。（已完成）
 
 ## 15. 验收命令（草案）
 

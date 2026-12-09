@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +26,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/visionimage"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/sandboxd"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -157,9 +158,7 @@ func TestMultipartUploadAndOriginalImport(t *testing.T) {
 			link, digest, _, size, err := svc.PrepareSandboxImport(ctx, owner, aid)
 			require.NoError(t, err)
 			workspace := t.TempDir()
-			imported, err := sandboxd.NewFileManager(workspace).ImportFile(ctx, sandboxd.ImportFileRequest{
-				DownloadURL: link, ExpectedSHA256: digest, ExpectedSize: &size, TargetPath: "raw.png",
-			})
+			imported, err := importSandboxFile(link, filepath.Join(workspace, "raw.png"), digest, &size)
 			require.NoError(t, err)
 			require.Equal(t, int64(original.Len()), imported.SizeBytes)
 			data, err := os.ReadFile(workspace + "/raw.png")
@@ -203,13 +202,46 @@ func TestMultipartUploadAndOriginalImport(t *testing.T) {
 		require.Error(t, err)
 		link, _, _, size, err := svc.PrepareSandboxImport(ctx, owner, aid)
 		require.NoError(t, err)
-		imported, err := sandboxd.NewFileManager(t.TempDir()).ImportFile(ctx, sandboxd.ImportFileRequest{
-			DownloadURL: link, ExpectedSize: &size, TargetPath: "raw.bin",
-		})
+		imported, err := importSandboxFile(link, filepath.Join(t.TempDir(), "raw.bin"), "", &size)
 		require.NoError(t, err)
 		require.Equal(t, size, imported.SizeBytes)
 		require.Equal(t, hex.EncodeToString(digest.Sum(nil)), imported.SHA256)
 	})
+}
+
+type importedFile struct {
+	SizeBytes int64
+	SHA256    string
+}
+
+func importSandboxFile(rawURL, target, expectedSHA string, expectedSize *int64) (importedFile, error) {
+	resp, err := http.Get(rawURL)
+	if err != nil {
+		return importedFile{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return importedFile{}, fmt.Errorf("download %s: status %d", rawURL, resp.StatusCode)
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return importedFile{}, err
+	}
+	if expectedSize != nil && int64(len(data)) != *expectedSize {
+		return importedFile{}, fmt.Errorf("size %d != expected %d", len(data), *expectedSize)
+	}
+	sum := sha256.Sum256(data)
+	digest := hex.EncodeToString(sum[:])
+	if expectedSHA != "" && digest != expectedSHA {
+		return importedFile{}, fmt.Errorf("sha256 mismatch")
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return importedFile{}, err
+	}
+	if err := os.WriteFile(target, data, 0o644); err != nil {
+		return importedFile{}, err
+	}
+	return importedFile{SizeBytes: int64(len(data)), SHA256: digest}, nil
 }
 
 func putPart(t *testing.T, signed media.SignedPart, data []byte) int {

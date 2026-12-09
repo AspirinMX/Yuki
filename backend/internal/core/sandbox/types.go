@@ -1,43 +1,6 @@
 package sandbox
 
-import (
-	"time"
-
-	"github.com/google/uuid"
-)
-
-const (
-	StatusCold    = "cold"
-	StatusRunning = "running"
-	StatusPaused  = "paused"
-
-	ProviderCubeSandbox = "cubesandbox"
-	SweepWorkflowName   = "SandboxSweepWorkflow"
-)
-
-// Instance represents one per-assistant cloud sandbox lifecycle record in assistant_sandboxes.
-type Instance struct {
-	ID                 uuid.UUID  `json:"id"`
-	UserID             uuid.UUID  `json:"user_id"`
-	AssistantID        uuid.UUID  `json:"assistant_id"`
-	Provider           string     `json:"provider"`
-	ExternalSandboxID  string     `json:"external_sandbox_id,omitempty"`
-	SnapshotID         string     `json:"snapshot_id,omitempty"`
-	TemplateID         string     `json:"template_id"`
-	Status             string     `json:"status"` // cold | running | paused
-	AuthTokenEnc       string     `json:"-"`      // AES-256-GCM encrypted per-sandbox random bearer token
-	IdleTimeoutSec     int        `json:"idle_timeout_sec"`
-	ProviderTimeoutSec int        `json:"-"` // Zero on instances created before Yuki managed the provider timeout.
-	LastActiveAt       *time.Time `json:"last_active_at,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-}
-
-// GuestTarget identifies a live CubeSandbox microVM and its decrypted Bearer token for yuki-sandboxd calls.
-type GuestTarget struct {
-	ExternalSandboxID string
-	AuthToken         string
-}
+import "github.com/google/uuid"
 
 // ShellOpenResult returns a newly opened reusable PTY shell session.
 type ShellOpenResult struct {

@@ -5,14 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/adapter/creditllm"
-	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
-	"github.com/AspirinMX/yuki/internal/adapter/e2b"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
@@ -20,7 +16,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/push"
 	"github.com/AspirinMX/yuki/internal/adapter/redis"
-	"github.com/AspirinMX/yuki/internal/adapter/restic"
 	"github.com/AspirinMX/yuki/internal/adapter/rustfs"
 	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
 	"github.com/AspirinMX/yuki/internal/adapter/temporal"
@@ -32,13 +27,11 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
 	"github.com/AspirinMX/yuki/internal/core/credit"
-	"github.com/AspirinMX/yuki/internal/core/desktop"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/risk"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/delivery/desktopgateway"
 	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
 	"github.com/AspirinMX/yuki/internal/delivery/ws"
@@ -145,7 +138,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	coreRepo := postgres.NewCoreMemoryRepository(db)
 	episodicRepo := postgres.NewEpisodicRepository(db)
 	summaryRepo := postgres.NewSummaryRepository(db)
-	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
 	auditRepo := postgres.NewAuditRepository(db)
@@ -170,41 +162,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)
 
-	desktopRepo := postgres.NewDesktopRepository(db)
-	var desktopSvc *desktop.Service
+	desktopSvc := buildDesktopService(cfg, db, creditSvc, logger)
 	var desktopGateway gin.HandlerFunc
-	if strings.TrimSpace(cfg.E2BAPIKey) != "" {
-		e2bClient := e2b.New(e2b.Config{
-			APIURL:     cfg.E2BAPIURL,
-			SandboxURL: cfg.E2BSandboxURL,
-			APIKey:     cfg.E2BAPIKey,
-			Domain:     cfg.E2BDomain,
-		})
-		backupManager := restic.New(restic.Config{
-			Binary:    cfg.ResticBinary,
-			Endpoint:  cfg.RustFSEndpoint,
-			Bucket:    cfg.RustFSBucket,
-			AccessKey: cfg.RustFSAccessKey,
-			SecretKey: cfg.RustFSSecretKey,
-			Region:    cfg.RustFSRegion,
-			Prefix:    cfg.DesktopBackupPrefix,
-			CacheDir:  cfg.DesktopBackupCacheDir,
-		})
-		var egress *desktop.ProxySpec
-		if strings.TrimSpace(cfg.E2BEgressProxyAddr) != "" {
-			egress = &desktop.ProxySpec{Address: cfg.E2BEgressProxyAddr, Username: cfg.E2BEgressProxyUser, Password: cfg.E2BEgressProxyPass}
-		}
-		desktopSvc = desktop.NewService(desktopRepo, e2b.NewDesktopProvider(e2bClient), backupManager, creditSvc, desktop.Config{
-			TemplateID:      cfg.DesktopTemplateID,
-			MaxRuntime:      cfg.DesktopMaxRuntime,
-			CPUCount:        2,
-			MemoryMB:        4096,
-			PausedRetention: 30 * 24 * time.Hour,
-			ViewerBaseURL:   cfg.DesktopPublicURL,
-			SecretKey:       cfg.EncryptionKey,
-			MasterKey:       cfg.YukiMasterKey,
-			EgressProxy:     egress,
-		})
+	if desktopSvc != nil {
 		desktopGateway = desktopgateway.New(desktopSvc, logger).Handle
 	}
 
@@ -229,18 +189,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}
 	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
 	summarySvc := summary.NewService(summaryRepo, smIndex, embedClient)
-
-	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
-		APIURL:     cfg.CubeSandboxAPIURL,
-		ProxyURL:   cfg.CubeSandboxProxyURL,
-		APIKey:     cfg.CubeSandboxAPIKey,
-		DaemonPort: cfg.SandboxDaemonPort,
-	})
-	sandboxSvc := sandbox.NewService(sandboxRepo, cubeClient, cubeClient, mediaSvc, sandbox.Config{
-		TemplateID:     cfg.CubeSandboxTemplateID,
-		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
-		EncryptionKey:  cfg.EncryptionKey,
-	}).WithAudit(auditSvc).WithUsageRecorder(creditSvc)
 
 	var jsWorker *jsworker.Client
 	var codeExecSvc *codeexec.Service
@@ -276,8 +224,10 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}
 	agentTools = append(agentTools, tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, summarySvc, mediaSvc)...)
-	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
-	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
+	if desktopSvc != nil {
+		agentTools = append(agentTools, tools.NewSandboxTools(desktopSvc)...)
+		agentTools = append(agentTools, tools.NewBrowserTool(desktopSvc))
+	}
 	if codeExecSvc != nil {
 		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
 	}
@@ -336,7 +286,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Agent:          agentEngine,
 		CoreMemory:     coreSvc,
 		Episodic:       episodicSvc,
-		Sandbox:        sandboxSvc,
 		Desktop:        desktopSvc,
 		Audit:          auditSvc,
 		Risk:           riskSvc,

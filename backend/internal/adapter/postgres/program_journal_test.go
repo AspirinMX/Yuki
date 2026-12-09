@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
@@ -15,7 +16,28 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
+	"github.com/AspirinMX/yuki/pkg/id"
 )
+
+func sandboxTestDB(t *testing.T) (*postgres.DB, uuid.UUID, uuid.UUID) {
+	t.Helper()
+	dsn := os.Getenv("YUKI_TEST_POSTGRES_URL")
+	if dsn == "" {
+		t.Skip("set YUKI_TEST_POSTGRES_URL for PostgreSQL integration coverage")
+	}
+	ctx := t.Context()
+	db, err := postgres.Open(ctx, dsn)
+	require.NoError(t, err)
+	require.NoError(t, db.Migrate(ctx, "up"))
+	t.Cleanup(db.Close)
+	userID, assistantID := id.New(), id.New()
+	_, err = db.Pool.Exec(ctx, `INSERT INTO users (id,email,username,password_hash,display_name) VALUES ($1,$2,$3,$4,$5)`, userID, userID.String()+"@test.local", "u"+userID.String(), "x", "test")
+	require.NoError(t, err)
+	_, err = db.Pool.Exec(ctx, `INSERT INTO assistants (id,user_id,name,system_prompt) VALUES ($1,$2,$3,$4)`, assistantID, userID, "test", "test")
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = db.Pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, userID) })
+	return db, userID, assistantID
+}
 
 func TestProgramStepRetriesWithoutSendingTwice(t *testing.T) {
 	const source = `

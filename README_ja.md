@@ -75,14 +75,14 @@
 ## セルフホスティングガイド
 
 > [!NOTE]
-> サーバー、PVM カーネル、CubeSandbox、テンプレート、リバースプロキシ、ファイアウォールの設定手順は、[サンドボックスのセットアップ](docs/sandbox-setup.md)を参照してください。
+> E2B デスクトップ、暗号化バックアップ、noVNC ゲートウェイ、Xray BYOP の設計は [E2B サンドボックス再設計](docs/e2b-sandbox-rearchitecture.md) を参照してください。
 
 Yuki の基本構成にはサンドボックスが不要です。必要に応じてクラウドワークスペースを追加できます。
 
 | 構成 | 利用できる機能 | 追加要件 |
 | :--- | :--- | :--- |
 | **基本構成** | 継続したチャット、長期記憶、アシスタントからの共有、リマインダー、ウェブ検索、個人用 MCP ツール | なし |
-| **基本構成 + クラウドワークスペース** | 基本機能に加えて、隔離された VM 内でのスクリプト実行、文書やデータの処理、ファイルの書き出し | KVM または PVM を利用できる CubeSandbox ホスト、8 GB 以上のメモリ、`/data/cubelet` にマウントされた空き容量 50 GB 以上の XFS ファイルシステム |
+| **基本構成 + クラウドワークスペース** | 分離デスクトップ内の Shell/ファイルツールとブラウザー | E2B Cloud API キー、RustFS バックアップ、YUKI_MASTER_KEY、任意の公開 Xray SOCKS5 |
 
 ### 1. 環境変数を設定する
 
@@ -105,7 +105,7 @@ LLM（OpenAI 互換 API）とウェブ検索（Tavily）の API キーは、`.en
 docker compose --profile app up -d
 ```
 
-このコマンドは共通サービスを起動し、GHCR からビルド済みのバックエンドと管理コンソールのイメージを取得して、データベースのマイグレーションを実行します。`yuki-migrate` が初期管理者を登録して終了した後、残りのサービスが起動します。管理コンソールは `http://localhost:3000` で利用できます。すべてのアプリケーションコンテナは Linux のホストネットワークを使うため、`.env` の `localhost` アドレスをそのまま使えます。ホスト上の CubeSandbox にも接続できます。
+このコマンドは共通サービスを起動し、GHCR からビルド済みのバックエンドと管理コンソールのイメージを取得して、データベースのマイグレーションを実行します。`yuki-migrate` が初期管理者を登録して終了した後、残りのサービスが起動します。管理コンソールは `http://localhost:3000` で利用できます。すべてのアプリケーションコンテナは Linux のホストネットワークを使うため、`.env` の `localhost` アドレスをそのまま使えます。
 
 イメージをソースからビルドする場合は、次のコマンドを実行します。
 
@@ -170,63 +170,21 @@ pnpm --dir frontend/admin start
   pnpm --dir frontend/app android
   ```
 
-### 5. クラウドワークスペースを有効にする（オプション）
+### 5. クラウドワークスペースを有効化する（任意）
 
-基本構成だけを利用する場合は、このセクションを省略できます。チャット、長期記憶、アシスタントからの共有、リマインダー、ウェブ検索、個人用 MCP ツールは基本構成で利用できます。隔離環境でのコード実行、ブラウザー操作、生成したファイルの書き出しには CubeSandbox が必要です。
+基本構成のみならこの節は不要です。E2B なしでもチャット、記憶、共有、スケジュール、Web 検索、MCP は利用できますが、Shell・ファイル・ブラウザーツールは使えません。
 
-#### 5.1 CubeSandbox を導入する
+#### 5.1 E2B デスクトップテンプレートをビルドする
 
-> サーバーの準備、PVM カーネル、XFS、CubeSandbox のインストール、テンプレート登録、Nginx、ファイアウォールについては、[サンドボックスのセットアップ](docs/sandbox-setup.md)を参照してください。
+sandbox/e2b で E2B_API_KEY を設定して build.sh を実行します。テンプレートは Ubuntu 24.04、XFCE、Chrome stable、X11VNC/noVNC、LibreOffice、fcitx5 を含み、2 vCPU / 4 GB、15 分で自動 pause します。
 
-CubeSandbox は、ハードウェアで隔離した microVM で各サンドボックスを実行します。`/dev/kvm` が利用できるホストか、**PVM** ホストカーネルを導入した x86_64 のクラウド VM が必要です。PVM は ARM64 に対応していません。PVM を使う場合は、Tencent Cloud の公式手順を参照してください。
+#### 5.2 バックエンドを設定する
 
-- [英語](https://cubesandbox.com/guide/pvm-deploy.html)
-- [簡体字中国語](https://cubesandbox.com/zh/guide/pvm-deploy.html)
+E2B_API_KEY、E2B_TEMPLATE_ID=yuki-desktop-v1、DESKTOP_PUBLIC_URL、YUKI_MASTER_KEY、RustFS を設定します。pause/destroy は検証済みの restic スナップショットを RustFS に保存します。Xray 監査を使う場合は E2B_EGRESS_PROXY_ADDR/USER/PASS と XRAY_API_ADDR を設定します。
 
-root 権限、8 GB 以上のメモリ、`/data/cubelet` にマウントされた空き容量 50 GB 以上の XFS ファイルシステムが必要です。複数のテンプレートを保持する場合は、200 GB 以上を推奨します。
+#### 5.3 任意の軽量 JavaScript サンドボックス
 
-#### 5.2 Yuki のテンプレートをビルドして登録する
-
-ベースイメージには `yuki-sandboxd`（`:49990`）、CubeSandbox の `envd`（`:49983`）、ヘッドレスブラウザーの Obscura が含まれます。リポジトリのルートでテンプレートをビルドして登録します。
-
-```bash
-docker build -f sandbox/images/base/Dockerfile \
-  -t <registry>/yuki-sandbox-base:v2 .
-docker push <registry>/yuki-sandbox-base:v2
-
-cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v2 \
-  --writable-layer-size 2G \
-  --expose-port 49983 \
-  --expose-port 49990 \
-  --probe 49983 \
-  --probe-path /health
-```
-
-コマンドが返す `template_id` を控えてください。サンドボックスは CubeSandbox の既定の IPv4 ルートと DNS 設定を使います。ゲストのファイアウォールは、プライベートアドレス、予約済みアドレス、クラウドのメタデータサービス、高リスクのポートへの通信を遮断します。
-
-#### 5.3 バックエンドとサンドボックスの外向き通信を設定する
-
-```env
-CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
-CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
-CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
-CUBESANDBOX_TEMPLATE_ID=<template-id>
-```
-
-ワークスペースで署名付き URL を使ってファイルを入出力する場合は、`RUSTFS_PUBLIC_ENDPOINT` に外部からアクセスできる HTTPS の URL を指定します。
-
-```bash
-docker compose --profile app up -d
-```
-
-新しいテンプレート ID を設定して `api` と `worker` を再起動します。新規ワークスペースでは新しいイメージが使われ、既存のインスタンスとスナップショットでは作成時のネットワーク設定が使われます。既存のインスタンスを作り直す前に、必要なファイルを書き出してください。
-
-`audit-sink` の Xray 連携は、Xray を経由する通信に対して引き続き利用できます。Xray で動的な遮断や通信の監査を行っている場合は、新しいテンプレートに切り替える前に、それらの制御をホストの外向き通信経路に移行してください。
-
-#### 5.4 軽量 JavaScript サンドボックス（オプション）
-
-`yuki-js-worker` は、隔離された Deno/V8 の子プロセスで JavaScript ES モジュールを実行します。JSON の結果は `export default` で返し、ログには `console.log` を使います。標準の `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder` に加えて、`node:crypto`、`node:buffer`、`node:util`、`node:url`、`node:zlib` を利用できます。
+`yuki-js-worker` は、ホストの **gVisor `runsc`** 上で隔離された Deno/V8 の子プロセスを実行します。`js` プロファイルを有効にする前に `infra/gvisor/install-runsc.sh` で固定版の `runsc` を登録してください。JSON の結果は `export default` で返し、ログには `console.log` を使います。標準の `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder` に加えて、`node:crypto`、`node:buffer`、`node:util`、`node:url`、`node:zlib` を利用できます。
 
 イメージには `lodash`、`date-fns`、`decimal.js`、`fast-xml-parser`、`papaparse`、`semver`、`smol-toml`、`yaml`、`zod` が含まれ、パッケージ名でインポートできます。モジュールはオフラインで読み込まれます。スクリプトからネットワーク、ホストのファイル、環境変数にアクセスしたり、子プロセスを起動したりすることはできません。
 
@@ -261,7 +219,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [管理コンソールのデザインガイドライン](docs/admin/frontend-guidelines.md)
 - [REST API 仕様](docs/api/openapi.yaml) · [WebSocket イベント仕様](docs/api/ws-events.yaml)
 - [バックエンドのアーキテクチャ](docs/backend-architecture.md)
-- [サンドボックスのセットアップ](docs/sandbox-setup.md)
+- [E2B サンドボックス再設計](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

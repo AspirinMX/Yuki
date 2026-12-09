@@ -91,14 +91,6 @@ type Config struct {
 	SummaryMaxSummaryTokens  int
 	SummaryReconcileInterval time.Duration
 
-	// CubeSandbox (KVM / PagetableVM)
-	CubeSandboxAPIURL     string
-	CubeSandboxProxyURL   string
-	CubeSandboxAPIKey     string
-	CubeSandboxTemplateID string
-	SandboxDaemonPort     int
-	SandboxIdleTimeout    time.Duration
-
 	// E2B desktop sandbox
 	DesktopMaxRuntime     time.Duration
 	DesktopPublicURL      string
@@ -234,12 +226,6 @@ func LoadConfig() (Config, error) {
 		SummaryMaxSummaryTokens:  envInt("SUMMARY_MAX_SUMMARY_TOKENS", 8192),
 		SummaryReconcileInterval: envDuration("SUMMARY_RECONCILE_INTERVAL", 30*time.Second),
 
-		CubeSandboxAPIURL:     strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
-		CubeSandboxProxyURL:   strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
-		CubeSandboxAPIKey:     envString("CUBESANDBOX_API_KEY", ""),
-		CubeSandboxTemplateID: envString("CUBESANDBOX_TEMPLATE_ID", "yuki-sandbox-base-v2"),
-		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
-		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
 		DesktopMaxRuntime:     envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
 		DesktopPublicURL:      strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
 		DesktopTemplateID:     envString("E2B_TEMPLATE_ID", "yuki-desktop-v1"),
@@ -351,9 +337,6 @@ func (c Config) Validate() error {
 	}
 	if c.SummaryReconcileInterval <= 0 {
 		return fmt.Errorf("SUMMARY_RECONCILE_INTERVAL must be positive, got %s", c.SummaryReconcileInterval)
-	}
-	if c.SandboxDaemonPort <= 0 || c.SandboxDaemonPort > 65535 {
-		return fmt.Errorf("SANDBOX_DAEMON_PORT must be valid port, got %d", c.SandboxDaemonPort)
 	}
 	if c.DesktopMaxRuntime < time.Minute || c.DesktopMaxRuntime > time.Hour {
 		return fmt.Errorf("DESKTOP_MAX_RUNTIME must be between 1m and 1h, got %s", c.DesktopMaxRuntime)

@@ -12,12 +12,12 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
 
 const (
 	defaultIdleTimeout       = 15 * time.Minute
 	maxStepsBeforeContinueAs = 80
+	DesktopSweepWorkflowName = "DesktopSweepWorkflow"
 )
 
 // Register registers the durable Codex Agent Loop workflows and activities on a Temporal Worker.
@@ -25,14 +25,14 @@ func Register(w worker.Worker, acts *Activities) {
 	w.RegisterWorkflowWithOptions(AssistantLoopWorkflow, workflow.RegisterOptions{Name: AssistantLoopWorkflowName})
 	w.RegisterWorkflowWithOptions(ScheduleTriggerWorkflow, workflow.RegisterOptions{Name: ScheduleTriggerWorkflowName})
 	w.RegisterWorkflowWithOptions(ProactiveTickWorkflow, workflow.RegisterOptions{Name: ProactiveTickWorkflowName})
-	w.RegisterWorkflowWithOptions(SandboxSweepWorkflow, workflow.RegisterOptions{Name: sandbox.SweepWorkflowName})
+	w.RegisterWorkflowWithOptions(DesktopSweepWorkflow, workflow.RegisterOptions{Name: DesktopSweepWorkflowName})
+	w.RegisterActivity(acts.SweepDesktopsActivity)
 	w.RegisterActivity(acts.StartRunActivity)
 	w.RegisterActivity(acts.ExecuteStepActivity)
 	w.RegisterActivity(acts.FinishRunActivity)
 	w.RegisterActivity(acts.CurateCoreMemoryActivity)
 	w.RegisterActivity(acts.SignalScheduleDueActivity)
 	w.RegisterActivity(acts.RunProactiveTickActivity)
-	w.RegisterActivity(acts.SweepSandboxesActivity)
 	w.RegisterWorkflowWithOptions(MediaUploadSweepWorkflow, workflow.RegisterOptions{Name: media.SweepWorkflowName})
 	w.RegisterActivity(acts.SweepMediaUploadsActivity)
 	w.RegisterWorkflowWithOptions(ResourceDeactivationWorkflow, workflow.RegisterOptions{Name: chat.DeactivationWorkflowName})
@@ -48,6 +48,15 @@ func ResourceDeactivationWorkflow(ctx workflow.Context) error {
 	return workflow.ExecuteActivity(ctx, acts.SweepDeactivationsActivity).Get(ctx, nil)
 }
 
+func DesktopSweepWorkflow(ctx workflow.Context) error {
+	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		StartToCloseTimeout: 5 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 1},
+	})
+	var acts *Activities
+	return workflow.ExecuteActivity(ctx, acts.SweepDesktopsActivity).Get(ctx, nil)
+}
+
 func MediaUploadSweepWorkflow(ctx workflow.Context) error {
 	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 5 * time.Minute,
@@ -55,15 +64,6 @@ func MediaUploadSweepWorkflow(ctx workflow.Context) error {
 	})
 	var acts *Activities
 	return workflow.ExecuteActivity(ctx, acts.SweepMediaUploadsActivity).Get(ctx, nil)
-}
-
-func SandboxSweepWorkflow(ctx workflow.Context) error {
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 5 * time.Minute,
-		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 1},
-	})
-	var acts *Activities
-	return workflow.ExecuteActivity(ctx, acts.SweepSandboxesActivity).Get(ctx, nil)
 }
 
 // ProactiveTickWorkflow is invoked by a cluster-unique Temporal Schedule to evaluate

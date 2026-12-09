@@ -71,7 +71,10 @@ func (s *DeactivationService) deactivate(ctx context.Context, job Deactivation) 
 		return s.dispatcher.PauseTemporalSchedule(ctx, job.ExternalID)
 	case "assistant":
 		stopErr := s.dispatcher.StopAssistantLoop(ctx, job.UserID, job.ResourceID)
-		pauseErr := s.sandbox.PauseDeletedAssistantSandbox(ctx, job.UserID, job.ResourceID)
+		var pauseErr error
+		if s.sandbox != nil {
+			pauseErr = s.sandbox.PauseDeletedAssistantSandbox(ctx, job.UserID, job.ResourceID)
+		}
 		return errors.Join(stopErr, pauseErr)
 	default:
 		return fmt.Errorf("unknown deactivation kind %q", job.Kind)

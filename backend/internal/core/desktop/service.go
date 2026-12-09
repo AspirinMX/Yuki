@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,6 +54,7 @@ type Service struct {
 	usage    UsageRecorder
 	cfg      Config
 	now      func() time.Time
+	sessions sync.Map
 }
 
 // NewService constructs a desktop Service.
@@ -316,6 +318,12 @@ func (s *Service) Destroy(ctx context.Context, userID, assistantID uuid.UUID) er
 		}
 		return err
 	})
+}
+
+// PauseDeletedAssistantSandbox is the chat deactivation hook. Deleting an
+// assistant destroys its desktop after the final encrypted backup.
+func (s *Service) PauseDeletedAssistantSandbox(ctx context.Context, userID, assistantID uuid.UUID) error {
+	return s.Destroy(ctx, userID, assistantID)
 }
 
 // IssueViewer creates a short-lived VNC ticket for the running desktop.

@@ -12,7 +12,7 @@ import (
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-// NewSandboxTools builds the 10 cohesive cloud sandbox tools backed by CubeSandbox + yuki-sandboxd.
+// NewSandboxTools builds the 10 cohesive tools backed by the E2B desktop sandbox.
 func NewSandboxTools(svc agent.SandboxService) []agent.Tool {
 	if svc == nil {
 		return nil

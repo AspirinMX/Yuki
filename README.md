@@ -75,14 +75,14 @@
 ## Self-Hosting Guide
 
 > [!NOTE]
-> Full server, PVM kernel, CubeSandbox, template, reverse-proxy and firewall setup: [Sandbox setup](docs/sandbox-setup.md).
+> E2B desktop, encrypted backups, noVNC gateway and Xray BYOP design: [E2B sandbox rearchitecture](docs/e2b-sandbox-rearchitecture.md).
 
 Yuki has two deployment modes. The core deployment needs no sandbox infrastructure; cloud workspaces are optional.
 
 | Mode | What you get | Extra requirements |
 | :--- | :--- | :--- |
 | **Core** | Endless chat, living memory, proactive sharing, schedules, web search, personal MCP tools | None |
-| **Core + cloud workspaces** | Everything above, plus script execution, document/data analysis and file export inside isolated VMs | A CubeSandbox host with KVM or PVM, 8 GB+ RAM, and 50 GB+ of XFS storage for `/data/cubelet` |
+| **Core + cloud workspaces** | Everything above, plus shell/file tools and a browser inside an isolated E2B desktop with an encrypted backup | An E2B Cloud API key; RustFS for backups; `YUKI_MASTER_KEY`; optional public Xray SOCKS5 |
 
 ### 1. Configure Environment
 
@@ -168,61 +168,45 @@ The app defaults to **`https://yuki-api.pagefault.app`**. For self-hosted instan
 
 ### 5. Enable Cloud Workspaces (Optional)
 
-Skip this section entirely for a core-only deployment. Without CubeSandbox, assistants still chat, remember, share, schedule, search the web, and call MCP tools; they just cannot run code, drive a browser, or export generated files.
+Skip this section for a core-only deployment. Without E2B, assistants still chat, remember, share, schedule, search the web, and call MCP tools; they cannot use shell, file, or browser tools.
 
-#### 5.1 Deploy CubeSandbox
-
-> See [Sandbox setup](docs/sandbox-setup.md) for the complete bare-metal-to-template walkthrough, including PVM, XFS, Nginx and firewall notes.
-
-CubeSandbox runs each sandbox in a hardware-isolated microVM and needs either a host with `/dev/kvm` or the **PVM** host kernel on an ordinary x86_64 cloud VM (PVM does not support ARM64). For the latter, follow the official Tencent Cloud PVM deployment guide:
-
-- English: <https://cubesandbox.com/guide/pvm-deploy.html>
-- 简体中文: <https://cubesandbox.com/zh/guide/pvm-deploy.html>
-
-The general requirements are root access, 8 GB+ RAM, and an XFS filesystem mounted at `/data/cubelet` with at least 50 GB free (200 GB+ recommended if you plan to keep several templates).
-
-#### 5.2 Build and Register the Yuki Template
-
-The base image bundles `yuki-sandboxd` (`:49990`), CubeSandbox's `envd` (`:49983`), and the Obscura headless browser.
+#### 5.1 Build the E2B Desktop Template
 
 ```bash
-docker build -f sandbox/images/base/Dockerfile \
-  -t <registry>/yuki-sandbox-base:v2 .
-docker push <registry>/yuki-sandbox-base:v2
-
-cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v2 \
-  --writable-layer-size 2G \
-  --expose-port 49983 \
-  --expose-port 49990 \
-  --probe 49983 \
-  --probe-path /health
+cd sandbox/e2b
+E2B_API_KEY=<your-e2b-key> ./build.sh
 ```
 
-Record the returned `template_id`. Guests use CubeSandbox's default IPv4 route and DNS configuration. The guest firewall blocks private and reserved networks, cloud metadata, and high-risk ports.
+The template is Ubuntu 24.04 + XFCE + Google Chrome stable + X11VNC/noVNC + LibreOffice + fcitx5. It is built as `yuki-desktop-v1` with 2 vCPU, 4 GB RAM, and a 15 minute auto-pause timeout.
 
-#### 5.3 Configure Backend and Sandbox Egress
+#### 5.2 Configure the Backend
 
 ```env
-CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
-CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
-CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
-CUBESANDBOX_TEMPLATE_ID=<template-id>
+E2B_API_KEY=<your-e2b-key>
+E2B_TEMPLATE_ID=yuki-desktop-v1
+DESKTOP_PUBLIC_URL=https://yuki-api.example.com
+DESKTOP_MAX_RUNTIME=15m
+YUKI_MASTER_KEY=<32-byte-base64>
+RUSTFS_ENDPOINT=http://rustfs:9000
+RUSTFS_BUCKET=yuki-media
 ```
 
-Use a publicly reachable HTTPS `RUSTFS_PUBLIC_ENDPOINT` if the workspace imports or exports files through presigned URLs.
+`YUKI_MASTER_KEY` wraps each user's backup DEK. Pause and destroy create verified restic snapshots in `RUSTFS_BUCKET/desktop-backups`; keep the master key stable or old backups become unreadable.
 
-```bash
-docker compose --profile app up -d
+For Xray egress audit and dynamic blocking, configure a public TLS SOCKS5 inbound and point E2B at it:
+
+```env
+E2B_EGRESS_PROXY_ADDR=xray.example.com:1080
+E2B_EGRESS_PROXY_USER=<user-id>
+E2B_EGRESS_PROXY_PASS=<socks-password>
+XRAY_API_ADDR=127.0.0.1:10085
 ```
 
-Restart `api` and `worker` with the new template ID. New workspaces use the new image. Existing instances and snapshots keep the networking configuration of the image they were created from, so preserve any workspace files you need before recreating an instance.
+`docker compose --profile app up -d` restarts the API and worker with the new configuration.
 
-The Xray integration in `audit-sink` remains available for traffic routed through Xray. Deployments using Xray for dynamic blocking and traffic audit need to move those controls to the host egress path before switching to the new template.
+#### 5.3 Optional Lightweight JavaScript Sandbox
 
-#### 5.4 Optional Lightweight JavaScript Sandbox
-
-The optional `yuki-js-worker` runs JavaScript ES modules in isolated Deno/V8 subprocesses. Use `export default` for the JSON result and `console.log` for logs. Standard `import`, `await`, `crypto.subtle`, `TextEncoder`, and `TextDecoder` are available, along with `node:crypto`, `node:buffer`, `node:util`, `node:url`, and `node:zlib`.
+The optional `yuki-js-worker` runs JavaScript ES modules in isolated Deno/V8 subprocesses under the host **gVisor `runsc`** runtime. Install a pinned `runsc` and register it with Docker before enabling the `js` profile (`infra/gvisor/install-runsc.sh`). Use `export default` for the JSON result and `console.log` for logs. Standard `import`, `await`, `crypto.subtle`, `TextEncoder`, and `TextDecoder` are available, along with `node:crypto`, `node:buffer`, `node:util`, `node:url`, and `node:zlib`.
 
 The image bundles `lodash`, `date-fns`, `decimal.js`, `fast-xml-parser`, `papaparse`, `semver`, `smol-toml`, `yaml`, and `zod`. Import them by package name. Module loading is offline, and scripts have no access to the network, host files, environment, or subprocesses.
 
@@ -257,7 +241,7 @@ For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo te
 - [Admin Console Guidelines](docs/admin/frontend-guidelines.md)
 - [REST API Spec](docs/api/openapi.yaml) · [WebSocket Event Protocol](docs/api/ws-events.yaml)
 - [Technical Architecture](docs/backend-architecture.md)
-- [Sandbox setup](docs/sandbox-setup.md)
+- [E2B sandbox rearchitecture](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

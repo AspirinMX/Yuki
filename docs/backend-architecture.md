@@ -88,8 +88,7 @@ yuki/
 │   │   └── ws-events.yaml           # Client WebSocket 事件协议
 │   ├── admin/frontend-guidelines.md # 管理后台设计规范
 │   ├── app/design-and-guidelines.md # 客户端产品与设计规范
-│   ├── e2b-sandbox-rearchitecture.md # E2B 桌面沙箱重构计划
-│   └── sandbox-setup.md             # 旧 CubeSandbox 部署说明（已废弃）
+│   └── e2b-sandbox-rearchitecture.md # E2B 桌面沙箱重构计划
 └── backend/
     ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/
@@ -643,7 +642,7 @@ CREATE TABLE assistant_schedules (
 ### 业务删除与外部资源停用
 
 - 业务删除仅写入删除标记。活跃列表、详情、编辑、搜索及助手运行路径过滤这些记录。删除助手会隐藏其聊天与运行历史，并标记其记忆、摘要和调度。核心记忆条目沿用 `is_deleted`，同名重建创建新 ID。
-- 助手与定时任务的待停用状态与删除标记在同一事务提交。调度触发和助手运行先检查有效记录。Worker 重试取消助手工作流、暂停 Temporal 调度以及将 CubeSandbox 旧实例连同快照登记为退役。显式重置会退役旧实例，下次使用时创建干净工作区。
+- 助手与定时任务的待停用状态与删除标记在同一事务提交。调度触发和助手运行先检查有效记录。Worker 重试取消助手工作流、暂停 Temporal 调度，并销毁关联的 E2B 桌面（先做最终加密备份）。显式销毁会保留备份与 wrapped DEK，供审计或后续 crypto-shred。
 - L2/L3 的数据库正文保留；L3 的 `context_summaries` / `context_summary_chunks` / `context_items` 按 `assistant_id` / `epoch` / `summary_id` 写删除标记或 `delete_by_query`，旧索引事件只合并业务字段，删除标记继续生效。删除助手时同时取消 pending summary job。RustFS 原件保持用户资产归属。未完成上传的分片、过期沙箱租约和临时文件按各自生命周期回收。
 
 ## 六、API 与实时协议设计方案

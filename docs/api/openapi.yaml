@@ -164,8 +164,8 @@ paths:
       responses: { "200": { description: Updated assistant } }
     delete:
       security: [{ bearerAuth: [] }]
-      summary: Soft-delete an assistant and deactivate its tasks and sandbox
-      description: The assistant and its history are hidden after deletion. Task and sandbox deactivation runs asynchronously.
+      summary: Soft-delete an assistant and deactivate its tasks and desktop
+      description: The assistant and its history are hidden after deletion. Task and desktop deactivation runs asynchronously.
       responses: { "204": { description: Deleted } }
   /api/v1/assistants/{id}/context:
     get:
@@ -517,7 +517,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update global system settings with reasoning_effort validation (admin)
       responses: { "200": { description: Updated settings } }
-  # ===== Episodic memory and cloud sandbox =====
+  # ===== Episodic memory and E2B desktop =====
   /api/v1/assistants/{id}/episodic-memories:
     get:
       security: [{ bearerAuth: [] }]

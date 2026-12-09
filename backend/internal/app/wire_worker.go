@@ -8,7 +8,6 @@ import (
 	sdkworker "go.temporal.io/sdk/worker"
 
 	"github.com/AspirinMX/yuki/internal/adapter/creditllm"
-	"github.com/AspirinMX/yuki/internal/adapter/cubesandbox"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
@@ -33,7 +32,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/risk"
-	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 )
 
@@ -116,7 +114,6 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	coreRepo := postgres.NewCoreMemoryRepository(db)
 	episodicRepo := postgres.NewEpisodicRepository(db)
 	summaryRepo := postgres.NewSummaryRepository(db)
-	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
 	auditRepo := postgres.NewAuditRepository(db)
@@ -139,6 +136,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	})
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)
+	desktopSvc := buildDesktopService(cfg, db, creditSvc, logger)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	coreSvc := core.NewService(coreRepo, rdb)
@@ -160,18 +158,6 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}
 	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
 	summarySvc := summary.NewService(summaryRepo, smIndex, embedClient)
-
-	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
-		APIURL:     cfg.CubeSandboxAPIURL,
-		ProxyURL:   cfg.CubeSandboxProxyURL,
-		APIKey:     cfg.CubeSandboxAPIKey,
-		DaemonPort: cfg.SandboxDaemonPort,
-	})
-	sandboxSvc := sandbox.NewService(sandboxRepo, cubeClient, cubeClient, mediaSvc, sandbox.Config{
-		TemplateID:     cfg.CubeSandboxTemplateID,
-		IdleTimeoutSec: int(cfg.SandboxIdleTimeout.Seconds()),
-		EncryptionKey:  cfg.EncryptionKey,
-	}).WithAudit(auditSvc).WithUsageRecorder(creditSvc)
 
 	var jsWorker *jsworker.Client
 	var codeExecSvc *codeexec.Service
@@ -216,8 +202,10 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	}
 	agentTools = append(agentTools, tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, summarySvc, mediaSvc)...)
-	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
-	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
+	if desktopSvc != nil {
+		agentTools = append(agentTools, tools.NewSandboxTools(desktopSvc)...)
+		agentTools = append(agentTools, tools.NewBrowserTool(desktopSvc))
+	}
 	if codeExecSvc != nil {
 		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
 	}
@@ -264,15 +252,17 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Curator:        curator,
 		Signaler:       dispatcher,
 		Proactive:      proactiveSvc,
-		Sandbox:        sandboxSvc,
+		Desktop:        desktopSvc,
 		Credit:         creditSvc,
 		Uploads:        mediaSvc,
-		Deactivations:  chat.NewDeactivationService(chatRepo, dispatcher, sandboxSvc),
+		Deactivations:  chat.NewDeactivationService(chatRepo, dispatcher, desktopSvc),
 		ScheduleSource: chatRepo,
 	})
 
-	if err := dispatcher.EnsureSandboxSweepSchedule(ctx); err != nil {
-		logger.Warn("ensure sandbox sweep temporal schedule failed; will retry on next restart", "error", err)
+	if desktopSvc != nil {
+		if err := dispatcher.EnsureDesktopSweepSchedule(ctx); err != nil {
+			logger.Warn("ensure desktop sweep temporal schedule failed; will retry on next restart", "error", err)
+		}
 	}
 
 	if err := dispatcher.EnsureMediaUploadSweepSchedule(ctx); err != nil {

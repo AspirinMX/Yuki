@@ -51,6 +51,7 @@ RUN apt-get update \
         novnc \
         websockify \
         python3 \
+        python3-websocket \
         git \
         xdg-utils \
         desktop-file-utils \
@@ -72,8 +73,8 @@ RUN curl -fsSL -o /tmp/google-chrome.deb \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY start-desktop.sh init-desktop.sh /opt/yuki/
-RUN chmod 0755 /opt/yuki/start-desktop.sh /opt/yuki/init-desktop.sh \
+COPY start-desktop.sh init-desktop.sh cdp.py /opt/yuki/
+RUN chmod 0755 /opt/yuki/start-desktop.sh /opt/yuki/init-desktop.sh /opt/yuki/cdp.py \
     && mkdir -p /home/user/.config/autostart /home/user/.config/fcitx5 /home/user/.vnc \
     && printf '%s\n' \
         '[Desktop Entry]' \

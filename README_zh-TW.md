@@ -75,14 +75,14 @@
 ## 自行部署指南
 
 > [!NOTE]
-> 伺服器、PVM 核心、CubeSandbox、沙箱範本、反向代理與防火牆的完整設定見[沙箱部署說明](docs/sandbox-setup.md)。
+> E2B 桌面、加密備份、noVNC 閘道與 Xray BYOP 的設計見 [E2B 沙箱重構計畫](docs/e2b-sandbox-rearchitecture.md)。
 
 Yuki 的核心版不需要沙箱基礎設施。你可以依需要啟用雲端工作區。
 
 | 模式 | 能力 | 額外要求 |
 | :--- | :--- | :--- |
 | **核心版** | 無限聊天、長期記憶、主動分享、定時提醒、網路搜尋、個人 MCP | 無 |
-| **核心版 + 雲端工作區** | 在此基礎上增加隔離 VM 內執行腳本、處理文件/表格與匯出成品檔案 | 支援 KVM 或 PVM 的 CubeSandbox 主機、8 GB 以上記憶體、`/data/cubelet` 需掛載 XFS 且至少 50 GB |
+| **核心版 + 雲端工作區** | 在此基礎上增加隔離桌面內的 Shell/檔案工具與瀏覽器 | E2B Cloud API key；RustFS 備份；YUKI_MASTER_KEY；可選公網 Xray SOCKS5 |
 
 ### 第一步：準備設定
 
@@ -105,7 +105,7 @@ cp .env.example .env
 docker compose --profile app up -d
 ```
 
-這個指令會啟動共用服務、從 GHCR 下載預先建置的後端與管理後台映像檔，並執行一次資料庫遷移。`yuki-migrate` 建立初始管理員後結束，其餘服務會在遷移完成後啟動。管理後台位於 `http://localhost:3000`。應用程式容器使用 Linux 的 host 網路，因此可直接使用 `.env` 裡的 `localhost` 位址，也能連線至主機上的 CubeSandbox。
+這個指令會啟動共用服務、從 GHCR 下載預先建置的後端與管理後台映像檔，並執行一次資料庫遷移。`yuki-migrate` 建立初始管理員後結束，其餘服務會在遷移完成後啟動。管理後台位於 `http://localhost:3000`。應用程式容器使用 Linux 的 host 網路，因此可直接使用 `.env` 裡的 `localhost` 位址。
 
 如需從原始碼建置映像檔：
 
@@ -170,61 +170,19 @@ App 預設連線至 **`https://yuki-api.pagefault.app`**。你可以直接在 Ap
 
 在支援多語言的 Android APK 中，App 預設會跟隨系統語言。如果系統的偏好語言皆不受支援，App 會顯示英文。前往 **我的 → 偏好設定 → 語言**，即可選擇 **繁體中文**。Android 13 以上會開啟系統的 App 語言設定，Android 12 可在 App 內切換。
 
-### 第五步：啟用雲端工作區（選用）
+### 第五步：開啟雲端工作區（可選）
 
-只使用核心版時，可以跳過本節。核心版包含聊天、長期記憶、主動分享、定時提醒、網路搜尋與個人 MCP。若要在隔離環境執行程式碼、操作瀏覽器或匯出產生的檔案，請部署 CubeSandbox。
+純核心版可跳過本節。沒有 E2B 時，聊天、記憶、主動分享、排程、網路搜尋與 MCP 仍正常；只是助手不能使用 Shell、檔案與瀏覽器工具。
 
-#### 5.1 部署 CubeSandbox
+#### 5.1 建置 E2B 桌面範本
 
-> 從裸機、PVM 核心、XFS、CubeSandbox 安裝到範本註冊、Nginx 和防火牆的完整步驟與注意事項，見 [沙箱部署說明](docs/sandbox-setup.md)。
+在 sandbox/e2b 目錄執行 build.sh，設定 E2B_API_KEY。範本包含 Ubuntu 24.04、XFCE、Chrome stable、X11VNC/noVNC、LibreOffice 與 fcitx5，規格 2 vCPU / 4 GB，單次執行 15 分鐘後自動 pause。
 
-CubeSandbox 用硬體隔離的 microVM 執行每個沙箱，需要宿主機有 `/dev/kvm`，或在普通 x86_64 雲伺服器上安裝 **PVM** 宿主核心（PVM 不支援 ARM64）。使用 PVM 時請參考騰訊雲官方部署文件：
+#### 5.2 設定後端
 
-- 簡體中文：<https://cubesandbox.com/zh/guide/pvm-deploy.html>
-- English: <https://cubesandbox.com/guide/pvm-deploy.html>
+設定 E2B_API_KEY、E2B_TEMPLATE_ID=yuki-desktop-v1、DESKTOP_PUBLIC_URL、YUKI_MASTER_KEY 與 RustFS。pause/destroy 會把校驗過的 restic 快照寫入 RustFS；master key 必須保持穩定。若需要 Xray 審計，設定 E2B_EGRESS_PROXY_ADDR/USER/PASS 與 XRAY_API_ADDR。
 
-通用要求：root 權限、8 GB 以上記憶體、`/data/cubelet` 掛載 XFS 且至少 50 GB 可用空間（計劃保留多個範本時建議 200 GB 以上）。
-
-#### 5.2 建置並註冊 Yuki 範本
-
-基礎映像檔內建 `yuki-sandboxd`（`:49990`）、CubeSandbox 的 `envd`（`:49983`）和 Obscura 無頭瀏覽器。在儲存庫根目錄建置並註冊範本。
-
-```bash
-docker build -f sandbox/images/base/Dockerfile \
-  -t <registry>/yuki-sandbox-base:v2 .
-docker push <registry>/yuki-sandbox-base:v2
-
-cubemastercli tpl create-from-image \
-  --image <registry>/yuki-sandbox-base:v2 \
-  --writable-layer-size 2G \
-  --expose-port 49983 \
-  --expose-port 49990 \
-  --probe 49983 \
-  --probe-path /health
-```
-
-記下指令傳回的 `template_id`。沙箱使用 CubeSandbox 提供的預設 IPv4 路由和 DNS。客體防火牆會封鎖前往私有網路、保留位址、雲端中繼資料服務和高風險連接埠的流量。
-
-#### 5.3 設定後端與沙箱出網
-
-```env
-CUBESANDBOX_API_URL=http://<cubesandbox-api>:3000
-CUBESANDBOX_PROXY_URL=http://<cubesandbox-proxy>:8088
-CUBESANDBOX_API_KEY=<your-cubesandbox-api-key>
-CUBESANDBOX_TEMPLATE_ID=<template-id>
-```
-
-若工作區透過預先簽署 URL 匯入或匯出檔案，請將 `RUSTFS_PUBLIC_ENDPOINT` 指向公網可達的 HTTPS 位址。
-
-```bash
-docker compose --profile app up -d
-```
-
-用新範本 ID 重啟 `api` 和 `worker`。新建工作區使用新映像檔，舊執行個體與快照沿用建立時的網路設定。重建舊執行個體前請先匯出需要保留的檔案。
-
-`audit-sink` 中的 Xray 整合仍可處理經過 Xray 的流量。已有部署如果依賴 Xray 動態攔截和流量稽核，需先把這些控制遷移到宿主機出口，再切換到新範本。
-
-#### 5.4 選用的輕量 JavaScript 沙箱
+#### 5.3 可選的輕量 JavaScript 沙箱
 
 選用的 `yuki-js-worker` 在隔離的 Deno/V8 子行程中執行 JavaScript ES 模組。用 `export default` 傳回 JSON 結果，用 `console.log` 紀錄日誌。支援標準 `import`、`await`、`crypto.subtle`、`TextEncoder`、`TextDecoder`，以及 `node:crypto`、`node:buffer`、`node:util`、`node:url` 和 `node:zlib`。
 
@@ -261,7 +219,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [管理後台設計規範](docs/admin/frontend-guidelines.md)
 - [REST 介面規範](docs/api/openapi.yaml) · [WebSocket 事件協定](docs/api/ws-events.yaml)
 - [技術架構設計](docs/backend-architecture.md)
-- [沙箱部署說明](docs/sandbox-setup.md)
+- [E2B 沙箱重構計畫](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

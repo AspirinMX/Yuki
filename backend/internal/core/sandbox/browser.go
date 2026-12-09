@@ -1,15 +1,9 @@
 package sandbox
 
 import (
-	"context"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
-
-	"github.com/google/uuid"
-
-	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
 const (
@@ -23,11 +17,7 @@ const (
 	MaxBrowserScreenshots = 3
 	// MaxBrowserActionTimeoutMS bounds a single action.
 	MaxBrowserActionTimeoutMS = 15_000
-
-	maxBrowserScreenshotBytes = 8 * 1024 * 1024
 )
-
-var browserScreenshotPath = regexp.MustCompile(`^browser-[0-9a-f]{32}-[1-3]\.png$`)
 
 // BrowserAction is one CDP-backed browser step executed inside the sandbox.
 type BrowserAction struct {
@@ -71,11 +61,6 @@ func (r BrowserResult) HasFailure() bool {
 		}
 	}
 	return false
-}
-
-// BrowserGuest executes browser actions through the authenticated sandboxd endpoint.
-type BrowserGuest interface {
-	RunBrowser(context.Context, GuestTarget, BrowserRequest) (BrowserResult, error)
 }
 
 // Validate checks the action list before it reaches the guest.
@@ -153,58 +138,4 @@ func validateBrowserURL(raw string) error {
 		return fmt.Errorf("browser URL must not contain credentials")
 	}
 	return nil
-}
-
-// RunBrowser executes a bounded browser action list inside the assistant sandbox.
-func (s *Service) RunBrowser(ctx context.Context, userID, assistantID uuid.UUID, in BrowserRequest) (BrowserResult, error) {
-	if err := in.Validate(); err != nil {
-		return BrowserResult{}, domain.ValidationError("%s", err.Error())
-	}
-	guest, ok := s.guest.(BrowserGuest)
-	if !ok {
-		return BrowserResult{}, domain.ValidationError("sandbox browser is not configured")
-	}
-	inst, target, release, err := s.beginGuestUse(ctx, userID, assistantID)
-	if err != nil {
-		return BrowserResult{}, err
-	}
-	defer release()
-
-	out, err := guest.RunBrowser(ctx, target, in)
-	auditErr := err
-	if err == nil && out.HasFailure() {
-		auditErr = fmt.Errorf("one or more browser actions failed")
-	}
-	s.recordSandboxAudit(ctx, userID, assistantID, inst.ExternalSandboxID, "sandbox.browser", auditErr, map[string]any{
-		"action_count": len(in.Actions),
-	})
-	if err != nil {
-		return BrowserResult{}, err
-	}
-
-	paths := out.ScreenshotPaths
-	out.ScreenshotPaths = nil
-	out.Screenshots = nil
-	if len(paths) == 0 {
-		return out, nil
-	}
-	if s.media == nil {
-		return BrowserResult{}, domain.ValidationError("media service is not configured")
-	}
-	if len(paths) > MaxBrowserScreenshots {
-		return BrowserResult{}, domain.ValidationError("too many browser screenshots")
-	}
-	for _, path := range paths {
-		if !browserScreenshotPath.MatchString(path) {
-			return BrowserResult{}, domain.ValidationError("invalid browser screenshot path")
-		}
-	}
-	for _, path := range paths {
-		file, err := s.exportFile(ctx, userID, assistantID, inst, target, path, path, maxBrowserScreenshotBytes)
-		if err != nil {
-			return BrowserResult{}, err
-		}
-		out.Screenshots = append(out.Screenshots, file)
-	}
-	return out, nil
 }

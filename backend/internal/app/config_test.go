@@ -36,7 +36,6 @@ func TestLoadConfigDefaultsAndValidation(t *testing.T) {
 	require.Equal(t, 3, cfg.SummaryMaxAttempts)
 	require.Equal(t, 500, cfg.AgentSoftStepWarn)
 	require.Equal(t, 50, cfg.AgentHardStepGrace)
-	require.Equal(t, "yuki-sandbox-base-v2", cfg.CubeSandboxTemplateID)
 	require.Equal(t, 15*time.Minute, cfg.DesktopMaxRuntime)
 	require.Empty(t, cfg.XrayAPIAddr)
 
