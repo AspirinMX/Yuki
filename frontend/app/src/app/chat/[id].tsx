@@ -168,13 +168,17 @@ function ZoomableLightbox({
         await Linking.openURL(uri);
         return;
       }
-      const dir = new Directory(Paths.cache, 'yuki-lightbox');
-      if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
-      const target = new ExpoFile(dir, `yuki-image-${Date.now()}.jpg`);
-      if (target.exists) target.delete();
-      const downloaded = await ExpoFile.downloadFileAsync(uri, target, { idempotent: true });
+      let shareUri = uri;
+      if (!uri.startsWith('file://')) {
+        const dir = new Directory(Paths.cache, 'yuki-lightbox');
+        if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+        const target = new ExpoFile(dir, `yuki-image-${Date.now()}.jpg`);
+        if (target.exists) target.delete();
+        const downloaded = await ExpoFile.downloadFileAsync(uri, target, { idempotent: true });
+        shareUri = downloaded.uri;
+      }
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(downloaded.uri);
+        await Sharing.shareAsync(shareUri);
       } else {
         onNotify(t('chat.imageSaved'));
       }

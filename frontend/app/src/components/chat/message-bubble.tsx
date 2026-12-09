@@ -1,4 +1,4 @@
-import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
+import { File as ExpoFile } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
@@ -23,6 +23,11 @@ import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject, hapticSegment } from '@/lib/haptics';
 import { computeBubbleImageFrame } from '@/lib/media/image-layout';
+import {
+  downloadAndCacheMedia,
+  getCachedMediaFile,
+  getCachedMediaUri,
+} from '@/lib/storage/media-cache';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -105,10 +110,17 @@ async function fetchSignedMediaUrl(
   return task;
 }
 
-function sanitizeCacheFilename(rawName?: string): string {
-  const trimmed = rawName?.trim() || 'attachment';
-  const cleaned = trimmed.replace(/[^a-zA-Z0-9._\u4e00-\u9fff-]+/g, '_').replace(/^\.+/, '');
-  return (cleaned || 'attachment').slice(0, 80);
+function getDiskBackedMediaUrl(assetId: string): CachedMediaUrl | null {
+  const fullLocal = getCachedMediaUri(assetId, 'full');
+  const thumbLocal = getCachedMediaUri(assetId, 'thumb');
+  if (fullLocal || thumbLocal) {
+    return {
+      url: fullLocal ?? thumbLocal!,
+      thumb: thumbLocal ?? fullLocal!,
+      expiresAtMs: Number.MAX_SAFE_INTEGER,
+    };
+  }
+  return getCachedMediaUrl(assetId);
 }
 
 function RemoteImageBubble({
@@ -131,7 +143,7 @@ function RemoteImageBubble({
     loadFailed: boolean;
   }>(() => ({
     assetId,
-    urls: getCachedMediaUrl(assetId),
+    urls: getDiskBackedMediaUrl(assetId),
     loadFailed: false,
   }));
   const [reloading, setReloading] = useState(false);
@@ -146,7 +158,7 @@ function RemoteImageBubble({
   }, []);
 
   const currentUrls =
-    imageState.assetId === assetId ? imageState.urls : getCachedMediaUrl(assetId);
+    imageState.assetId === assetId ? imageState.urls : getDiskBackedMediaUrl(assetId);
   const loadFailed = imageState.assetId === assetId ? imageState.loadFailed : false;
 
   useEffect(() => {
@@ -156,6 +168,26 @@ function RemoteImageBubble({
       .then((entry) => {
         if (active) {
           setImageState({ assetId, urls: entry, loadFailed: false });
+        }
+        const remoteThumb = entry.thumb ?? entry.url;
+        if (remoteThumb) {
+          void downloadAndCacheMedia(assetId, 'thumb', remoteThumb).then((cachedFile) => {
+            if (active && cachedFile) {
+              setImageState((prev) =>
+                prev.assetId === assetId
+                  ? {
+                      assetId,
+                      urls: {
+                        url: prev.urls?.url ?? entry.url,
+                        thumb: cachedFile.uri,
+                        expiresAtMs: Number.MAX_SAFE_INTEGER,
+                      },
+                      loadFailed: false,
+                    }
+                  : prev,
+              );
+            }
+          });
         }
       })
       .catch(() => {
@@ -184,6 +216,9 @@ function RemoteImageBubble({
       .then((entry) => {
         if (!mountedRef.current) return;
         setImageState({ assetId, urls: entry, loadFailed: false });
+        if (entry.thumb ?? entry.url) {
+          void downloadAndCacheMedia(assetId, 'thumb', entry.thumb ?? entry.url);
+        }
       })
       .catch(() => {
         if (mountedRef.current) {
@@ -204,6 +239,9 @@ function RemoteImageBubble({
       .then((entry) => {
         if (!mountedRef.current) return;
         setImageState({ assetId, urls: entry, loadFailed: false });
+        if (entry.thumb ?? entry.url) {
+          void downloadAndCacheMedia(assetId, 'thumb', entry.thumb ?? entry.url);
+        }
       })
       .catch(() => {
         if (mountedRef.current) {
@@ -216,9 +254,15 @@ function RemoteImageBubble({
   }, [assetId, reloading]);
 
   const handleOpenPreview = useCallback(async () => {
+    const localFull = getCachedMediaUri(assetId, 'full');
+    if (localFull) {
+      onPreview(localFull);
+      return;
+    }
     const cached = getCachedMediaUrl(assetId);
-    if (cached) {
+    if (cached && cached.url.startsWith('http')) {
       onPreview(cached.url);
+      void downloadAndCacheMedia(assetId, 'full', cached.url);
       return;
     }
     try {
@@ -227,8 +271,14 @@ function RemoteImageBubble({
         setImageState({ assetId, urls: fresh, loadFailed: false });
       }
       onPreview(fresh.url);
+      void downloadAndCacheMedia(assetId, 'full', fresh.url);
     } catch {
-      if (currentUrls?.url) onPreview(currentUrls.url);
+      const localThumb = getCachedMediaUri(assetId, 'thumb');
+      if (localThumb) {
+        onPreview(localThumb);
+      } else if (currentUrls?.url) {
+        onPreview(currentUrls.url);
+      }
     }
   }, [assetId, onPreview, currentUrls]);
 
@@ -304,22 +354,23 @@ function FileAttachmentChip({
         return;
       }
 
-      const attachDir = new Directory(Paths.cache, 'yuki-attachments');
-      attachDir.create({ intermediates: true, idempotent: true });
-      const destFile = new ExpoFile(
-        attachDir,
-        `${assetId.slice(0, 8)}_${sanitizeCacheFilename(filename)}`,
-      );
-
-      let downloaded: ExpoFile;
-      try {
-        const entry = await fetchSignedMediaUrl(assetId);
-        downloaded = await ExpoFile.downloadFileAsync(entry.url, destFile, { idempotent: true });
-      } catch {
-        // 签名链接过期或首次拉取失败时强制刷新签名并重试一次
-        invalidateMediaUrl(assetId);
-        const fresh = await fetchSignedMediaUrl(assetId, true);
-        downloaded = await ExpoFile.downloadFileAsync(fresh.url, destFile, { idempotent: true });
+      let downloaded: ExpoFile | null = getCachedMediaFile(assetId, 'file', filename);
+      if (!downloaded) {
+        try {
+          const entry = await fetchSignedMediaUrl(assetId);
+          downloaded = await downloadAndCacheMedia(assetId, 'file', entry.url, filename);
+        } catch {
+          downloaded = null;
+        }
+        if (!downloaded) {
+          // 签名链接过期或首次拉取失败时强制刷新签名并重试一次
+          invalidateMediaUrl(assetId);
+          const fresh = await fetchSignedMediaUrl(assetId, true);
+          downloaded = await downloadAndCacheMedia(assetId, 'file', fresh.url, filename);
+        }
+      }
+      if (!downloaded) {
+        throw new Error('attachment download failed');
       }
 
       const canPreview = await downloaded

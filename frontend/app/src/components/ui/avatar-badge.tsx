@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
+import { downloadAndCacheMedia, getCachedMediaUri } from '@/lib/storage/media-cache';
 import { useAppTheme } from '@/theme/theme-provider';
 import { pickAvatarGradient } from '@/theme/tokens';
 
@@ -33,11 +34,12 @@ export function AvatarBadge({
   dotColor = '#30D158',
 }: AvatarBadgeProps) {
   const { palette } = useAppTheme();
-  const cachedUrl = assetId ? (avatarUrlCache.get(assetId)?.url ?? null) : null;
+  const diskCachedUrl = assetId ? getCachedMediaUri(assetId, 'thumb') : null;
+  const cachedUrl = diskCachedUrl || (assetId ? (avatarUrlCache.get(assetId)?.url ?? null) : null);
   const [fetched, setFetched] = useState<{ assetId: string; url: string } | null>(null);
 
   useEffect(() => {
-    if (imageUrl || !assetId) return;
+    if (imageUrl || !assetId || diskCachedUrl) return;
     const hit = avatarUrlCache.get(assetId);
     if (hit && hit.expiresAt > Date.now()) return;
     let active = true;
@@ -48,12 +50,17 @@ export function AvatarBadge({
         if (!uri) return;
         avatarUrlCache.set(assetId, { url: uri, expiresAt: Date.now() + 8 * 60 * 1000 });
         if (active) setFetched({ assetId, url: uri });
+        void downloadAndCacheMedia(assetId, 'thumb', uri).then((cachedFile) => {
+          if (active && cachedFile) {
+            setFetched({ assetId, url: cachedFile.uri });
+          }
+        });
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [assetId, imageUrl]);
+  }, [assetId, imageUrl, diskCachedUrl]);
 
   const effectiveUrl =
     imageUrl || (assetId && fetched?.assetId === assetId ? fetched.url : null) || cachedUrl;

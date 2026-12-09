@@ -24,6 +24,7 @@ import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject, hapticToggle } from '@/lib/haptics';
 import { prepareImageForUpload } from '@/lib/media/image-compress';
+import { cacheLocalFileForAsset } from '@/lib/storage/media-cache';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
@@ -147,6 +148,9 @@ export function GlassComposer({
           onProgress: (frac) => setUploadProgress(frac),
         },
       );
+      if (kind === 'image') {
+        cacheLocalFileForAsset(asset.id, 'full', uri, asset.filename || name);
+      }
       const added: PendingAttachment = {
         assetId: asset.id,
         type: kind,

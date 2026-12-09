@@ -26,6 +26,8 @@ import {
   enablePushNotifications,
   getPushEnabledPreference,
 } from '@/lib/notifications';
+import { clearMediaDiskCache, getMediaCacheStats } from '@/lib/storage/media-cache';
+import { formatByteSize } from '@/lib/storage/media-cache-utils';
 import { useAuth } from '@/stores/auth-store';
 import type { CreditAccount, InterestTopic } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
@@ -115,6 +117,9 @@ export default function ProfileScreen() {
 
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [cacheBytes, setCacheBytes] = useState(0);
+  const [clearCacheOpen, setClearCacheOpen] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
 
   const appearanceOptions: { value: ThemePreference; label: string }[] = [
     { value: 'system', label: t('common.system') },
@@ -179,11 +184,13 @@ export default function ProfileScreen() {
         yukiApi.listMCPServers().catch(() => ({ items: [] })),
         yukiApi.listAllSchedules().catch(() => ({ items: [] })),
         yukiApi.getCreditAccount().catch(() => null),
-      ]).then(([mcpRes, schedRes, creditRes]) => {
+        getMediaCacheStats().catch(() => ({ totalBytes: 0, fileCount: 0 })),
+      ]).then(([mcpRes, schedRes, creditRes, cacheStats]) => {
         if (!active) return;
         setMcpEnabledCount((mcpRes.items ?? []).filter((s) => s.enabled).length);
         setActiveSchedulesCount((schedRes.items ?? []).filter((s) => s.enabled).length);
         if (creditRes) setCreditAccount(creditRes);
+        setCacheBytes(cacheStats.totalBytes);
       });
       return () => {
         active = false;
@@ -240,6 +247,21 @@ export default function ProfileScreen() {
       showAppToast(err instanceof ApiError ? err.message : t('common.actionFailed'), 'error');
     } finally {
       setLoggingOut(false);
+    }
+  };
+
+  const handleConfirmClearCache = async () => {
+    setClearingCache(true);
+    try {
+      await clearMediaDiskCache();
+      const stats = await getMediaCacheStats().catch(() => ({ totalBytes: 0, fileCount: 0 }));
+      setCacheBytes(stats.totalBytes);
+      setClearCacheOpen(false);
+      showAppToast(t('profile.cacheCleared'), 'success');
+    } catch {
+      showAppToast(t('common.actionFailed'), 'error');
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -472,6 +494,13 @@ export default function ProfileScreen() {
             }
             onPress={() => void openLanguageSettings()}
           />
+          <SettingsLinkRow
+            icon="document"
+            badgeColor={palette.warning}
+            title={t('profile.storageCache')}
+            value={formatByteSize(cacheBytes)}
+            onPress={() => setClearCacheOpen(true)}
+          />
         </BentoCard>
       </View>
 
@@ -594,6 +623,16 @@ export default function ProfileScreen() {
           </JellyPressable>
         </View>
       </GlassModal>
+
+      <GlassConfirmModal
+        visible={clearCacheOpen}
+        title={t('profile.clearCacheTitle')}
+        message={t('profile.clearCacheMessage', { size: formatByteSize(cacheBytes) })}
+        confirmText={t('profile.clearCacheConfirm')}
+        loading={clearingCache}
+        onConfirm={() => void handleConfirmClearCache()}
+        onCancel={() => setClearCacheOpen(false)}
+      />
 
       <GlassConfirmModal
         visible={logoutOpen}
