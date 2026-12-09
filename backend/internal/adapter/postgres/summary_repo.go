@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -183,10 +184,12 @@ func (r *SummaryRepository) LoadItems(ctx context.Context, userID, assistantID u
 	var out []summary.SourceItem
 	for rows.Next() {
 		var item summary.SourceItem
+		var payload []byte
 		if err := rows.Scan(&item.ID, &item.UserID, &item.AssistantID, &item.Epoch, &item.StepNo,
-			&item.ItemType, &item.ModelName, &item.Payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
+			&item.ItemType, &item.ModelName, &payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
 			return nil, err
 		}
+		item.Payload = json.RawMessage(payload)
 		out = append(out, item)
 	}
 	return out, rows.Err()
@@ -433,10 +436,12 @@ func (r *SummaryRepository) GetItemsByIDs(ctx context.Context, userID, assistant
 	var out []summary.SourceItem
 	for rows.Next() {
 		var item summary.SourceItem
+		var payload []byte
 		if err := rows.Scan(&item.ID, &item.UserID, &item.AssistantID, &item.Epoch, &item.StepNo,
-			&item.ItemType, &item.ModelName, &item.Payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
+			&item.ItemType, &item.ModelName, &payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
 			return nil, err
 		}
+		item.Payload = json.RawMessage(payload)
 		out = append(out, item)
 	}
 	return out, rows.Err()
@@ -466,10 +471,12 @@ func (r *SummaryRepository) SearchDetailsFallback(ctx context.Context, in summar
 	var out []summary.SourceItem
 	for rows.Next() {
 		var item summary.SourceItem
+		var payload []byte
 		if err := rows.Scan(&item.ID, &item.UserID, &item.AssistantID, &item.Epoch, &item.StepNo,
-			&item.ItemType, &item.ModelName, &item.Payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
+			&item.ItemType, &item.ModelName, &payload, &item.SearchText, &item.TokenCount, &item.CreatedAt); err != nil {
 			return nil, err
 		}
+		item.Payload = json.RawMessage(payload)
 		out = append(out, item)
 	}
 	return out, rows.Err()
@@ -607,13 +614,15 @@ func (r *SummaryRepository) ScanContextItemsForReindex(ctx context.Context, user
 	batch := make([]search.OutboxEvent, 0, batchSize)
 	for rows.Next() {
 		var item summary.SourceItem
+		var payload []byte
 		var timeFrom, timeTo time.Time
 		var lang string
 		if err := rows.Scan(&item.ID, &item.UserID, &item.AssistantID, &item.Epoch, &item.StepNo,
-			&item.ItemType, &item.ModelName, &item.Payload, &item.SearchText, &item.TokenCount, &item.CreatedAt,
+			&item.ItemType, &item.ModelName, &payload, &item.SearchText, &item.TokenCount, &item.CreatedAt,
 			&timeFrom, &timeTo, &lang); err != nil {
 			return err
 		}
+		item.Payload = json.RawMessage(payload)
 		for _, c := range summary.BuildItemChunks(item) {
 			tf, tt := timeFrom, timeTo
 			batch = append(batch, search.OutboxEvent{
