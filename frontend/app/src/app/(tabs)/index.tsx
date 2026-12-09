@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -26,6 +26,7 @@ import {
 } from '@/lib/formatters/chat';
 import { hapticToggle } from '@/lib/haptics';
 import type { Assistant } from '@/lib/types/api';
+import type { MessageSearchHit } from '@/lib/storage/chat-db';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii, Typography } from '@/theme/tokens';
@@ -43,14 +44,42 @@ export default function ChatsScreen() {
     draftsByAssistant,
     activeRuns,
     refreshBootstrap,
+    searchMessages,
     upsertAssistantLocal,
     removeAssistantLocal,
   } = useChat();
 
   const [query, setQuery] = useState('');
+  const [messageHits, setMessageHits] = useState<MessageSearchHit[]>([]);
   const [menuTarget, setMenuTarget] = useState<Assistant | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Assistant | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const trimmedQuery = query.trim();
+
+  useEffect(() => {
+    if (!trimmedQuery) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      searchMessages(trimmedQuery, undefined, 40)
+        .then((hits) => {
+          if (active) setMessageHits(hits);
+        })
+        .catch(() => {
+          if (active) setMessageHits([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, searchMessages]);
+
+  const displayedMessageHits = trimmedQuery ? messageHits : [];
+  const assistantById = useMemo(
+    () => new Map(assistants.map((a) => [a.id, a])),
+    [assistants],
+  );
 
   const visibleList = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -330,6 +359,57 @@ export default function ChatsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderRow}
         ListHeaderComponent={listHeader}
+        ListFooterComponent={
+          displayedMessageHits.length > 0 ? (
+            <View style={styles.historySection}>
+              <Text style={[styles.historyHeader, { color: palette.textSecondary }]}>
+                {t('chats.searchHistoryTitle', { count: displayedMessageHits.length })}
+              </Text>
+              <View style={[styles.historyCard, { backgroundColor: palette.cardSurface }]}>
+                {displayedMessageHits.map((hit) => {
+                  const target = assistantById.get(hit.assistant_id);
+                  if (!target) return null;
+                  return (
+                    <JellyPressable
+                      key={`${hit.assistant_id}:${hit.seq}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/chat/[id]',
+                          params: { id: hit.assistant_id, jumpSeq: String(hit.seq) },
+                        })
+                      }
+                    >
+                      <View style={styles.chatRow}>
+                        <AvatarBadge
+                          name={target.name}
+                          seed={target.id}
+                          assetId={target.avatar_asset_id}
+                          size={44}
+                        />
+                        <View style={styles.chatMeta}>
+                          <View style={styles.chatTopLine}>
+                            <Text numberOfLines={1} style={[styles.chatName, { color: palette.text }]}>
+                              {target.name}
+                            </Text>
+                            <Text style={[styles.chatTime, { color: palette.textTertiary }]}>
+                              {formatRelativeTime(hit.message.created_at, t, locale)}
+                            </Text>
+                          </View>
+                          <Text
+                            numberOfLines={2}
+                            style={[styles.chatPreview, { color: palette.textSecondary }]}
+                          >
+                            {hit.snippet}
+                          </Text>
+                        </View>
+                      </View>
+                    </JellyPressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : undefined
+        }
         contentContainerStyle={{
           paddingTop: insets.top + 12,
           paddingHorizontal: 16,
@@ -344,7 +424,7 @@ export default function ChatsScreen() {
           />
         }
         ListEmptyComponent={
-          !bootstrapping ? (
+          !bootstrapping && displayedMessageHits.length === 0 ? (
             <View style={styles.emptyContent}>
               <View style={[styles.emptyIconCircle, { backgroundColor: palette.accentSoft }]}>
                 <AppIcon name="chat-filled" size={28} color={palette.accent} />
@@ -657,5 +737,18 @@ const styles = StyleSheet.create({
   sheetRowText: {
     fontSize: 15.5,
     fontWeight: '500',
+  },
+  historySection: {
+    marginTop: 18,
+    gap: 8,
+  },
+  historyHeader: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 12,
+  },
+  historyCard: {
+    borderRadius: Radii.card,
+    overflow: 'hidden',
   },
 });

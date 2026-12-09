@@ -405,6 +405,7 @@ interface MessageBubbleProps {
   nextSameSender: boolean;
   timestampLabel?: string;
   animateEnter?: boolean;
+  highlighted?: boolean;
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
   onQuickReply?: (message: Message) => void;
@@ -421,6 +422,7 @@ export const MessageBubble = memo(function MessageBubble({
   nextSameSender,
   timestampLabel,
   animateEnter = false,
+  highlighted = false,
   onPreviewImage,
   onRetry,
   onQuickReply,
@@ -663,6 +665,13 @@ export const MessageBubble = memo(function MessageBubble({
         styles.row,
         isMine ? styles.rowRight : styles.rowLeft,
         { marginTop: timestampLabel ? 16 : prevSameSender ? 3 : 10 },
+        highlighted
+          ? {
+              backgroundColor: palette.accentSoft,
+              borderRadius: Radii.control,
+              paddingVertical: 4,
+            }
+          : null,
       ]}
     >
       {timestampLabel ? (

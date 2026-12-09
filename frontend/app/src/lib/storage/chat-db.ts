@@ -3,6 +3,7 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import type { OutboxRecord } from '@/lib/chat-outbox';
+import { buildFts5Query, escapeSqlLikePattern, extractSearchSnippet } from '@/lib/chat-search';
 
 const LEGACY_CACHE_PREFIX = 'yuki_chat_cache_v1:';
 const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
@@ -27,6 +28,13 @@ export interface ChatDraft {
   updated_at: string;
 }
 
+export interface MessageSearchHit {
+  assistant_id: string;
+  seq: number;
+  message: Message;
+  snippet: string;
+}
+
 export interface HydratedChatDB {
   assistants: Assistant[];
   messagesByAssistant: Record<string, Message[]>;
@@ -37,6 +45,7 @@ export interface HydratedChatDB {
 let activeDb: SQLite.SQLiteDatabase | null = null;
 let activeUserId: string | null = null;
 let activeHexKey: string | null = null;
+let fts5Available = false;
 let legacyCleaned = false;
 let opQueue: Promise<unknown> = Promise.resolve();
 
@@ -116,6 +125,7 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       seq INTEGER NOT NULL,
       id TEXT NOT NULL,
       client_msg_id TEXT,
+      content_text TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       payload_json TEXT NOT NULL,
       PRIMARY KEY (assistant_id, seq)
@@ -147,6 +157,75 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       updated_at TEXT NOT NULL
     );
   `);
+
+  // Backward-compatible column addition for encrypted DBs created before full-text search
+  try {
+    await db.execAsync("ALTER TABLE messages ADD COLUMN content_text TEXT NOT NULL DEFAULT '';");
+  } catch {
+    // Column already exists
+  }
+
+  // Enable SQLite FTS5 virtual table when compiled with enableFTS: true
+  try {
+    await db.execAsync(
+      "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(assistant_id UNINDEXED, seq UNINDEXED, content_text, tokenize='unicode61');",
+    );
+    fts5Available = true;
+  } catch {
+    fts5Available = false;
+  }
+
+  // One-time backfill of content_text & FTS5 index for pre-existing messages
+  try {
+    const missing = await db.getAllAsync<{
+      assistant_id: string;
+      seq: number;
+      payload_json: string;
+    }>(
+      "SELECT assistant_id, seq, payload_json FROM messages WHERE content_text = '' LIMIT 2000",
+    );
+    if (missing.length > 0) {
+      await db.withTransactionAsync(async () => {
+        for (const row of missing) {
+          try {
+            const parsed = JSON.parse(row.payload_json) as Message;
+            const text = (parsed?.content_text ?? '').trim();
+            if (!text) continue;
+            await db.runAsync(
+              'UPDATE messages SET content_text = ? WHERE assistant_id = ? AND seq = ?',
+              [text, row.assistant_id, row.seq],
+            );
+            if (fts5Available) {
+              await db.runAsync(
+                'DELETE FROM messages_fts WHERE assistant_id = ? AND seq = ?',
+                [row.assistant_id, row.seq],
+              );
+              await db.runAsync(
+                'INSERT INTO messages_fts (assistant_id, seq, content_text) VALUES (?, ?, ?)',
+                [row.assistant_id, row.seq, text],
+              );
+            }
+          } catch {
+            // skip corrupt row
+          }
+        }
+      });
+    } else if (fts5Available) {
+      const ftsCount = await db.getFirstAsync<{ cnt: number }>(
+        'SELECT count(*) AS cnt FROM messages_fts',
+      );
+      const msgCount = await db.getFirstAsync<{ cnt: number }>(
+        "SELECT count(*) AS cnt FROM messages WHERE content_text != ''",
+      );
+      if ((ftsCount?.cnt ?? 0) === 0 && (msgCount?.cnt ?? 0) > 0) {
+        await db.execAsync(
+          "INSERT INTO messages_fts (assistant_id, seq, content_text) SELECT assistant_id, seq, content_text FROM messages WHERE content_text != '';",
+        );
+      }
+    }
+  } catch {
+    // ignore backfill errors
+  }
 }
 
 async function openEncryptedHandle(
@@ -370,6 +449,9 @@ export function saveAssistantsToDB(userId: string, assistants: Assistant[]): Pro
           if (!nextIds.has(row.id)) {
             await db.runAsync('DELETE FROM assistants WHERE id = ?', [row.id]);
             await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [row.id]);
+            if (fts5Available) {
+              await db.runAsync('DELETE FROM messages_fts WHERE assistant_id = ?', [row.id]);
+            }
             await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [row.id]);
             await db.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [row.id]);
           }
@@ -411,19 +493,33 @@ export function upsertMessagesToDB(
     try {
       await db.withTransactionAsync(async () => {
         for (const msg of confirmed) {
+          const text = (msg.content_text ?? '').trim();
           await db.runAsync(
             `INSERT OR REPLACE INTO messages
-              (assistant_id, seq, id, client_msg_id, created_at, payload_json)
-             VALUES (?, ?, ?, ?, ?, ?)`,
+              (assistant_id, seq, id, client_msg_id, content_text, created_at, payload_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
               assistantId,
               msg.seq,
               msg.id,
               msg.client_msg_id ?? null,
+              text,
               msg.created_at ?? new Date().toISOString(),
               JSON.stringify(msg),
             ],
           );
+          if (fts5Available) {
+            await db.runAsync(
+              'DELETE FROM messages_fts WHERE assistant_id = ? AND seq = ?',
+              [assistantId, msg.seq],
+            );
+            if (text.length > 0) {
+              await db.runAsync(
+                'INSERT INTO messages_fts (assistant_id, seq, content_text) VALUES (?, ?, ?)',
+                [assistantId, msg.seq, text],
+              );
+            }
+          }
         }
       });
     } catch {
@@ -477,6 +573,9 @@ export function deleteAssistantFromDB(userId: string, assistantId: string): Prom
     try {
       await db.withTransactionAsync(async () => {
         await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [assistantId]);
+        if (fts5Available) {
+          await db.runAsync('DELETE FROM messages_fts WHERE assistant_id = ?', [assistantId]);
+        }
         await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [assistantId]);
         await db.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [assistantId]);
         await db.runAsync('DELETE FROM assistants WHERE id = ?', [assistantId]);
@@ -573,6 +672,122 @@ export function deleteDraftFromDB(userId: string, assistantId: string): Promise<
       await activeDb.runAsync('DELETE FROM drafts WHERE assistant_id = ?', [assistantId]);
     } catch {
       // ignore draft delete failures
+    }
+  });
+}
+
+export function searchMessagesInDB(
+  userId: string,
+  rawQuery: string,
+  options?: { assistantId?: string; limit?: number },
+): Promise<MessageSearchHit[]> {
+  return enqueue(async () => {
+    const trimmed = rawQuery.trim();
+    if (!trimmed || !activeDb || activeUserId !== userId) return [];
+    const db = activeDb;
+    const limit = Math.max(1, Math.min(options?.limit ?? 50, 100));
+    const assistantId = options?.assistantId;
+    const ftsQuery = fts5Available ? buildFts5Query(trimmed) : null;
+
+    try {
+      let rows: { assistant_id: string; seq: number; payload_json: string }[] = [];
+      if (ftsQuery) {
+        try {
+          rows = assistantId
+            ? await db.getAllAsync<{ assistant_id: string; seq: number; payload_json: string }>(
+                `SELECT m.assistant_id, m.seq, m.payload_json
+                 FROM messages_fts f
+                 JOIN messages m ON m.assistant_id = f.assistant_id AND m.seq = f.seq
+                 WHERE f.content_text MATCH ? AND m.assistant_id = ?
+                 ORDER BY m.created_at DESC, m.seq DESC
+                 LIMIT ?`,
+                [ftsQuery, assistantId, limit],
+              )
+            : await db.getAllAsync<{ assistant_id: string; seq: number; payload_json: string }>(
+                `SELECT m.assistant_id, m.seq, m.payload_json
+                 FROM messages_fts f
+                 JOIN messages m ON m.assistant_id = f.assistant_id AND m.seq = f.seq
+                 WHERE f.content_text MATCH ?
+                 ORDER BY m.created_at DESC, m.seq DESC
+                 LIMIT ?`,
+                [ftsQuery, limit],
+              );
+        } catch {
+          rows = [];
+        }
+      }
+
+      if (rows.length === 0) {
+        const likePattern = `%${escapeSqlLikePattern(trimmed)}%`;
+        rows = assistantId
+          ? await db.getAllAsync<{ assistant_id: string; seq: number; payload_json: string }>(
+              `SELECT assistant_id, seq, payload_json
+               FROM messages
+               WHERE assistant_id = ? AND content_text LIKE ? ESCAPE '\\'
+               ORDER BY created_at DESC, seq DESC
+               LIMIT ?`,
+              [assistantId, likePattern, limit],
+            )
+          : await db.getAllAsync<{ assistant_id: string; seq: number; payload_json: string }>(
+              `SELECT assistant_id, seq, payload_json
+               FROM messages
+               WHERE content_text LIKE ? ESCAPE '\\'
+               ORDER BY created_at DESC, seq DESC
+               LIMIT ?`,
+              [likePattern, limit],
+            );
+      }
+
+      const hits: MessageSearchHit[] = [];
+      for (const row of rows) {
+        try {
+          const msg = JSON.parse(row.payload_json) as Message;
+          if (!msg || !msg.id || msg.seq <= 0) continue;
+          hits.push({
+            assistant_id: row.assistant_id,
+            seq: row.seq,
+            message: msg,
+            snippet: extractSearchSnippet(msg.content_text || '', trimmed),
+          });
+        } catch {
+          // skip corrupt row
+        }
+      }
+      return hits;
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function loadMessagesFromSeqInDB(
+  userId: string,
+  assistantId: string,
+  minSeq: number,
+  maxRows = 240,
+): Promise<Message[]> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !assistantId || minSeq <= 0) return [];
+    const db = activeDb;
+    try {
+      const rows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM messages WHERE assistant_id = ? AND seq >= ? ORDER BY seq ASC LIMIT ?',
+        [assistantId, Math.max(1, minSeq), maxRows],
+      );
+      const result: Message[] = [];
+      for (const row of rows) {
+        try {
+          const msg = JSON.parse(row.payload_json) as Message;
+          if (msg && msg.id && msg.seq > 0) {
+            result.push(msg);
+          }
+        } catch {
+          // skip corrupt row
+        }
+      }
+      return result;
+    } catch {
+      return [];
     }
   });
 }

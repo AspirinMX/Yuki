@@ -31,15 +31,19 @@ import {
   deleteDraftFromDB,
   deleteOutboxMessageFromDB,
   hydrateChatDB,
+  loadMessagesFromSeqInDB,
   loadMessagesPageFromDB,
   saveAssistantsToDB,
   saveDraftToDB,
   saveOutboxMessageToDB,
+  searchMessagesInDB,
   updateOutboxStatusInDB,
   upsertMessagesToDB,
   type ChatDraft,
   type DraftAttachment,
+  type MessageSearchHit,
 } from '@/lib/storage/chat-db';
+import { extractSearchSnippet } from '@/lib/chat-search';
 import type {
   Assistant,
   AssistantStatus,
@@ -65,6 +69,8 @@ interface ChatContextValue {
   activeRuns: Record<string, ActiveRunMeta>;
   refreshBootstrap: () => Promise<void>;
   loadMessages: (assistantId: string, beforeSeq?: number) => Promise<Message[]>;
+  searchMessages: (query: string, assistantId?: string, limit?: number) => Promise<MessageSearchHit[]>;
+  ensureMessageSeqLoaded: (assistantId: string, targetSeq: number) => Promise<boolean>;
   setAssistantDraft: (
     assistantId: string,
     draft: { text: string; attachments: DraftAttachment[]; replyToSeq?: number | null },
@@ -977,6 +983,93 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const searchMessages = useCallback(
+    async (query: string, assistantId?: string, limit = 50): Promise<MessageSearchHit[]> => {
+      const trimmed = query.trim();
+      if (!trimmed) return [];
+      const uid = userIdRef.current;
+
+      const byKey = new Map<string, MessageSearchHit>();
+      if (uid && localDbKeyRef.current) {
+        const dbHits = await searchMessagesInDB(uid, trimmed, { assistantId, limit });
+        for (const hit of dbHits) {
+          if (removedAssistantIds.current.has(hit.assistant_id)) continue;
+          byKey.set(`${hit.assistant_id}:${hit.seq}`, hit);
+        }
+      }
+
+      // Also scan in-memory messages (covers web platform & newly received messages before debounce flush)
+      const qLower = trimmed.toLowerCase();
+      const targetIds = assistantId ? [assistantId] : Object.keys(messagesRef.current);
+      for (const aid of targetIds) {
+        if (removedAssistantIds.current.has(aid)) continue;
+        const list = messagesRef.current[aid] ?? [];
+        for (const msg of list) {
+          if (!msg.seq || msg.seq <= 0 || msg._optimistic) continue;
+          const key = `${aid}:${Math.floor(msg.seq)}`;
+          if (byKey.has(key)) continue;
+          const text = msg.content_text ?? '';
+          if (text.toLowerCase().includes(qLower)) {
+            byKey.set(key, {
+              assistant_id: aid,
+              seq: Math.floor(msg.seq),
+              message: msg,
+              snippet: extractSearchSnippet(text, trimmed),
+            });
+          }
+        }
+      }
+
+      return Array.from(byKey.values())
+        .sort((a, b) => {
+          const tDiff = new Date(b.message.created_at).getTime() - new Date(a.message.created_at).getTime();
+          if (tDiff !== 0) return tDiff;
+          return b.seq - a.seq;
+        })
+        .slice(0, limit);
+    },
+    [],
+  );
+
+  const ensureMessageSeqLoaded = useCallback(
+    async (assistantId: string, targetSeq: number): Promise<boolean> => {
+      const seq = Math.floor(targetSeq);
+      if (!assistantId || seq <= 0) return false;
+
+      const hasSeq = (list: Message[] | undefined) =>
+        Boolean(list?.some((m) => m.seq > 0 && Math.floor(m.seq) === seq));
+
+      if (hasSeq(messagesRef.current[assistantId])) return true;
+
+      const uid = userIdRef.current;
+      if (uid && localDbKeyRef.current) {
+        const localSlice = await loadMessagesFromSeqInDB(uid, assistantId, Math.max(1, seq - 10), 240);
+        if (localSlice.length > 0) {
+          setMessagesByAssistant((prev) => ({
+            ...prev,
+            [assistantId]: mergeMessages(prev[assistantId] ?? [], localSlice),
+          }));
+          if (hasSeq(localSlice)) return true;
+        }
+      }
+
+      // Fallback: page backwards from network up to 5 pages
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const current = messagesRef.current[assistantId] ?? [];
+        if (hasSeq(current)) return true;
+        const oldest = current.find((m) => m.seq > 0);
+        const beforeSeq = oldest ? Math.floor(oldest.seq) : undefined;
+        if (beforeSeq !== undefined && beforeSeq <= seq) break;
+        const page = await loadMessages(assistantId, beforeSeq).catch(() => []);
+        if (page.length === 0) break;
+        if (hasSeq(page)) return true;
+      }
+
+      return hasSeq(messagesRef.current[assistantId]);
+    },
+    [loadMessages],
+  );
+
   const sendMessage = useCallback(
     async (assistantId: string, text: string, parts?: MessagePart[], replyToSeq?: number) => {
       const clientMsgId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
@@ -1205,6 +1298,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       activeRuns,
       refreshBootstrap,
       loadMessages,
+      searchMessages,
+      ensureMessageSeqLoaded,
       setAssistantDraft,
       clearAssistantDraft,
       sendMessage,
@@ -1226,6 +1321,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       activeRuns,
       refreshBootstrap,
       loadMessages,
+      searchMessages,
+      ensureMessageSeqLoaded,
       setAssistantDraft,
       clearAssistantDraft,
       sendMessage,

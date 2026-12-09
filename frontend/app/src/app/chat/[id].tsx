@@ -33,7 +33,7 @@ import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { LiveIsland } from '@/components/glass/live-island';
 import { AppIcon } from '@/components/ui/app-icon';
-import { AppText as Text } from '@/components/ui/app-text';
+import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
 import { useIme } from '@/components/ui/ime-provider';
 import { ApiError } from '@/lib/api/client';
@@ -45,6 +45,7 @@ import {
 } from '@/lib/formatters/chat';
 import { hapticSuccess } from '@/lib/haptics';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
+import type { MessageSearchHit } from '@/lib/storage/chat-db';
 import { useChat } from '@/stores/chat-store';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -236,8 +237,13 @@ function ZoomableLightbox({
 
 export default function ChatScreen() {
   const { t, locale } = useAppTranslation();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, jumpSeq } = useLocalSearchParams<{ id: string; jumpSeq?: string }>();
   const assistantId = Array.isArray(id) ? id[0] : id;
+  const initialJumpSeq = useMemo(() => {
+    const raw = Array.isArray(jumpSeq) ? jumpSeq[0] : jumpSeq;
+    const parsed = raw ? Number(raw) : Number.NaN;
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
+  }, [jumpSeq]);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
@@ -259,6 +265,8 @@ export default function ChatScreen() {
     draftsByAssistant,
     activeRuns,
     loadMessages,
+    searchMessages,
+    ensureMessageSeqLoaded,
     setAssistantDraft,
     clearAssistantDraft,
     sendMessage,
@@ -284,9 +292,17 @@ export default function ChatScreen() {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
   const [newlyArrivedIds, setNewlyArrivedIds] = useState<Set<string>>(() => new Set());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<MessageSearchHit[]>([]);
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [highlightedSeq, setHighlightedSeq] = useState<number | null>(null);
 
   const listRef = useRef<FlatList<Message>>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingJumpSeqRef = useRef<number | null>(null);
+  const consumedRouteJumpRef = useRef<string | null>(null);
   const hasAssistantInStoreRef = useRef(false);
   const showScrollBottomRef = useRef(false);
   const seenMaxSeqRef = useRef(0);
@@ -516,14 +532,103 @@ export default function ChatScreen() {
     setUnreadWhileScrolled(0);
   };
 
-  const handleJumpToQuote = useCallback(
-    (seq: number) => {
-      const idx = invertedMessages.findIndex((m) => m.seq > 0 && Math.floor(m.seq) === Math.floor(seq));
+  const triggerHighlight = useCallback((seq: number) => {
+    setHighlightedSeq(seq);
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = setTimeout(() => setHighlightedSeq(null), 1900);
+  }, []);
+
+  const jumpToMessageSeq = useCallback(
+    async (targetSeq: number) => {
+      if (!assistantId || targetSeq <= 0) return;
+      const seq = Math.floor(targetSeq);
+      const loaded = await ensureMessageSeqLoaded(assistantId, seq);
+      if (!loaded) {
+        showToast(t('chat.quotedUnavailable'));
+        return;
+      }
+      pendingJumpSeqRef.current = seq;
+      const idx = invertedMessages.findIndex((m) => m.seq > 0 && Math.floor(m.seq) === seq);
       if (idx >= 0) {
+        pendingJumpSeqRef.current = null;
         listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
+        triggerHighlight(seq);
       }
     },
-    [invertedMessages],
+    [assistantId, ensureMessageSeqLoaded, invertedMessages, showToast, t, triggerHighlight],
+  );
+
+  // Fulfill deferred scroll once newly loaded older messages render into invertedMessages
+  useEffect(() => {
+    const seq = pendingJumpSeqRef.current;
+    if (!seq) return;
+    const idx = invertedMessages.findIndex((m) => m.seq > 0 && Math.floor(m.seq) === seq);
+    if (idx < 0) return;
+    pendingJumpSeqRef.current = null;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
+      triggerHighlight(seq);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [invertedMessages, triggerHighlight]);
+
+  // Handle incoming jumpSeq route parameter from global message history search
+  useEffect(() => {
+    if (!assistantId || !initialJumpSeq) return;
+    const key = `${assistantId}:${initialJumpSeq}`;
+    if (consumedRouteJumpRef.current === key) return;
+    consumedRouteJumpRef.current = key;
+    let active = true;
+    ensureMessageSeqLoaded(assistantId, initialJumpSeq)
+      .then((ok) => {
+        if (!active || !ok) return;
+        pendingJumpSeqRef.current = initialJumpSeq;
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [assistantId, initialJumpSeq, ensureMessageSeqLoaded]);
+
+  // In-chat full-text search via encrypted SQLite FTS5 + CJK substring fallback
+  const trimmedSearch = searchQuery.trim();
+  useEffect(() => {
+    if (!assistantId || !searchOpen || !trimmedSearch) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      searchMessages(trimmedSearch, assistantId, 60)
+        .then((hits) => {
+          if (!active) return;
+          setSearchHits(hits);
+          setSearchIndex(0);
+          if (hits.length > 0) {
+            void jumpToMessageSeq(hits[0].seq);
+          }
+        })
+        .catch(() => {
+          if (active) setSearchHits([]);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [assistantId, searchOpen, trimmedSearch, searchMessages, jumpToMessageSeq]);
+
+  const activeSearchHits = searchOpen && trimmedSearch ? searchHits : [];
+
+  const handleStepSearch = (delta: number) => {
+    if (activeSearchHits.length === 0) return;
+    const nextIdx = (searchIndex + delta + activeSearchHits.length) % activeSearchHits.length;
+    setSearchIndex(nextIdx);
+    void jumpToMessageSeq(activeSearchHits[nextIdx].seq);
+  };
+
+  const handleJumpToQuote = useCallback(
+    (seq: number) => {
+      void jumpToMessageSeq(seq);
+    },
+    [jumpToMessageSeq],
   );
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
@@ -606,27 +711,105 @@ export default function ChatScreen() {
             </LiquidGlassSurface>
           </JellyPressable>
 
-          <JellyPressable
-            compact
-            onPress={() => {
-              if (assistantId) {
-                router.push({
-                  pathname: '/assistant/[id]/schedules',
-                  params: { id: assistantId },
+          <View style={styles.rightActions}>
+            <JellyPressable
+              compact
+              onPress={() => {
+                setSearchOpen((prev) => {
+                  const next = !prev;
+                  if (!next) {
+                    setSearchQuery('');
+                    setSearchHits([]);
+                    setSearchIndex(0);
+                  }
+                  return next;
                 });
-              }
-            }}
-          >
+              }}
+            >
+              <LiquidGlassSurface
+                variant="island"
+                radius={Radii.pill}
+                floating
+                contentStyle={styles.navCircle}
+              >
+                <AppIcon
+                  name={searchOpen ? 'close' : 'search'}
+                  size={18}
+                  color={searchOpen ? palette.accent : palette.text}
+                />
+              </LiquidGlassSurface>
+            </JellyPressable>
+
+            <JellyPressable
+              compact
+              onPress={() => {
+                if (assistantId) {
+                  router.push({
+                    pathname: '/assistant/[id]/schedules',
+                    params: { id: assistantId },
+                  });
+                }
+              }}
+            >
+              <LiquidGlassSurface
+                variant="island"
+                radius={Radii.pill}
+                floating
+                contentStyle={styles.navCircle}
+              >
+                <AppIcon name="clock" size={19} color={palette.text} />
+              </LiquidGlassSurface>
+            </JellyPressable>
+          </View>
+        </View>
+
+        {searchOpen ? (
+          <View style={styles.inChatSearchWrap}>
             <LiquidGlassSurface
               variant="island"
               radius={Radii.pill}
               floating
-              contentStyle={styles.navCircle}
+              contentStyle={styles.inChatSearchBar}
             >
-              <AppIcon name="clock" size={19} color={palette.text} />
+              <AppIcon name="search" size={16} color={palette.textTertiary} />
+              <AppTextInput
+                autoFocus
+                placeholder={t('chat.searchHistoryPlaceholder')}
+                placeholderTextColor={palette.textTertiary}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                returnKeyType="search"
+                onSubmitEditing={() => {
+                  if (activeSearchHits.length > 0) {
+                    void jumpToMessageSeq(activeSearchHits[searchIndex]?.seq ?? activeSearchHits[0].seq);
+                  }
+                }}
+                style={[styles.inChatSearchInput, { color: palette.text }]}
+              />
+              {trimmedSearch ? (
+                <Text style={[styles.inChatSearchCount, { color: palette.textSecondary }]}>
+                  {activeSearchHits.length > 0
+                    ? `${searchIndex + 1}/${activeSearchHits.length}`
+                    : t('chat.searchNoResults')}
+                </Text>
+              ) : null}
+              {activeSearchHits.length > 1 ? (
+                <View style={styles.inChatSearchNav}>
+                  <JellyPressable compact onPress={() => handleStepSearch(1)}>
+                    <View style={styles.searchStepBtn}>
+                      <AppIcon name="back" size={15} color={palette.text} />
+                    </View>
+                  </JellyPressable>
+                  <JellyPressable compact onPress={() => handleStepSearch(-1)}>
+                    <View style={styles.searchStepBtn}>
+                      <AppIcon name="chevron-right" size={15} color={palette.text} />
+                    </View>
+                  </JellyPressable>
+                </View>
+              ) : null}
             </LiquidGlassSurface>
-          </JellyPressable>
-        </View>
+          </View>
+        ) : null}
 
         <LiveIsland
           visible={islandVisible}
@@ -770,7 +953,12 @@ export default function ChatScreen() {
             keyboardShouldPersistTaps="handled"
             onScroll={handleScroll}
             scrollEventThrottle={16}
-            onScrollToIndexFailed={() => undefined}
+            onScrollToIndexFailed={(info) => {
+              listRef.current?.scrollToOffset({
+                offset: Math.max(0, info.averageItemLength * info.index),
+                animated: true,
+              });
+            }}
             onEndReached={() => void handleLoadOlder()}
             onEndReachedThreshold={0.25}
             contentContainerStyle={{
@@ -815,6 +1003,11 @@ export default function ChatScreen() {
                   nextSameSender={nextSameSender}
                   timestampLabel={timestampLabel}
                   animateEnter={Boolean(item._optimistic || newlyArrivedIds.has(item.id))}
+                  highlighted={
+                    highlightedSeq !== null &&
+                    item.seq > 0 &&
+                    Math.floor(item.seq) === highlightedSeq
+                  }
                   onPreviewImage={(url) => setPreviewUrl(url)}
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
@@ -1097,5 +1290,44 @@ const styles = StyleSheet.create({
   },
   lightboxSpinner: {
     position: 'absolute',
+  },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  inChatSearchWrap: {
+    width: '100%',
+    paddingTop: 4,
+  },
+  inChatSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 40,
+    paddingHorizontal: 14,
+  },
+  inChatSearchInput: {
+    flex: 1,
+    height: 40,
+    fontSize: 14.5,
+    paddingVertical: 0,
+    paddingHorizontal: 0,
+  },
+  inChatSearchCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    ...Typography.tabular,
+  },
+  inChatSearchNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  searchStepBtn: {
+    width: 26,
+    height: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
