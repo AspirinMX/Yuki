@@ -11,7 +11,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
-// Config aggregates all validated runtime configuration for cmd/api, cmd/worker, and cmd/migrate.
+// Config aggregates all validated runtime configuration for cmd/api, cmd/worker, cmd/summarizer, cmd/indexer, and cmd/migrate.
 type Config struct {
 	AppEnv             string
 	LogLevel           string
@@ -39,9 +39,10 @@ type Config struct {
 	RedisDB       int
 
 	// Temporal
-	TemporalAddress   string
-	TemporalNamespace string
-	TemporalTaskQueue string
+	TemporalAddress          string
+	TemporalNamespace        string
+	TemporalTaskQueue        string
+	TemporalSummaryTaskQueue string
 
 	// RustFS (S3-compatible)
 	RustFSEndpoint       string
@@ -65,6 +66,8 @@ type Config struct {
 	CuratorReasoningEffort  domain.ReasoningEffort
 	CompactModel            string
 	CompactReasoningEffort  domain.ReasoningEffort
+	SummaryModel            string
+	SummaryReasoningEffort  domain.ReasoningEffort
 	OpenAIEmbeddingModel    string
 	OpenAIEmbeddingDims     int
 
@@ -73,11 +76,19 @@ type Config struct {
 	ElasticsearchUsername string
 	ElasticsearchPassword string
 	ESEpisodicIndex       string
-	ESArchiveIndex        string
+	ESSummaryIndex        string
+	ESContextIndex        string
 	KafkaBrokers          []string
 	KafkaMemoryTopic      string
 	KafkaMemoryDLQTopic   string
 	KafkaConsumerGroup    string
+
+	// L3 epoch summary worker (independent Temporal task queue).
+	SummaryWorkerConcurrency int
+	SummaryMaxAttempts       int
+	SummaryMaxSourceTokens   int
+	SummaryMaxSummaryTokens  int
+	SummaryReconcileInterval time.Duration
 
 	// CubeSandbox (KVM / PagetableVM)
 	CubeSandboxAPIURL     string
@@ -160,9 +171,10 @@ func LoadConfig() (Config, error) {
 		RedisPassword: envString("REDIS_PASSWORD", ""),
 		RedisDB:       envInt("REDIS_DB", 0),
 
-		TemporalAddress:   envString("TEMPORAL_ADDRESS", "localhost:7233"),
-		TemporalNamespace: envString("TEMPORAL_NAMESPACE", "default"),
-		TemporalTaskQueue: envString("TEMPORAL_TASK_QUEUE", "yuki-agent-queue"),
+		TemporalAddress:          envString("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace:        envString("TEMPORAL_NAMESPACE", "default"),
+		TemporalTaskQueue:        envString("TEMPORAL_TASK_QUEUE", "yuki-agent-queue"),
+		TemporalSummaryTaskQueue: envString("TEMPORAL_SUMMARY_TASK_QUEUE", "yuki-summary-queue"),
 
 		RustFSEndpoint:       envString("RUSTFS_ENDPOINT", "http://localhost:9000"),
 		RustFSPublicEndpoint: envString("RUSTFS_PUBLIC_ENDPOINT", envString("RUSTFS_ENDPOINT", "http://localhost:9000")),
@@ -184,6 +196,8 @@ func LoadConfig() (Config, error) {
 		CuratorReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_CURATOR_REASONING_EFFORT", string(domain.ReasoningLow))),
 		CompactModel:            envString("OPENAI_COMPACT_MODEL", domain.DefaultModelName),
 		CompactReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_COMPACT_REASONING_EFFORT", string(domain.ReasoningLow))),
+		SummaryModel:            envString("OPENAI_SUMMARY_MODEL", domain.DefaultModelName),
+		SummaryReasoningEffort:  domain.ReasoningEffort(envString("OPENAI_SUMMARY_REASONING_EFFORT", string(domain.ReasoningLow))),
 		OpenAIEmbeddingModel:    envString("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
 		OpenAIEmbeddingDims:     envInt("OPENAI_EMBEDDING_DIMENSIONS", 512),
 
@@ -191,11 +205,18 @@ func LoadConfig() (Config, error) {
 		ElasticsearchUsername: envString("ELASTICSEARCH_USERNAME", ""),
 		ElasticsearchPassword: envString("ELASTICSEARCH_PASSWORD", ""),
 		ESEpisodicIndex:       envString("ELASTICSEARCH_EPISODIC_INDEX", "yuki_episodic_v1"),
-		ESArchiveIndex:        envString("ELASTICSEARCH_ARCHIVE_INDEX", "yuki_archive_v1"),
+		ESSummaryIndex:        envString("ELASTICSEARCH_SUMMARY_INDEX", "yuki_summary_chunks_v1"),
+		ESContextIndex:        envString("ELASTICSEARCH_CONTEXT_INDEX", "yuki_context_items_v1"),
 		KafkaBrokers:          envCSV("KAFKA_BROKERS", []string{"localhost:19092"}),
 		KafkaMemoryTopic:      envString("KAFKA_MEMORY_TOPIC", "yuki.memory.index.v1"),
 		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "yuki.memory.index.dlq"),
 		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "yuki-memory-indexer"),
+
+		SummaryWorkerConcurrency: envInt("SUMMARY_WORKER_CONCURRENCY", 2),
+		SummaryMaxAttempts:       envInt("SUMMARY_MAX_ATTEMPTS", 3),
+		SummaryMaxSourceTokens:   envInt("SUMMARY_MAX_SOURCE_TOKENS", 60000),
+		SummaryMaxSummaryTokens:  envInt("SUMMARY_MAX_SUMMARY_TOKENS", 8192),
+		SummaryReconcileInterval: envDuration("SUMMARY_RECONCILE_INTERVAL", 30*time.Second),
 
 		CubeSandboxAPIURL:     strings.TrimRight(envString("CUBESANDBOX_API_URL", "http://localhost:3000"), "/"),
 		CubeSandboxProxyURL:   strings.TrimRight(envString("CUBESANDBOX_PROXY_URL", "http://localhost:8088"), "/"),
@@ -265,6 +286,7 @@ func (c Config) Validate() error {
 		"OPENAI_REVIEWER_REASONING_EFFORT": c.ReviewerReasoningEffort,
 		"OPENAI_CURATOR_REASONING_EFFORT":  c.CuratorReasoningEffort,
 		"OPENAI_COMPACT_REASONING_EFFORT":  c.CompactReasoningEffort,
+		"OPENAI_SUMMARY_REASONING_EFFORT":  c.SummaryReasoningEffort,
 	} {
 		if err := eff.Validate(); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
@@ -281,6 +303,24 @@ func (c Config) Validate() error {
 	}
 	if c.OpenAIEmbeddingDims <= 0 {
 		return fmt.Errorf("OPENAI_EMBEDDING_DIMENSIONS must be positive, got %d", c.OpenAIEmbeddingDims)
+	}
+	if strings.TrimSpace(c.TemporalSummaryTaskQueue) == "" {
+		return fmt.Errorf("TEMPORAL_SUMMARY_TASK_QUEUE is required")
+	}
+	if c.SummaryWorkerConcurrency <= 0 {
+		return fmt.Errorf("SUMMARY_WORKER_CONCURRENCY must be positive, got %d", c.SummaryWorkerConcurrency)
+	}
+	if c.SummaryMaxAttempts <= 0 {
+		return fmt.Errorf("SUMMARY_MAX_ATTEMPTS must be positive, got %d", c.SummaryMaxAttempts)
+	}
+	if c.SummaryMaxSourceTokens <= 0 {
+		return fmt.Errorf("SUMMARY_MAX_SOURCE_TOKENS must be positive, got %d", c.SummaryMaxSourceTokens)
+	}
+	if c.SummaryMaxSummaryTokens <= 0 {
+		return fmt.Errorf("SUMMARY_MAX_SUMMARY_TOKENS must be positive, got %d", c.SummaryMaxSummaryTokens)
+	}
+	if c.SummaryReconcileInterval <= 0 {
+		return fmt.Errorf("SUMMARY_RECONCILE_INTERVAL must be positive, got %s", c.SummaryReconcileInterval)
 	}
 	if c.SandboxDaemonPort <= 0 || c.SandboxDaemonPort > 65535 {
 		return fmt.Errorf("SANDBOX_DAEMON_PORT must be valid port, got %d", c.SandboxDaemonPort)

@@ -4,7 +4,6 @@ import (
 	"math"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -261,24 +260,4 @@ func TestChunkTextPreservesMarkdownAndCodeFences(t *testing.T) {
 		}
 	}
 	require.True(t, foundCode)
-}
-
-func TestChunkTimelineMessagesPreservesSeqBounds(t *testing.T) {
-	now := time.Now().UTC()
-	turns := make([]search.TimelineTurn, 0, 12)
-	for i := int64(1); i <= 12; i++ {
-		turns = append(turns, search.TimelineTurn{
-			Seq:       i,
-			Role:      "user",
-			Content:   strings.Repeat("这是一段较长的技术架构讨论内容，用来验证时间线切片分段与序号边界。", 4),
-			CreatedAt: now.Add(time.Duration(i) * time.Minute),
-		})
-	}
-	chunks := search.ChunkTimelineMessages(turns, 180)
-	require.GreaterOrEqual(t, len(chunks), 2)
-	require.Equal(t, int64(1), chunks[0].SeqStart)
-	require.Equal(t, int64(12), chunks[len(chunks)-1].SeqEnd)
-	for i := 1; i < len(chunks); i++ {
-		require.Equal(t, chunks[i-1].SeqEnd+1, chunks[i].SeqStart)
-	}
 }

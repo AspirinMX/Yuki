@@ -16,7 +16,7 @@ COPY pkg ./pkg
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     case "$SERVICE" in \
-        api | worker | migrate | indexer | audit-sink) ;; \
+        api | worker | summarizer | migrate | indexer | audit-sink) ;; \
         *) echo "unsupported SERVICE: $SERVICE" >&2; exit 1 ;; \
     esac \
     && mkdir -p /out \
@@ -45,6 +45,7 @@ FROM runtime-media AS runtime-api
 FROM runtime-media AS runtime-worker
 FROM runtime-base AS runtime-migrate
 FROM runtime-base AS runtime-indexer
+FROM runtime-base AS runtime-summarizer
 FROM runtime-base AS runtime-audit-sink
 
 # ===== CI fast path: package a prebuilt static binary =====

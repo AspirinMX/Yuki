@@ -1,9 +1,7 @@
 package search
 
 import (
-	"fmt"
 	"strings"
-	"time"
 
 	"github.com/AspirinMX/yuki/pkg/tokens"
 )
@@ -13,26 +11,9 @@ const (
 	DefaultChunkOverlapTokens = 80
 )
 
-// TextChunk is one ordered chunk extracted from a document, note, or web snapshot.
+// TextChunk is one ordered chunk extracted from a context item or summary.
 type TextChunk struct {
 	Index      int
-	Content    string
-	TokenCount int
-}
-
-// TimelineTurn is one chronological message turn fed into the timeline archiver.
-type TimelineTurn struct {
-	Seq       int64
-	Role      string
-	Content   string
-	CreatedAt time.Time
-}
-
-// TimelineChunk groups contiguous dialogue turns into an archivable segment carrying seq bounds.
-type TimelineChunk struct {
-	Index      int
-	SeqStart   int64
-	SeqEnd     int64
 	Content    string
 	TokenCount int
 }
@@ -135,68 +116,12 @@ func ChunkText(text string, targetTokens, overlapTokens int) []TextChunk {
 	return chunks
 }
 
-// ChunkTimelineMessages groups consecutive messages into ~targetTokens chunks preserving seq bounds.
-func ChunkTimelineMessages(turns []TimelineTurn, targetTokens int) []TimelineChunk {
-	if len(turns) == 0 {
-		return nil
-	}
-	if targetTokens <= 0 {
-		targetTokens = DefaultChunkTargetTokens
-	}
-
-	var (
-		out      []TimelineChunk
-		curLines []string
-		curToks  int
-		seqStart int64
-		seqEnd   int64
-	)
-
-	flush := func() {
-		if len(curLines) == 0 {
-			return
-		}
-		body := strings.Join(curLines, "\n")
-		out = append(out, TimelineChunk{
-			Index:      len(out),
-			SeqStart:   seqStart,
-			SeqEnd:     seqEnd,
-			Content:    body,
-			TokenCount: tokens.EstimateText(body),
-		})
-		curLines = nil
-		curToks = 0
-		seqStart = 0
-		seqEnd = 0
-	}
-
-	for _, t := range turns {
-		text := strings.TrimSpace(t.Content)
-		if text == "" {
-			continue
-		}
-		line := fmt.Sprintf("[seq=%d %s %s]: %s", t.Seq, t.CreatedAt.UTC().Format("2006-01-02 15:04"), t.Role, text)
-		lt := tokens.EstimateText(line)
-		if curToks+lt > targetTokens && len(curLines) > 0 {
-			flush()
-		}
-		if len(curLines) == 0 {
-			seqStart = t.Seq
-		}
-		seqEnd = t.Seq
-		curLines = append(curLines, line)
-		curToks += lt
-	}
-	flush()
-	return out
-}
-
 func splitStructuralBlocks(text string) []string {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	var (
-		blocks   []string
-		cur      []string
-		inFence  bool
+		blocks  []string
+		cur     []string
+		inFence bool
 	)
 	flush := func() {
 		if len(cur) == 0 {

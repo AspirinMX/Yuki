@@ -26,14 +26,13 @@ Guidelines:
 - If a newly established fact contradicts or replaces an existing episodic memory shown in the candidate list, pass supersedes_id to replace it cleanly.
 - If nothing durable changed, make NO tool calls and conclude briefly.`
 
-// MemoryCurator inspects completed turns asynchronously, triggers deterministic L3 timeline archival,
-// and coordinates updates to L1 sectioned Core Memory and L2 episodic memory.
+// MemoryCurator inspects completed turns asynchronously and coordinates updates to
+// L1 Core Memory and L2 episodic memory. It deliberately does not touch L3.
 type MemoryCurator struct {
 	llm           LLMClient
 	chat          ChatService
 	core          CoreMemoryService
 	episodic      EpisodicMemoryService
-	archive       ArchiveMemoryService
 	tools         []Tool
 	model         string
 	effort        domain.ReasoningEffort
@@ -56,19 +55,18 @@ func NewMemoryCurator(
 		effort = domain.ReasoningLow
 	}
 	return &MemoryCurator{
-		llm:     llm,
-		chat:    chatSvc,
-		core: wm,
-		tools:   curatorTools,
-		model:   model,
-		effort:  effort,
+		llm:    llm,
+		chat:   chatSvc,
+		core:   wm,
+		tools:  curatorTools,
+		model:  model,
+		effort: effort,
 	}
 }
 
-// WithLongTermMemory enables episodic curation and deterministic timeline archival.
-func (c *MemoryCurator) WithLongTermMemory(ep EpisodicMemoryService, ar ArchiveMemoryService, extraTools ...Tool) *MemoryCurator {
+// WithLongTermMemory enables episodic curation.
+func (c *MemoryCurator) WithLongTermMemory(ep EpisodicMemoryService, extraTools ...Tool) *MemoryCurator {
 	c.episodic = ep
-	c.archive = ar
 	c.tools = append(c.tools, extraTools...)
 	return c
 }
@@ -91,11 +89,6 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 	}
 	if asst.LastSeq == 0 {
 		return nil
-	}
-
-	// 1. Deterministic post-turn L3 timeline archival (zero LLM cost, watermark-idempotent).
-	if c.archive != nil {
-		_, _ = c.archive.ArchiveTimelineRange(ctx, userID, assistantID, asst.LastSeq, 4)
 	}
 
 	fromSeq := max(int64(1), asst.LastSeq-12)

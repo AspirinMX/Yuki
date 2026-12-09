@@ -11,9 +11,9 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
@@ -108,11 +108,10 @@ type EpisodicMemoryService interface {
 	ListTopTags(ctx context.Context, userID, assistantID uuid.UUID, limit int) ([]episodic.TagCount, error)
 }
 
-// ArchiveMemoryService is the narrow L3 archive interface used by tools, Compact pre-flush, and Curator.
-type ArchiveMemoryService interface {
-	IngestTextDocument(ctx context.Context, in archive.IngestTextInput) (archive.Document, error)
-	ArchiveTimelineRange(ctx context.Context, userID, assistantID uuid.UUID, upToSeq int64, minDelta int64) (int, error)
-	Search(ctx context.Context, in archive.SearchInput) ([]archive.SearchHit, error)
+// SummaryMemoryService is the narrow L3 two-stage recall interface used by tools.
+type SummaryMemoryService interface {
+	SearchSummaries(ctx context.Context, in summary.SearchInput) (summary.SearchResult, error)
+	SearchDetails(ctx context.Context, in summary.DetailInput) (summary.DetailResult, error)
 }
 
 // BrowserService executes CDP-backed browser actions inside the assistant's microVM.

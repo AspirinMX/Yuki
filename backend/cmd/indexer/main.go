@@ -27,6 +27,7 @@ func main() {
 func run() int {
 	reindexMode := flag.Bool("reindex", false, "scan authoritative PostgreSQL tables and rebuild Elasticsearch indices")
 	userIDFlag := flag.String("user-id", "", "optional user UUID filter when running --reindex")
+	dropLegacy := flag.Bool("drop-legacy-archive", false, "delete the retired yuki_archive_v1 index before indexing")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -51,12 +52,20 @@ func run() int {
 		Username:      cfg.ElasticsearchUsername,
 		Password:      cfg.ElasticsearchPassword,
 		EpisodicIndex: cfg.ESEpisodicIndex,
-		ArchiveIndex:  cfg.ESArchiveIndex,
+		SummaryIndex:  cfg.ESSummaryIndex,
+		ContextIndex:  cfg.ESContextIndex,
 		EmbeddingDims: cfg.OpenAIEmbeddingDims,
 	})
 	if err != nil {
 		logger.Error("init elasticsearch client failed", "error", err)
 		return 1
+	}
+	if *dropLegacy {
+		if err := esClient.DeleteIndex(ctx, elasticsearch.LegacyArchiveIndex); err != nil {
+			logger.Error("drop legacy archive index failed", "error", err)
+			return 1
+		}
+		logger.Info("dropped legacy archive index", "index", elasticsearch.LegacyArchiveIndex)
 	}
 	if err := esClient.EnsureIndices(ctx); err != nil {
 		logger.Warn("ensure elasticsearch indices failed (will retry on writes)", "error", err)
@@ -86,7 +95,7 @@ func run() int {
 
 		proc := indexer.NewProcessor(embedder, esClient, nil)
 		epRepo := postgres.NewEpisodicRepository(db)
-		arRepo := postgres.NewArchiveRepository(db)
+		sumRepo := postgres.NewSummaryRepository(db)
 
 		logger.Info("starting full memory reindex from PostgreSQL to Elasticsearch")
 		if err := epRepo.ScanAllForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
@@ -95,10 +104,16 @@ func run() int {
 			logger.Error("episodic reindex failed", "error", err)
 			return 1
 		}
-		if err := arRepo.ScanChunksForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
+		if err := sumRepo.ScanSummariesForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
 			return proc.ProcessBatch(ctx, batch)
 		}); err != nil {
-			logger.Error("archive reindex failed", "error", err)
+			logger.Error("summary reindex failed", "error", err)
+			return 1
+		}
+		if err := sumRepo.ScanContextItemsForReindex(ctx, filterUID, 64, func(batch []search.OutboxEvent) error {
+			return proc.ProcessBatch(ctx, batch)
+		}); err != nil {
+			logger.Error("context item reindex failed", "error", err)
 			return 1
 		}
 		logger.Info("memory reindex completed")

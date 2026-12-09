@@ -184,7 +184,8 @@ func DecodeOutboxPayload(raw []byte) (search.OutboxEvent, error) {
 	}
 	switch ev.EventType {
 	case search.EventEpisodicUpsert, search.EventEpisodicPatchState, search.EventEpisodicDelete,
-		search.EventArchiveChunkUpsert, search.EventArchiveChunkDelete, search.EventArchiveDocDelete:
+		search.EventSummaryChunkUpsert, search.EventSummaryDelete,
+		search.EventContextChunkUpsert, search.EventContextDelete:
 		return ev, nil
 	default:
 		return search.OutboxEvent{}, fmt.Errorf("unsupported outbox event_type %q", ev.EventType)

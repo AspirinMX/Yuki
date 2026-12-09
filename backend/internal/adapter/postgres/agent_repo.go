@@ -281,7 +281,7 @@ func (r *AgentRepository) GetLatestCheckpoint(ctx context.Context, userID, assis
 func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistantID uuid.UUID, epoch int) ([]agent.ContextItem, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, assistant_id, run_id, epoch, step_no, item_type, model_name,
-		       ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at
+		       ref_message_id, ref_reminder_id, ref_tool_call_id, payload, search_text, core_rev_injected, token_count, created_at
 		FROM context_items
 		WHERE user_id = $1 AND assistant_id = $2
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3
@@ -297,7 +297,7 @@ func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistan
 		var payload []byte
 		if err := rows.Scan(
 			&ci.ID, &ci.UserID, &ci.AssistantID, &ci.RunID, &ci.Epoch, &ci.StepNo, &ci.ItemType, &ci.ModelName,
-			&ci.RefMessageID, &ci.RefReminderID, &ci.RefToolCallID, &payload, &ci.CoreRevInjected, &ci.TokenCount, &ci.CreatedAt,
+			&ci.RefMessageID, &ci.RefReminderID, &ci.RefToolCallID, &payload, &ci.SearchText, &ci.CoreRevInjected, &ci.TokenCount, &ci.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -391,9 +391,9 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 
 		for _, ci := range batch.ContextItems {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
-			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, sanitizeJSONB(ci.Payload), ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
+				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, search_text, core_rev_injected, token_count, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15)
+			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, sanitizeJSONB(ci.Payload), ci.SearchText, ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
 				return fmt.Errorf("insert context_item (%s): %w", ci.ItemType, err)
 			}
 		}
@@ -431,9 +431,9 @@ func (r *AgentRepository) SaveCompactCheckpoint(ctx context.Context, cp agent.Co
 
 		for _, ci := range retainedItems {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
-			`, ci.UserID, ci.AssistantID, ci.RunID, cp.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, []byte(ci.Payload), ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
+				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, search_text, core_rev_injected, token_count, created_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15)
+			`, ci.UserID, ci.AssistantID, ci.RunID, cp.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, []byte(ci.Payload), ci.SearchText, ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
 				return fmt.Errorf("copy retained context_item: %w", err)
 			}
 		}
@@ -443,6 +443,9 @@ func (r *AgentRepository) SaveCompactCheckpoint(ctx context.Context, cp agent.Co
 			WHERE id = $1 AND user_id = $2
 		`, cp.AssistantID, cp.UserID, cp.Epoch); err != nil {
 			return fmt.Errorf("advance assistant epoch: %w", err)
+		}
+		if err := enqueueSummaryTx(ctx, tx, cp.UserID, cp.AssistantID, cp.Epoch-1); err != nil {
+			return fmt.Errorf("enqueue epoch summary: %w", err)
 		}
 		return nil
 	})

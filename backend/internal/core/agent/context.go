@@ -36,6 +36,12 @@ You are the user's good friend.
 7. When you are completely finished with the current turn, stop calling tools and conclude internally.
 8. Attachment metadata includes asset_id for sandbox_file_import, which opens the original file. Use timeline_read to recover IDs from earlier messages. Images can also appear as visual previews.
 
+## Memory Protocol
+- Core Memory is the active hot notepad: user profile, preferences, active goals, and constraints. Use core_memory_read_all only when you need the full tree.
+- Episodic Memory is for distilled long-term facts and decisions. Use episodic_memory_search when prior context may matter.
+- L3 stores what happened in closed epochs. First call memory_summary_search to locate an epoch, then call memory_detail_search with that epoch. Never use detail search without an epoch.
+- The current epoch is not in L3. Use timeline_read for current or recently closed history that has no summary yet.
+
 `
 
 // AssembledContext holds the complete Step 1 payload ready for Step 2 reminder injection and Step 3 compact check.

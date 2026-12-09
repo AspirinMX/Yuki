@@ -119,7 +119,7 @@
 | `timeline_read` | 回看历史对话 |
 | `core_memory_create_section` / `core_memory_add_entry` / `core_memory_update_entry` / `core_memory_delete_entry` / `core_memory_read_all` | 创建核心记忆分组 / 新增核心记忆 / 更新核心记忆 / 删除核心记忆 / 读取核心记忆 |
 | `episodic_memory_search` / `episodic_memory_record` / `episodic_memory_invalidate` | 检索长期记忆 / 记录长期记忆 / 作废长期记忆 |
-| `archive_search` / `media_inspect` | 检索归档知识 / 查看图片或文档 |
+| `memory_summary_search` / `memory_detail_search` / `media_inspect` | 检索历史阶段摘要 / 检索阶段明细 / 查看图片或文档 |
 | `web_search` / `web_extract` | 联网搜索 / 抓取网页内容 |
 | `schedule_create` / `schedule_list` / `schedule_delete` | 创建定时任务 / 查看定时任务 / 删除定时任务 |
 | `sandbox_shell_open` / `sandbox_shell_exec` / `sandbox_shell_poll` / `sandbox_shell_interact` | 启动沙箱终端 / 执行终端命令 / 读取终端输出 / 终端交互输入 |

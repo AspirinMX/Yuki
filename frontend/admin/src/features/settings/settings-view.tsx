@@ -31,6 +31,8 @@ interface SettingsFormValues {
   curator_reasoning_effort: ReasoningEffort;
   compact_model: string;
   compact_reasoning_effort: ReasoningEffort;
+  summary_model: string;
+  summary_reasoning_effort: ReasoningEffort;
   embedding_model: string;
   max_input_tokens: number;
   max_output_tokens: number;
@@ -49,6 +51,8 @@ const DEFAULT_VALUES: SettingsFormValues = {
   curator_reasoning_effort: 'low',
   compact_model: 'gpt-6.2-astra',
   compact_reasoning_effort: 'low',
+  summary_model: 'gpt-6.2-astra',
+  summary_reasoning_effort: 'low',
   embedding_model: 'text-embedding-3-small',
   max_input_tokens: 1000000,
   max_output_tokens: 128000,
@@ -95,6 +99,11 @@ function parseSettingsToForm(settings: SystemSettingsMap): SettingsFormValues {
     compact_reasoning_effort: readEffort(
       settings.compact_reasoning_effort,
       DEFAULT_VALUES.compact_reasoning_effort,
+    ),
+    summary_model: readString(settings.summary_model, DEFAULT_VALUES.summary_model),
+    summary_reasoning_effort: readEffort(
+      settings.summary_reasoning_effort,
+      DEFAULT_VALUES.summary_reasoning_effort,
     ),
     embedding_model: readString(settings.embedding_model, DEFAULT_VALUES.embedding_model),
     max_input_tokens: readNumber(settings.max_input_tokens, DEFAULT_VALUES.max_input_tokens),
@@ -199,6 +208,8 @@ export function SettingsView() {
             curator_reasoning_effort: values.curator_reasoning_effort,
             compact_model: values.compact_model.trim(),
             compact_reasoning_effort: values.compact_reasoning_effort,
+            summary_model: values.summary_model.trim(),
+            summary_reasoning_effort: values.summary_reasoning_effort,
             embedding_model: values.embedding_model.trim(),
             max_input_tokens: values.max_input_tokens,
             max_output_tokens: values.max_output_tokens,
@@ -354,6 +365,30 @@ export function SettingsView() {
                   <Form.Item
                     label="摘要思考深度"
                     field="compact_reasoning_effort"
+                    rules={[{ required: true }]}
+                  >
+                    <Select options={REASONING_EFFORT_OPTIONS} />
+                  </Form.Item>
+                </Col>
+
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="L3 阶段摘要模型"
+                    field="summary_model"
+                    rules={[{ required: true, message: '请选择阶段摘要模型' }]}
+                  >
+                    <Select
+                      showSearch
+                      allowCreate
+                      placeholder="选择或输入模型"
+                      options={chatModelOptions}
+                    />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item
+                    label="L3 阶段摘要思考深度"
+                    field="summary_reasoning_effort"
                     rules={[{ required: true }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />

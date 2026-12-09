@@ -109,7 +109,7 @@ This starts the shared services, pulls the prebuilt backend and Admin Console im
 To build the images from source instead of pulling them:
 
 ```bash
-for service in migrate api worker indexer audit-sink; do
+for service in migrate api worker indexer summarizer audit-sink; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -127,7 +127,8 @@ docker compose up -d
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket (:8080)
 go -C backend run ./cmd/worker     # Agent loop, schedules & proactive friend loop
-go -C backend run ./cmd/indexer    # Optional: episodic/archive hybrid search indexer
+go -C backend run ./cmd/indexer    # Optional: episodic + L3 summary/detail indexer
+go -C backend run ./cmd/summarizer # L3 epoch summary Temporal worker (independent task queue)
 go -C backend run ./cmd/audit-sink # Optional: ClickHouse audit sink & risk policy sync
 ```
 

@@ -7,11 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -27,9 +24,9 @@ func NewEpisodicCuratorTools(ep agent.EpisodicMemoryService) []agent.Tool {
 	}
 }
 
-// NewMemoryAndMediaTools builds the episodic memory, archive, and media inspection tools for the main agent.
+// NewMemoryAndMediaTools builds the episodic, L3 recall, and media inspection tools for the main agent.
 // Note: L2 and L3 are strictly tool-invoked on demand (NEVER auto-stuffed into context).
-func NewMemoryAndMediaTools(ep agent.EpisodicMemoryService, ar agent.ArchiveMemoryService, mediaReader agent.MediaAssetReader) []agent.Tool {
+func NewMemoryAndMediaTools(ep agent.EpisodicMemoryService, sm agent.SummaryMemoryService, mediaReader agent.MediaAssetReader) []agent.Tool {
 	var out []agent.Tool
 	if ep != nil {
 		out = append(out,
@@ -38,8 +35,8 @@ func NewMemoryAndMediaTools(ep agent.EpisodicMemoryService, ar agent.ArchiveMemo
 			&episodicInvalidateTool{svc: ep},
 		)
 	}
-	if ar != nil {
-		out = append(out, &archiveSearchTool{svc: ar})
+	if sm != nil {
+		out = append(out, NewMemoryRecallTools(sm)...)
 	}
 	if mediaReader != nil {
 		out = append(out, &mediaInspectTool{media: mediaReader})
@@ -228,71 +225,6 @@ func (t *episodicInvalidateTool) Execute(ctx context.Context, execCtx agent.Tool
 	return agent.ToolResult{Output: string(b)}, nil
 }
 
-type archiveSearchTool struct {
-	svc agent.ArchiveMemoryService
-}
-
-func (t *archiveSearchTool) Spec() agent.ToolSpec {
-	return agent.ToolSpec{
-		Name:          "archive_search",
-		ProgramAccess: agent.ProgramRead,
-		Risk:          agent.RiskSafe,
-		Source:        "builtin",
-		Description: "Search the verbatim L3 archive knowledge base (historical chat segments, uploaded docs/code, " +
-			"web snapshots, and extracted image/PDF content) with optional neighbor chunk expansion.",
-		Parameters: json.RawMessage(`{
-			"type": "object",
-			"properties": {
-				"query": {"type": "string", "description": "Search query, exact error code, symbol, or topic"},
-				"source_type": {"type": "string", "enum": ["timeline_segment", "uploaded_file", "visual_document", "web_snapshot", "note"]},
-				"doc_id": {"type": "string", "description": "Optional UUID to restrict search to one archive document"},
-				"scope": {"type": "string", "enum": ["assistant", "user_vault"]},
-				"expand_neighbors": {"type": "boolean", "description": "When true, stitches adjacent chunks (chunk_index -1..+1)"},
-				"top_k": {"type": "integer", "minimum": 1, "maximum": 20}
-			},
-			"required": ["query"],
-			"additionalProperties": false
-		}`),
-	}
-}
-
-func (t *archiveSearchTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
-	var args struct {
-		Query           string `json:"query"`
-		SourceType      string `json:"source_type"`
-		DocID           string `json:"doc_id"`
-		Scope           string `json:"scope"`
-		ExpandNeighbors bool   `json:"expand_neighbors"`
-		TopK            int    `json:"top_k"`
-	}
-	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid args: %v"}`, err)}, nil
-	}
-	var docPtr *uuid.UUID
-	if strings.TrimSpace(args.DocID) != "" {
-		parsed, err := id.Parse(args.DocID)
-		if err != nil {
-			return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid doc_id: %v"}`, err)}, nil
-		}
-		docPtr = &parsed
-	}
-	hits, err := t.svc.Search(ctx, archive.SearchInput{
-		UserID:          execCtx.UserID,
-		AssistantID:     execCtx.AssistantID,
-		Query:           args.Query,
-		SourceType:      args.SourceType,
-		DocID:           docPtr,
-		Scope:           args.Scope,
-		ExpandNeighbors: args.ExpandNeighbors,
-		TopK:            args.TopK,
-	})
-	if err != nil {
-		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":%q}`, err.Error())}, nil
-	}
-	b, _ := json.Marshal(map[string]any{"hits": hits, "count": len(hits)})
-	return agent.ToolResult{Output: string(b)}, nil
-}
-
 type mediaInspectTool struct {
 	media agent.MediaAssetReader
 }
@@ -334,7 +266,7 @@ func (t *mediaInspectTool) Execute(ctx context.Context, execCtx agent.ToolExecCo
 	if asset.UploadStatus != media.UploadStatusUploaded {
 		return agent.ToolResult{IsError: true, Output: `{"error":"asset is not uploaded"}`}, nil
 	}
-	if !archive.IsSupportedVisualMIME(asset.MimeType) {
+	if !strings.HasPrefix(strings.ToLower(asset.MimeType), "image/") {
 		return agent.ToolResult{
 			IsError: true,
 			Output:  fmt.Sprintf(`{"error":"media_inspect supports only images; asset mime_type %q is not supported"}`, asset.MimeType),

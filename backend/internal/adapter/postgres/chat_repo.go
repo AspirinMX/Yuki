@@ -135,7 +135,7 @@ func (r *ChatRepository) DeleteAssistant(ctx context.Context, userID, assistantI
 			`UPDATE core_memory_sections SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
 			`UPDATE core_memory_entries SET is_deleted = TRUE, updated_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND NOT is_deleted`,
 			`UPDATE episodic_memories SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
-			`UPDATE archive_documents SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+			`UPDATE context_summaries SET status = 'cancelled', updated_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND status IN ('pending', 'processing', 'failed')`,
 			`WITH changed AS (
        UPDATE assistant_schedules SET deleted_at = $3
        WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL
@@ -152,17 +152,22 @@ func (r *ChatRepository) DeleteAssistant(ctx context.Context, userID, assistantI
 		if _, err := tx.Exec(ctx, `INSERT INTO resource_deactivations (kind, resource_id, user_id) VALUES ('assistant', $1, $2)`, assistantID, userID); err != nil {
 			return err
 		}
-		return insertMemoryTombstones(ctx, tx, userID, assistantID, nil, now)
+		return insertMemoryTombstones(ctx, tx, userID, assistantID, now)
 	})
 }
 
 func (r *ChatRepository) IncrementEpoch(ctx context.Context, userID, assistantID uuid.UUID) (int, error) {
 	var epoch int
-	err := r.db.Pool.QueryRow(ctx, `
-		UPDATE assistants SET current_epoch = current_epoch + 1, updated_at = now()
-		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-		RETURNING current_epoch
-	`, assistantID, userID).Scan(&epoch)
+	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+			UPDATE assistants SET current_epoch = current_epoch + 1, updated_at = now()
+			WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+			RETURNING current_epoch
+		`, assistantID, userID).Scan(&epoch); err != nil {
+			return err
+		}
+		return enqueueSummaryTx(ctx, tx, userID, assistantID, epoch-1)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, domain.ErrNotFound
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
@@ -33,7 +34,7 @@ type Engine struct {
 	chat           ChatService
 	media          MediaHydrator
 	core           CoreMemoryService
-	archive        ArchiveMemoryService
+	summaryStarter summary.Starter
 	userMeta       UserMetaReader
 	realtime       RealtimeBus
 	push           PushNotifier
@@ -54,7 +55,7 @@ type EngineDeps struct {
 	Chat           ChatService
 	Media          MediaHydrator
 	Core           CoreMemoryService
-	Archive        ArchiveMemoryService
+	Summary        summary.Starter
 	UserMeta       UserMetaReader
 	Realtime       RealtimeBus
 	Push           PushNotifier
@@ -75,7 +76,7 @@ func NewEngine(deps EngineDeps) *Engine {
 		chat:           deps.Chat,
 		media:          deps.Media,
 		core:           deps.Core,
-		archive:        deps.Archive,
+		summaryStarter: deps.Summary,
 		userMeta:       deps.UserMeta,
 		realtime:       deps.Realtime,
 		push:           deps.Push,

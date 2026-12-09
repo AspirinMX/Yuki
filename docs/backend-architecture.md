@@ -17,9 +17,9 @@
 | **L0（模型上下文）** | **请求上下文列表**（归属 Agent Loop） | `internal/core/agent`（`context.go` / `compact.go`） | `context_items`、`context_checkpoints` |
 | **L1（核心记忆）** | **Core Memory**（分段+条目，变更经 reminder 广播） | `internal/core/memory/core` | `core_memory_sections`、`core_memory_entries`、`core_memory_changelog` |
 | **L2（情景记忆）** | **Episodic Memory**（提炼事实/事件，混合检索） | `internal/core/memory/episodic` | `episodic_memories` |
-| **L3（Epoch 摘要与上下文召回）** | **Epoch Summary + Two-stage Recall**（已关闭 epoch 的工作日志；第一层 summary 检索，第二层按 epoch 细搜原始 context） | `internal/core/memory/summary`（目标） | `context_summaries`、`context_summary_chunks`、`context_items`（第二层） |
+| **L3（Epoch 摘要与上下文召回）** | **Epoch Summary + Two-stage Recall**（已关闭 epoch 的工作日志；第一层 summary 检索，第二层按 epoch 细搜原始 context） | `internal/core/memory/summary` | `context_summaries`、`context_summary_chunks`、`context_items`（第二层） |
 
-> **L3 语义变更（2026-12）**：L3 不再是「历史聊天 + 文档切片」的归档知识库，而是**按 epoch 组织的会话记忆**。`archive_documents` / `archive_chunks` / `archive_search` 退役；L3 只保留 `summary`（描述这个 epoch 干了什么）与 `context`（该 epoch 的原始 items，按 epoch 细搜）。
+> **L3 语义变更（2026-12）**：L3 不再是「历史聊天 + 文档切片」的归档知识库，而是**按 epoch 组织的会话记忆**。`archive_documents` / `archive_chunks` / `archive_search` 已删除；L3 只保留 `summary`（描述这个 epoch 干了什么）与 `context`（该 epoch 的原始 items，按 epoch 细搜）。
 
 ### 1.2 上游 OpenAI Responses API 与执行红线（Hard Invariants）
 
@@ -214,7 +214,7 @@ flowchart TD
 
 ## 四、记忆子系统设计与工具生态
 
-> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。`archive_documents` / `archive_chunks` / `archive_search` 退役；Summary Worker 独立于 Compact；当前 epoch 不入 L3。迁移完成前旧 archive 路径仍可能存在于代码中。
+> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。旧 archive 表、接口和工具已删除；Summary Worker 是独立 Temporal worker；当前 epoch 不入 L3。旧 ES 索引可用 `cmd/indexer --drop-legacy-archive` 显式删除。
 
 ### 4.1 核心记忆（`core/memory/core`，概念对应 L1）
 
@@ -256,17 +256,18 @@ flowchart TD
 ### 4.3 情景记忆（L2）与 Epoch 摘要（L3）
 
 - **L2 情景记忆**：保留提炼后的事实与事件，支持助手独享和同一用户跨助手共享；`episodic_memory_search` 在 PostgreSQL + Elasticsearch 上做混合检索。L2 是**原子记忆**，不做 chunk 切分。
-- **L3 的语义已变更**：L3 不再是「历史聊天 + 文档切片」的归档知识库，而是**按 epoch 组织的会话记忆**。旧 `archive_documents` / `archive_chunks` / `archive_search` 退役。
-- **L3 的记忆单元是 epoch**：`compact` / `reset` 关闭当前 epoch 后，独立 Summary Worker 异步读取该 epoch 的全部 `context_items`，生成一条「这个 epoch 干了什么」的 Markdown 工作日志，写入 `context_summaries`；summary 切片写入 `context_summary_chunks`。
+- **L3 的语义**：L3 不是文档切片知识库，而是**按 epoch 组织的会话记忆**。旧 `archive_documents` / `archive_chunks` / `archive_search` 已全部删除。
+- **L3 的记忆单元是 epoch**：`compact` / `reset` 关闭当前 epoch 后，同事务写入 `context_summaries(status=pending)`，并立即向 Temporal 提交独立 workflow；`cmd/summarizer` 在专用 task queue `yuki-summary-queue` 上运行 activity，生成 Markdown 工作日志并切片。PostgreSQL 只保存状态与 coverage，不承担排队。
+- **Worker 生命周期**：workflow ID 为 `epoch-summary:{assistant_id}:{epoch}`，重复提交幂等；activity 失败按 Temporal RetryPolicy 重试；`cmd/summarizer` 内的 reconciler 周期性扫描 pending/failed/stale-processing 行并补投 workflow；`--backfill` 为已存在的 historical epoch 补建 pending 行。
 - **Summary 输入**：该 epoch 的全部 items，包括 `user_message`、`assistant_message`、`function_call`、`function_call_output`、`system_reminder`，以及 `reasoning` 中**可读的 `summary` 文本**。`encrypted_content` 是密文，任何 worker 都无法读取，只保留 item 标记。
 - **Summary 与 Compact 分离**：Compact 只服务下一个 epoch 的 live prompt 交接，可以有损（丢弃已完成过程细节，但必须保留约束、决策和完成态影响）；Summary 是历史工作日志，**不得从 compact summary 派生**，必须读原始 items。
-- **异步与覆盖**：当前 `current_epoch` 不入 L3；L3 的可用范围由 `coverage` 暴露（`last_summarized_epoch`、pending）。最近尚未关闭的 epoch 用 `timeline_read` 回看。
+- **异步与覆盖**：当前 `current_epoch` 不入 L3；`coverage` 暴露 `current_epoch`、`last_summarized_epoch`、`last_indexed_epoch` 与 `pending_epochs`。最近尚未关闭或仍 pending 的 epoch 用 `timeline_read` 回看。
 - **两阶段工具**：
-  - `memory_summary_search(query, time_from?, time_to?, limit?)`：检索已关闭 epoch 的 summary；返回 `summary_id`、`epoch`、`time_range`、`summary`、`coverage`。
-  - `memory_detail_search(epoch, query, limit?, expand?)`：**必须带 epoch**，只搜该 epoch 的原始 items；不允许全局 detail 搜索或跨 epoch 搜索。detail 的调用次数不设上限，由 Agent 自行决定；单次结果按 token 截断。
+  - `memory_summary_search(query, time_from?, time_to?, limit?)`：检索已关闭 epoch 的 summary；返回 `summary_id`、`epoch`、`time_range`、summary 预览、命中 chunks 与 `coverage`；结果按 token 截断并标记 `truncated`。
+  - `memory_detail_search(epoch, query, limit?, expand?)`：**必须带 epoch**，只搜该 epoch 的原始 items；不允许全局 detail 搜索或跨 epoch 搜索。detail 的调用次数不设上限；`expand=true` 回 PG 取更完整文本，单次结果仍按 token 截断。
 - **索引内容（第二层 denylist）**：只排除 `reasoning`；其余 item 全部进入 `yuki_context_items_v1`，包括 `user_message` 和 `system_reminder`。`reasoning` 只进入 summary 输入，永不进入搜索索引。
-- **切分**：summary 用 Markdown 结构切片；工具参数/结果用通用结构感知切分（JSON / HTML / log / code / Markdown）；`system_reminder` / `user_message` 用纯文本切分。
-- **索引与存储**：PG 存 `context_summaries`、`context_summary_chunks`、`context_items`；ES 存 `yuki_summary_chunks_v1`（第一层，BM25 + kNN）与 `yuki_context_items_v1`（第二层，关键词/结构化检索）。两者都按 `user_id` routing 并强制 `user_id + assistant_id` 过滤。
+- **切分**：summary 用 Markdown 结构切片并记录 `heading_path`；工具参数/结果按通用结构感知文本切分；`system_reminder` / `user_message` 用纯文本切分。
+- **索引与存储**：PG 存 `context_summaries`、`context_summary_chunks`、`context_items`；ES 存 `yuki_summary_chunks_v1`（第一层，BM25 + kNN）与 `yuki_context_items_v1`（第二层，chunk 级关键词/结构化检索）。两者都按 `user_id` routing 并强制 `user_id + assistant_id` 过滤。
 
 ### 4.4 L3 两阶段检索流程
 
@@ -275,11 +276,11 @@ flowchart LR
     SEARCH["memory_summary_search(query)"] --> SUMMARY["summary chunks (ES)\n返回 summary_id / epoch / coverage"]
     SUMMARY -->|"选定 epoch"| DETAIL["memory_detail_search(epoch, query)"]
     DETAIL --> ITEMS["该 epoch 的 context items (ES)"]
-    ITEMS -->|"item_id"| EXPAND["按需回 PG 展开原文/邻居"]
+    ITEMS -->|"item_id"| EXPAND["expand=true 时回 PG 取完整 search_text"]
 ```
 
 - 第一层只负责「定位到哪个 epoch」，返回 summary 和高层摘要，不返回原始 item。
-- 第二层只在该 epoch 的 `context_items` 内做关键词/结构化检索，返回命中片段与 item 元数据；需要完整原文时回 PG 展开。
+- 第二层只在该 epoch 的 `context_items` 内做关键词/结构化检索，返回命中片段与 item 元数据；`expand=true` 时回 PG 取完整 `search_text`。
 - 没有 summary 结果的 epoch 不进入 detail；当前 epoch 一律拒绝。
 - `system_reminder` 也参与第二层检索；排序按 `item_type` 加权（user/assistant 高、tool 中、reminder 低），但不排除。
 
@@ -288,7 +289,7 @@ flowchart LR
 | 维度 | Compact | L3 Summary |
 | :--- | :--- | :--- |
 | 目的 | 下一个 epoch 的交接单 | 这个 epoch 干了什么 |
-| 触发 | 同步，80% 阈值 / 手动 compact | 异步，epoch 关闭（compact/reset）后 |
+| 触发 | 同步，80% 阈值 / 手动 compact | 异步，epoch 关闭（compact/reset）后由 Temporal workflow 执行 |
 | 输入 | 当前 epoch 上下文 | 该 epoch 原始 `context_items` |
 | 输出 | 活跃目标、未完成任务、约束、决策、下一步 | 工作日志、工具/产出、错误、结果、锚点 |
 | 有损性 | 可以丢过程细节；必须保留约束/决策/完成态影响 | 尽量完整；不继承 compact 的省略 |
@@ -297,14 +298,14 @@ flowchart LR
 
 - 两者独立 prompt、独立表、独立触发；Summary Worker 不读 compact summary。
 - 大 epoch（如 1M tokens）用 map-reduce：先按 token 切段生成 partial work log，再合并成一条 epoch summary。
-- Summary 使用对话主语言；ES 按 `lang` 选择对应 analyzer。
+- Summary 使用对话主语言并记录 `lang`；ES 的 `content` 同时提供 IK 主字段与 standard 英文子字段。
 - 不引入 segment：epoch 是唯一记忆边界；`context_summary_chunks` 只是 summary 的切片，不是独立记忆单元。
 
 ---
 
 ## 五、核心数据库 Schema（PostgreSQL 17 · V1）
 
-> 以下 Schema 为重构后的目标结构；`context_summaries`、`context_summary_chunks`、`context_items.search_text` 随 L3 迁移落地，旧 `archive_*` 表在迁移完成后删除。
+> 以下 Schema 为当前目标结构；`context_summaries`、`context_summary_chunks`、`context_items.search_text` 由 `00015_epoch_summary_l3.sql` 落地，旧 `archive_*` 表已删除。
 
 ```sql
 -- 1. 账户、邀请码与多端会话 (core/account)
@@ -483,7 +484,7 @@ CREATE TABLE context_items (
     ref_tool_call_id     UUID REFERENCES tool_calls(id) ON DELETE SET NULL,
     payload              JSONB NOT NULL,             -- 含 reasoning.encrypted_content；媒体仅存 asset_id 引用
     search_text          TEXT NOT NULL DEFAULT '',   -- 纯文本渲染（Markdown/工具输出），供 L3 索引器读取
-    core_rev_injected BIGINT,
+    core_rev_injected  BIGINT,
     token_count          INT NOT NULL DEFAULT 0,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -495,8 +496,8 @@ CREATE TABLE context_checkpoints (
     assistant_id             UUID NOT NULL REFERENCES assistants(id) ON DELETE CASCADE,
     epoch                    INT NOT NULL,
     summary_text             TEXT NOT NULL,
-    core_baseline_snapshot TEXT NOT NULL DEFAULT '',
-    baseline_core_rev     BIGINT NOT NULL DEFAULT 0,
+    core_baseline_snapshot  TEXT NOT NULL DEFAULT '',
+    baseline_core_rev       BIGINT NOT NULL DEFAULT 0,
     covers_until_item_id     BIGINT NOT NULL,
     covers_until_seq         BIGINT NOT NULL,
     token_count              INT NOT NULL DEFAULT 0,
@@ -514,7 +515,10 @@ CREATE TABLE context_summaries (
     to_item_id         BIGINT NOT NULL,
     from_seq           BIGINT,
     to_seq             BIGINT,
-    status             TEXT NOT NULL DEFAULT 'pending', -- pending | processing | ready | failed
+    time_from          TIMESTAMPTZ NOT NULL,         -- epoch 首尾 item 时间
+    time_to            TIMESTAMPTZ NOT NULL,
+    status             TEXT NOT NULL DEFAULT 'pending', -- pending | processing | ready | failed | cancelled
+    attempts           INT NOT NULL DEFAULT 0,
     summary_md         TEXT NOT NULL DEFAULT '',     -- 对话主语言的 Markdown 工作日志
     summary_text       TEXT NOT NULL DEFAULT '',
     lang               TEXT NOT NULL DEFAULT 'mixed',
@@ -524,10 +528,13 @@ CREATE TABLE context_summaries (
     error_message      TEXT NOT NULL DEFAULT '',
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    indexed_at         TIMESTAMPTZ,
+    started_at         TIMESTAMPTZ,
+    finished_at        TIMESTAMPTZ,
+    indexed_at         TIMESTAMPTZ,                  -- outbox 已写入
     UNIQUE (assistant_id, epoch)
 );
 CREATE INDEX idx_context_summaries_owner ON context_summaries (user_id, assistant_id, epoch DESC);
+CREATE INDEX idx_context_summaries_status ON context_summaries (status, updated_at);
 
 CREATE TABLE context_summary_chunks (
     id            UUID PRIMARY KEY,
@@ -657,7 +664,7 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 | **RustFS 媒体** | `POST /media/uploads/init` · `POST /media/uploads/{id}/parts/{number}` · `POST /media/uploads/{id}/complete` · `DELETE /media/uploads/{id}` · `GET /media/{id}/url` | 分片直传会话、短效签名与原件下载 |
 | **定时与工具** | `GET/POST/PATCH/DELETE /assistants/{id}/schedules` · `GET /tools` · `GET/POST/DELETE /mcp-servers` | 定时任务管理、工具目录与个人 MCP 配置 |
 
-> L3 记忆检索只暴露给 Agent 工具（`memory_summary_search` / `memory_detail_search`），不提供 App/Admin REST；旧的 `/assistants/{id}/archive/*` 接口随重构下线。
+> L3 记忆检索只暴露给 Agent 工具（`memory_summary_search` / `memory_detail_search`），不提供 App/Admin REST；旧的 `/assistants/{id}/archive/*` 接口已删除。
 
 ### 6.2 管理后台 REST API（`/api/v1/admin`，面向 `frontend/admin`）
 
@@ -668,7 +675,7 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 | `GET / PATCH` | `/admin/users` · `/admin/users/{id}` | 用户查询、启停封禁、角色管理 |
 | `GET / POST / PATCH / DELETE` | `/admin/assistant-templates` | 预置助手模板管理 |
 | `GET` | `/admin/runs` · `/admin/runs/{id}/trace` · `/admin/tool-calls` | 运行诊断（含超步数/硬停筛选）、工具调用与审核 Agent 审计、`system_reminders` 检视 |
-| `GET / PATCH` | `/admin/settings` | 全局配置（模型、6 档推理强度、1M/128k 与 80% 压缩比例、500+50 步数策略、Review/Curator 模型） |
+| `GET / PATCH` | `/admin/settings` | 全局配置（模型、6 档推理强度、1M/128k 与 80% 压缩比例、500+50 步数策略、Compact/Summary/Review/Curator 模型） |
 
 ### 6.3 客户端 WebSocket 协议（`GET /api/v1/ws?ticket=...`）
 

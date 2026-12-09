@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/yuki/internal/core/memory/itemtext"
 	"github.com/AspirinMX/yuki/pkg/tokens"
 )
 
@@ -153,6 +154,14 @@ func (e *Engine) persistStep(
 			TokenCount:  1500,
 			CreatedAt:   now,
 		})
+	}
+
+	for i := range contextItems {
+		if contextItems[i].ItemType == "reasoning" {
+			contextItems[i].SearchText = ""
+			continue
+		}
+		contextItems[i].SearchText = itemtext.SearchText(contextItems[i].ItemType, contextItems[i].Payload)
 	}
 
 	batch := PersistStepBatch{

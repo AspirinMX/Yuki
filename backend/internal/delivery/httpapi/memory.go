@@ -5,18 +5,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/pkg/id"
+	"github.com/gin-gonic/gin"
 )
 
 type memoryHandler struct {
 	episodic *episodic.Service
-	archive  *archive.Service
 }
 
 // ===== L2 Episodic Memory Endpoints =====
@@ -197,156 +193,6 @@ func (h *memoryHandler) searchEpisodic(c *gin.Context) {
 		}
 	}
 	hits, err := h.episodic.Search(c.Request.Context(), in)
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"hits": hits})
-}
-
-// ===== L3 Archive Knowledge Base Endpoints =====
-
-func (h *memoryHandler) listArchiveDocs(c *gin.Context) {
-	claims := mustClaims(c)
-	aid, ok := parseUUIDParam(c, "id")
-	if !ok {
-		return
-	}
-	docs, err := h.archive.ListDocuments(c.Request.Context(), archive.ListDocumentsFilter{
-		UserID:      claims.UserID,
-		AssistantID: aid,
-		SourceType:  strings.TrimSpace(c.Query("source_type")),
-		Limit:       queryInt(c, "limit", 50),
-		Offset:      queryInt(c, "offset", 0),
-	})
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"items": docs})
-}
-
-func (h *memoryHandler) ingestArchiveDoc(c *gin.Context) {
-	claims := mustClaims(c)
-	aid, ok := parseUUIDParam(c, "id")
-	if !ok {
-		return
-	}
-	var req struct {
-		Scope      string `json:"scope"`
-		SourceType string `json:"source_type"`
-		AssetID    string `json:"asset_id"`
-		Title      string `json:"title"`
-		SourceURL  string `json:"source_url"`
-		Content    string `json:"content"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, domain.ValidationError("invalid json body: %v", err))
-		return
-	}
-
-	// If asset_id is supplied without raw text content, run unified Image + PDF Responses extraction.
-	if strings.TrimSpace(req.AssetID) != "" && strings.TrimSpace(req.Content) == "" {
-		assetID, err := id.Parse(req.AssetID)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		doc, err := h.archive.IngestVisualAsset(c.Request.Context(), archive.IngestVisualInput{
-			UserID:      claims.UserID,
-			AssistantID: aid,
-			Scope:       req.Scope,
-			AssetID:     assetID,
-			Title:       req.Title,
-		})
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		c.JSON(http.StatusCreated, doc)
-		return
-	}
-
-	var assetPtr *uuid.UUID
-	if strings.TrimSpace(req.AssetID) != "" {
-		parsed, err := id.Parse(req.AssetID)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		assetPtr = &parsed
-	}
-	doc, err := h.archive.IngestTextDocument(c.Request.Context(), archive.IngestTextInput{
-		UserID:      claims.UserID,
-		AssistantID: aid,
-		Scope:       req.Scope,
-		SourceType:  req.SourceType,
-		AssetID:     assetPtr,
-		Title:       req.Title,
-		SourceURL:   req.SourceURL,
-		Content:     req.Content,
-	})
-	if err != nil {
-		writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, doc)
-}
-
-func (h *memoryHandler) deleteArchiveDoc(c *gin.Context) {
-	claims := mustClaims(c)
-	aid, ok := parseUUIDParam(c, "id")
-	if !ok {
-		return
-	}
-	docID, ok := parseUUIDParam(c, "doc_id")
-	if !ok {
-		return
-	}
-	if err := h.archive.DeleteDocument(c.Request.Context(), claims.UserID, aid, docID); err != nil {
-		writeError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-func (h *memoryHandler) searchArchive(c *gin.Context) {
-	claims := mustClaims(c)
-	aid, ok := parseUUIDParam(c, "id")
-	if !ok {
-		return
-	}
-	var req struct {
-		Query           string `json:"query"`
-		SourceType      string `json:"source_type"`
-		DocID           string `json:"doc_id"`
-		Scope           string `json:"scope"`
-		ExpandNeighbors bool   `json:"expand_neighbors"`
-		TopK            int    `json:"top_k"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		writeError(c, domain.ValidationError("invalid json body: %v", err))
-		return
-	}
-	var docPtr *uuid.UUID
-	if strings.TrimSpace(req.DocID) != "" {
-		parsed, err := id.Parse(req.DocID)
-		if err != nil {
-			writeError(c, err)
-			return
-		}
-		docPtr = &parsed
-	}
-	hits, err := h.archive.Search(c.Request.Context(), archive.SearchInput{
-		UserID:          claims.UserID,
-		AssistantID:     aid,
-		Query:           req.Query,
-		SourceType:      req.SourceType,
-		DocID:           docPtr,
-		Scope:           req.Scope,
-		ExpandNeighbors: req.ExpandNeighbors,
-		TopK:            req.TopK,
-	})
 	if err != nil {
 		writeError(c, err)
 		return

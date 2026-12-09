@@ -434,11 +434,18 @@ func (s *Service) UpdateSettings(ctx context.Context, adminID uuid.UUID, updates
 	if len(updates) == 0 {
 		return domain.ValidationError("no settings provided")
 	}
-	// Validate known model/reasoning constraints when present in global settings.
-	if raw, ok := updates["default_reasoning_effort"]; ok {
+	// Validate every role reasoning effort present in global settings.
+	for _, key := range []string{
+		"default_reasoning_effort", "reviewer_reasoning_effort", "curator_reasoning_effort",
+		"compact_reasoning_effort", "summary_reasoning_effort",
+	} {
+		raw, ok := updates[key]
+		if !ok {
+			continue
+		}
 		var effort string
 		if err := json.Unmarshal(raw, &effort); err != nil {
-			return domain.ValidationError("default_reasoning_effort must be a string")
+			return domain.ValidationError("%s must be a string", key)
 		}
 		if _, err := domain.ParseReasoningEffort(effort); err != nil {
 			return err

@@ -8,7 +8,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/provider"
@@ -23,7 +22,6 @@ type RoutesDeps struct {
 	Agent      *agent.Engine
 	CoreMemory *core.Service
 	Episodic   *episodic.Service
-	Archive    *archive.Service
 	Sandbox    *sandbox.Service
 	Audit      *audit.Service
 	Risk       *risk.Service
@@ -42,7 +40,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
-	memh := &memoryHandler{episodic: deps.Episodic, archive: deps.Archive}
+	memh := &memoryHandler{episodic: deps.Episodic}
 	sbxh := &sandboxHandler{svc: deps.Sandbox}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
@@ -106,7 +104,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.GET("/core-memory/changelog", cmh.listChangelog)
 		}
 
-		// Episodic memory and archive
+		// Episodic memory
 		if deps.Episodic != nil {
 			activeAssistant.GET("/episodic-memories", memh.listEpisodic)
 			activeAssistant.POST("/episodic-memories", memh.createEpisodic)
@@ -114,12 +112,6 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.POST("/episodic-memories/search", memh.searchEpisodic)
 			activeAssistant.PATCH("/episodic-memories/:memory_id", memh.updateEpisodic)
 			activeAssistant.DELETE("/episodic-memories/:memory_id", memh.deleteEpisodic)
-		}
-		if deps.Archive != nil {
-			activeAssistant.GET("/archive/documents", memh.listArchiveDocs)
-			activeAssistant.POST("/archive/documents", memh.ingestArchiveDoc)
-			activeAssistant.DELETE("/archive/documents/:doc_id", memh.deleteArchiveDoc)
-			activeAssistant.POST("/archive/search", memh.searchArchive)
 		}
 
 		// Per-assistant sandbox management

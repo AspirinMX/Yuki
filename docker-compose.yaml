@@ -286,6 +286,21 @@ services:
       redis:
         condition: service_healthy
 
+  yuki-summarizer:
+    image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-summarizer:${YUKI_IMAGE_TAG:-latest}
+    container_name: yuki-summarizer
+    profiles: ["app"]
+    env_file: .env
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      yuki-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+
   yuki-audit-sink:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-audit-sink:${YUKI_IMAGE_TAG:-latest}
     container_name: yuki-audit-sink

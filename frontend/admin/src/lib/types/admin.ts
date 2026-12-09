@@ -266,6 +266,8 @@ export interface SystemSettingsMap {
   curator_reasoning_effort?: ReasoningEffort;
   compact_model?: string;
   compact_reasoning_effort?: ReasoningEffort;
+  summary_model?: string;
+  summary_reasoning_effort?: ReasoningEffort;
   embedding_model?: string;
   max_input_tokens?: number;
   max_output_tokens?: number;

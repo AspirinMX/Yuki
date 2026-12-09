@@ -26,11 +26,10 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/codeexec"
-	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
+	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
@@ -121,7 +120,8 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Username:      cfg.ElasticsearchUsername,
 		Password:      cfg.ElasticsearchPassword,
 		EpisodicIndex: cfg.ESEpisodicIndex,
-		ArchiveIndex:  cfg.ESArchiveIndex,
+		SummaryIndex:  cfg.ESSummaryIndex,
+		ContextIndex:  cfg.ESContextIndex,
 		EmbeddingDims: cfg.OpenAIEmbeddingDims,
 	})
 	if err != nil {
@@ -134,7 +134,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	agentRepo := postgres.NewAgentRepository(db)
 	coreRepo := postgres.NewCoreMemoryRepository(db)
 	episodicRepo := postgres.NewEpisodicRepository(db)
-	archiveRepo := postgres.NewArchiveRepository(db)
+	summaryRepo := postgres.NewSummaryRepository(db)
 	sandboxRepo := postgres.NewSandboxRepository(db)
 	mediaRepo := postgres.NewMediaRepository(db)
 	mcpRepo := postgres.NewMCPRepository(db)
@@ -162,22 +162,22 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	coreSvc := core.NewService(coreRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
+	summaryStarter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
-		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
+		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc).
+		WithSummaryStarter(summaryStarter)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
 	var epIndex episodic.SearchIndex
-	var arIndex archive.SearchIndex
+	var smIndex summary.SearchIndex
 	if esClient != nil {
 		epIndex = esClient
-		arIndex = esClient
+		smIndex = esClient
 	}
 	episodicSvc := episodic.NewService(episodicRepo, epIndex, embedClient)
-	visualExtractor := archive.NewUnifiedVisualExtractor(mediaSvc, visualLLMBridge{llm: llmClient}, cfg.CuratorModel, domain.ReasoningLow).
-		WithModelResolver(runtimeSettings.CuratorModel)
-	archiveSvc := archive.NewService(archiveRepo, arIndex, embedClient, chatTimelineBridge{chat: chatSvc}, visualExtractor)
+	summarySvc := summary.NewService(summaryRepo, smIndex, embedClient)
 
 	cubeClient := cubesandbox.NewClient(cubesandbox.Config{
 		APIURL:     cfg.CubeSandboxAPIURL,
@@ -224,13 +224,13 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		tools.NewHotNewsTool(newsClient),
 	}
 	agentTools = append(agentTools, tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMainAgent)...)
-	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, archiveSvc, mediaSvc)...)
+	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, summarySvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
 	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
 	if codeExecSvc != nil {
 		agentTools = append(agentTools, tools.NewRunCodeTool(codeExecSvc))
 	}
-	agentTools = append(agentTools, tools.NewTavilyToolsWithArchive(tavilyClient, archiveSvc)...)
+	agentTools = append(agentTools, tools.NewTavilyTools(tavilyClient)...)
 	agentTools = append(agentTools, tools.NewScheduleTools(chatSvc)...)
 
 	agentEngine := agent.NewEngine(agent.EngineDeps{
@@ -248,7 +248,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Chat:           chatSvc,
 		Media:          mediaSvc,
 		Core:           coreSvc,
-		Archive:        archiveSvc,
+		Summary:        summaryStarter,
 		UserMeta:       userMeta,
 		Realtime:       rdb,
 		Push:           pushClient,
@@ -284,7 +284,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Agent:      agentEngine,
 		CoreMemory: coreSvc,
 		Episodic:   episodicSvc,
-		Archive:    archiveSvc,
 		Sandbox:    sandboxSvc,
 		Audit:      auditSvc,
 		Risk:       riskSvc,

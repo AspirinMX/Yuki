@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -21,80 +20,45 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
-	"github.com/AspirinMX/yuki/internal/core/memory/search"
+	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 )
 
-// chatTimelineBridge adapts core/chat.Service to core/memory/archive.TimelineReader in the app wiring layer.
-type chatTimelineBridge struct {
-	chat *chat.Service
-}
-
-func (b chatTimelineBridge) ListTimelineTurns(ctx context.Context, userID, assistantID uuid.UUID, fromSeq, toSeq int64, limit int) ([]search.TimelineTurn, error) {
-	msgs, err := b.chat.ListMessagesRange(ctx, userID, assistantID, fromSeq, toSeq, limit)
-	if err != nil {
-		return nil, err
-	}
-	turns := make([]search.TimelineTurn, 0, len(msgs))
-	for _, m := range msgs {
-		turns = append(turns, search.TimelineTurn{
-			Seq:       m.Seq,
-			Role:      m.Role,
-			Content:   m.ContentText,
-			CreatedAt: m.CreatedAt,
-		})
-	}
-	return turns, nil
-}
-
-// visualLLMBridge adapts agent.LLMClient (backed by official openai-go/v3) to archive.VisualLLMCaller
-// for Base64 image extraction into L3 archive.
-type visualLLMBridge struct {
+// summaryLLMBridge adapts agent.LLMClient to the narrow summary.LLMClient port.
+type summaryLLMBridge struct {
 	llm agent.LLMClient
 }
 
-func (b visualLLMBridge) ExtractFromDataURI(ctx context.Context, userID uuid.UUID, model string, effort domain.ReasoningEffort, mimeType, filename, dataURI, prompt string) (string, error) {
-	if !archive.IsSupportedVisualMIME(mimeType) || !strings.HasPrefix(dataURI, "data:image/") {
-		return "", domain.ValidationError("visual extraction requires an image data URI")
-	}
-	mediaPart := agent.ContentPart{Type: "input_image", ImageURL: dataURI, Detail: "high"}
-
+func (b summaryLLMBridge) Generate(ctx context.Context, req summary.LLMRequest) (string, error) {
 	resp, err := b.llm.StreamResponse(ctx, agent.LLMRequest{
-		Model: model,
-		Input: []agent.LLMInputItem{
-			{
-				Type: "message",
-				Role: "user",
-				Content: []agent.ContentPart{
-					{Type: "input_text", Text: prompt},
-					mediaPart,
-				},
-			},
-		},
-		MaxOutputTokens:   4096,
-		ReasoningEffort:   effort,
-		PromptCacheKey:    fmt.Sprintf("yuki:visual:%s", userID.String()),
+		Model:        req.Model,
+		Instructions: req.Instructions,
+		Input: []agent.LLMInputItem{{
+			Type: "message", Role: "user",
+			Content: []agent.ContentPart{{Type: "input_text", Text: req.Input}},
+		}},
+		MaxOutputTokens:   req.MaxOutputTokens,
+		ReasoningEffort:   req.ReasoningEffort,
+		PromptCacheKey:    req.PromptCacheKey,
 		ParallelToolCalls: false,
-		AuditUserID:       userID.String(),
 	}, nil, nil)
 	if err != nil {
 		return "", err
 	}
-
-	var out []string
-	for _, it := range resp.OutputItems {
-		if it.Type == "message" && it.Role == "assistant" {
-			for _, p := range it.Content {
-				if (p.Type == "output_text" || p.Type == "input_text") && strings.TrimSpace(p.Text) != "" {
-					out = append(out, p.Text)
-				}
+	var parts []string
+	for _, item := range resp.OutputItems {
+		if item.Type != "message" || item.Role != "assistant" {
+			continue
+		}
+		for _, p := range item.Content {
+			if (p.Type == "output_text" || p.Type == "input_text") && strings.TrimSpace(p.Text) != "" {
+				parts = append(parts, p.Text)
 			}
 		}
 	}
-	return strings.Join(out, "\n"), nil
+	return strings.Join(parts, "\n"), nil
 }
 
 // buildLLMAuditHook connects openai.Client raw request/response telemetry to audit.Service
@@ -315,6 +279,10 @@ func (c *runtimeSettingsCache) CuratorModel(ctx context.Context) (string, domain
 
 func (c *runtimeSettingsCache) CompactModel(ctx context.Context) (string, domain.ReasoningEffort) {
 	return c.resolveRoleModel(ctx, "compact_model", "compact_reasoning_effort", c.cfg.CompactModel, c.cfg.CompactReasoningEffort)
+}
+
+func (c *runtimeSettingsCache) SummaryModel(ctx context.Context) (string, domain.ReasoningEffort) {
+	return c.resolveRoleModel(ctx, "summary_model", "summary_reasoning_effort", c.cfg.SummaryModel, c.cfg.SummaryReasoningEffort)
 }
 
 func (c *runtimeSettingsCache) EmbeddingModel(ctx context.Context) string {

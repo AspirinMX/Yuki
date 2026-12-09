@@ -109,7 +109,7 @@ docker compose --profile app up -d
 如需从源码构建镜像：
 
 ```bash
-for service in migrate api worker indexer audit-sink; do
+for service in migrate api worker indexer summarizer audit-sink; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -127,7 +127,8 @@ docker compose up -d
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket（默认 :8080）
 go -C backend run ./cmd/worker     # 助手对话循环、定时提醒与主动聊天
-go -C backend run ./cmd/indexer    # 可选：长期记忆与归档向量检索索引器
+go -C backend run ./cmd/indexer    # 可选：长期记忆与 L3 摘要检索索引器
+go -C backend run ./cmd/summarizer # L3 阶段摘要 Temporal worker
 go -C backend run ./cmd/audit-sink # 可选：ClickHouse 审计数据湖落盘与风控同步
 ```
 

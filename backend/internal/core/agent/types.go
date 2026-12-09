@@ -205,6 +205,7 @@ type ContextItem struct {
 	RefReminderID   *uuid.UUID      `json:"ref_reminder_id,omitempty"`
 	RefToolCallID   *uuid.UUID      `json:"ref_tool_call_id,omitempty"`
 	Payload         json.RawMessage `json:"payload"`
+	SearchText      string          `json:"search_text"`
 	CoreRevInjected *int64          `json:"core_rev_injected,omitempty"`
 	TokenCount      int             `json:"token_count"`
 	CreatedAt       time.Time       `json:"created_at"`

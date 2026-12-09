@@ -36,11 +36,6 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 		_ = e.realtime.SetAssistantStatus(ctx, userID, assistantID, domain.StatusCompacting, "compacting context window")
 	}
 
-	// Archive any remaining dialogue verbatim before compacting context.
-	if e.archive != nil && assembled.Assistant.LastSeq > 0 {
-		_, _ = e.archive.ArchiveTimelineRange(ctx, userID, assistantID, assembled.Assistant.LastSeq, 1)
-	}
-
 	// Keep the most recent ~25% of stored items (at least 0, never splitting a function_call / output pair).
 	keepFrom := findSafeSplitIndex(assembled.StoredItems)
 	toSummarize := assembled.StoredItems[:keepFrom]
@@ -133,6 +128,12 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 
 	if err := e.store.SaveCompactCheckpoint(ctx, cp, retainedCopy); err != nil {
 		return AssembledContext{}, nil, fmt.Errorf("save compact checkpoint: %w", err)
+	}
+	// Epoch closure is recorded transactionally; the independent Temporal
+	// summary workflow is started here and reconciled by cmd/summarizer if
+	// the start call fails.
+	if e.summaryStarter != nil {
+		_ = e.summaryStarter.StartEpochSummary(ctx, userID, assistantID, assembled.Epoch)
 	}
 
 	if e.realtime != nil {

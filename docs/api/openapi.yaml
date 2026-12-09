@@ -485,7 +485,7 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update global system settings with reasoning_effort validation (admin)
       responses: { "200": { description: Updated settings } }
-  # ===== Episodic memory, archive, and cloud sandbox =====
+  # ===== Episodic memory and cloud sandbox =====
   /api/v1/assistants/{id}/episodic-memories:
     get:
       security: [{ bearerAuth: [] }]
@@ -514,25 +514,6 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Soft-delete an L2 episodic memory and hide it from search
       responses: { "204": { description: Deleted } }
-  /api/v1/assistants/{id}/archive/documents:
-    get:
-      security: [{ bearerAuth: [] }]
-      summary: List L3 archive documents for an assistant
-      responses: { "200": { description: Archive document list } }
-    post:
-      security: [{ bearerAuth: [] }]
-      summary: Ingest text/note/file content or a RustFS image asset_id into L3 archive
-      responses: { "201": { description: Ingested archive document } }
-  /api/v1/assistants/{id}/archive/documents/{doc_id}:
-    delete:
-      security: [{ bearerAuth: [] }]
-      summary: Soft-delete an L3 archive document and hide its retained chunks
-      responses: { "204": { description: Deleted } }
-  /api/v1/assistants/{id}/archive/search:
-    post:
-      security: [{ bearerAuth: [] }]
-      summary: Execute hybrid BM25 + 512d kNN + RRF search across L3 archive with optional neighbor expansion
-      responses: { "200": { description: Ranked archive chunk hits } }
   /api/v1/assistants/{id}/sandbox:
     get:
       security: [{ bearerAuth: [] }]

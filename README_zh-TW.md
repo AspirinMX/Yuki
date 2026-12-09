@@ -110,7 +110,7 @@ docker compose --profile app up -d
 如需從原始碼建置映像檔：
 
 ```bash
-for service in migrate api worker indexer audit-sink; do
+for service in migrate api worker indexer summarizer audit-sink; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -128,7 +128,8 @@ docker compose up -d
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket（預設 :8080）
 go -C backend run ./cmd/worker     # 助理對話迴圈、定時提醒與主動聊天
-go -C backend run ./cmd/indexer    # 選用：長期記憶與歸檔向量檢索索引器
+go -C backend run ./cmd/indexer    # 選用：長期記憶與 L3 摘要檢索索引器
+go -C backend run ./cmd/summarizer # L3 階段摘要 Temporal worker
 go -C backend run ./cmd/audit-sink # 選用：儲存稽核紀錄至 ClickHouse 並同步風險控管設定
 ```
 

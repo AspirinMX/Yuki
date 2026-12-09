@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -15,7 +14,6 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/archive"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/pkg/id"
@@ -196,23 +194,13 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 	require.NotContains(t, lastItem.Content[0].Text, "用户画像")
 }
 
-type stubArchiveSvc struct {
-	archivedCalls atomic.Int32
-	lastUpToSeq   int64
+type stubSummaryStarter struct {
+	epochs []int
 }
 
-func (s *stubArchiveSvc) IngestTextDocument(_ context.Context, in archive.IngestTextInput) (archive.Document, error) {
-	return archive.Document{ID: id.New(), Title: in.Title, SourceType: in.SourceType}, nil
-}
-
-func (s *stubArchiveSvc) ArchiveTimelineRange(_ context.Context, _, _ uuid.UUID, upToSeq int64, _ int64) (int, error) {
-	s.archivedCalls.Add(1)
-	s.lastUpToSeq = upToSeq
-	return 1, nil
-}
-
-func (s *stubArchiveSvc) Search(_ context.Context, _ archive.SearchInput) ([]archive.SearchHit, error) {
-	return nil, nil
+func (s *stubSummaryStarter) StartEpochSummary(_ context.Context, _, _ uuid.UUID, epoch int) error {
+	s.epochs = append(s.epochs, epoch)
+	return nil
 }
 
 type stubEpisodicSvc struct {
@@ -238,7 +226,7 @@ func (s *stubEpisodicSvc) ListTopTags(_ context.Context, _, _ uuid.UUID, _ int) 
 	return s.topTags, nil
 }
 
-func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
+func TestCompactStartsEpochSummaryAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 	ctx := context.Background()
 	userID := id.New()
 	asstID := id.New()
@@ -261,7 +249,7 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 		},
 	}
 	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
-	arStub := &stubArchiveSvc{}
+	summaryStub := &stubSummaryStarter{}
 	epStub := &stubEpisodicSvc{
 		topTags: []episodic.TagCount{{Tag: "golang", Count: 12}, {Tag: "偏好", Count: 7}},
 		hits: []episodic.SearchHit{
@@ -269,7 +257,7 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 		},
 	}
 
-	// 1. CompactContext flushes unarchived timeline into L3 archive first.
+	// 1. CompactContext closes the old epoch and asks Temporal to summarize it.
 	compactLLM := &scriptedLLM{
 		handler: func(_ int, _ agent.LLMRequest, _ func(agent.LLMInputItem)) (agent.LLMResponse, error) {
 			return agent.LLMResponse{
@@ -282,12 +270,11 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 		Store:   store,
 		LLM:     compactLLM,
 		Chat:    chatStub,
-		Archive: arStub,
+		Summary: summaryStub,
 	})
 	_, err := engine.CompactNow(ctx, userID, asstID)
 	require.NoError(t, err)
-	require.Equal(t, int32(1), arStub.archivedCalls.Load())
-	require.Equal(t, int64(6), arStub.lastUpToSeq)
+	require.Equal(t, []int{1}, summaryStub.epochs)
 
 	// 2. Unified Curator receives Top-30 tags & similar active L2 memories and records supersede.
 	var curatorPromptSawTags, curatorPromptSawCandidate bool
@@ -312,12 +299,11 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 	cmSvc := core.NewService(newFakeCoreRepo(), nil)
 	require.NoError(t, cmSvc.InitDefaultSections(ctx, userID, asstID))
 	curator := agent.NewMemoryCurator(curatorLLM, chatStub, cmSvc, nil, domain.DefaultModelName, domain.ReasoningLow).
-		WithLongTermMemory(epStub, arStub, tools.NewEpisodicCuratorTools(epStub)...)
+		WithLongTermMemory(epStub, tools.NewEpisodicCuratorTools(epStub)...)
 
 	require.NoError(t, curator.CurateAfterRun(ctx, userID, asstID, id.New()))
 	require.True(t, curatorPromptSawTags)
 	require.True(t, curatorPromptSawCandidate)
-	require.Equal(t, int32(2), arStub.archivedCalls.Load())
 	require.Len(t, epStub.recorded, 1)
 	require.Equal(t, &oldMemID, epStub.recorded[0].SupersedesID)
 }
