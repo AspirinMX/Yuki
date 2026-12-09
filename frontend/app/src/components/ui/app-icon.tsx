@@ -63,7 +63,9 @@ export type AppIconName =
   | 'share'
   | 'keyboard'
   | 'expand'
-  | 'contract';
+  | 'contract'
+  | 'pause'
+  | 'hand';
 
 const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
@@ -124,6 +126,8 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   keyboard: { ion: 'keypad-outline', sf: 'keyboard' },
   expand: { ion: 'expand-outline', sf: 'arrow.up.left.and.arrow.down.right' },
   contract: { ion: 'contract-outline', sf: 'arrow.down.right.and.arrow.up.left' },
+  pause: { ion: 'pause-circle-outline', sf: 'pause.circle' },
+  hand: { ion: 'hand-left-outline', sf: 'hand.point.up.left' },
 };
 
 interface AppIconProps {

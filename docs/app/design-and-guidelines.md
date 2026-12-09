@@ -102,15 +102,16 @@
 
 - **统一图标层 `<AppIcon>`**：Android/Web 使用 `@expo/vector-icons`（`Ionicons`），iOS 自动映射 `expo-symbols`（SF Symbols），严禁直接裸写 `<SymbolView>`。
 - **统一文本与输入框原语 `<AppText>` / `<AppTextInput>`（防 Android 15+ 与小米 HyperOS 字体度量偏移，【强制】）**：严禁直接裸用 React Native `<Text>` 或 `<TextInput>`，全站统一经由 `src/components/ui/app-text.tsx` 渲染；Android 端除显式映射 `sans-serif` / `sans-serif-medium`、`includeFontPadding: false`、`textBreakStrategy="simple"` 与 `maxFontSizeMultiplier={1.2}` 外，`<AppTextInput>` 强制显式归零四向 padding（阻止 Fabric `AndroidTextInputComponentDescriptor` 注入默认主题 9-patch 内边距）、剥离 Android 端会与 `hint`/中文 IME 组合态冲突的 `lineHeight`、为单行输入指定贴合容器的显式高度与 `textAlignVertical="center"`，并配合 Expo Config Plugin `plugins/with-android-text-metrics.js`（写入 `values/styles.xml` 与 `values-v35/styles.xml`）在 `Widget.Yuki.TextView` 与 `Widget.Yuki.EditText` 上关闭 Android 15+ 默认开启的 `elegantTextHeight`、`useLocalePreferredLineHeightForMinimum`、`useBoundsForWidth` 与 `fallbackLineSpacing`。
-- **原生依赖规范**：所有 Expo 包必须通过 `npx expo install` 安装；不手改 `android/` 与 `ios/` 原生目录，统一在 `app.json` 中配置。
-- **精简路由总览（11 个界面）**：
+- **原生依赖与本地存储规范**：所有 Expo 包必须通过 `npx expo install` 安装；不手改生成的 `android/` 与 `ios/` 目录，自定义原生模块统一置于 `modules/`（如 `modules/yuki-vnc` 原生 RFB 客户端）；聊天记录使用 `expo-sqlite`（`useSQLCipher: true`）按用户永久加密持久化，密钥随登录/刷新由服务端派发并存于 `SecureStore`，退出登录时销毁密钥但保留密文库文件，重新联网登录后秒解。
+- **精简路由总览（13 个界面）**：
 
 ```text
 frontend/app/src/app/
 ├── _layout.tsx                  # GestureHandler + SafeArea + 主题 + 认证状态 + WS 实时同步
 ├── (auth)/
 │   ├── login.tsx                # 登录
-│   └── register.tsx             # 开放注册
+│   ├── register.tsx             # 开放注册
+│   └── onboarding.tsx           # 首次登录兴趣与主动对话引导
 ├── (tabs)/
 │   ├── _layout.tsx              # 底部悬浮液态玻璃岛屿导航（消息 / 定时 / 我的，支持点击与拖拽滑选）
 │   ├── index.tsx                # 消息（置顶头像条 + 左/右滑手势 Telegram 聊天列表 + `+` 新建入口）
@@ -123,7 +124,8 @@ frontend/app/src/app/
 ├── assistant/
 │   ├── new.tsx                  # 创建助手（精选模板一键启用 + 人设灵感快填 + 自定义设定）
 │   └── [id]/
-│       ├── index.tsx            # 助手资料 Bento 页（名片 / 定时任务 / MCP / 联网 / 记忆）
+│       ├── index.tsx            # 助手资料 Bento 页（名片 / 定时任务 / MCP / 联网 / 记忆 / 云桌面入口）
+│       ├── desktop.tsx          # 原生全屏云桌面（非 WebView RFB + 双指缩放 + 触控板/直触 + Termux 粘滞键条）
 │       ├── edit.tsx             # 编辑助手设定（头像 / 名称 / 简介 / 性格 / 思考风格）
 │       ├── schedules.tsx        # 定时任务管理（可视化时间选择器，零 Cron 语法）
 │       └── memory.tsx           # 助手记住的事（轻列表查看与删除）

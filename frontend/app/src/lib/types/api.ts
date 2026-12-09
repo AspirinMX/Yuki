@@ -133,8 +133,11 @@ export interface DesktopSandbox {
 }
 
 export interface DesktopViewer {
-  url: string;
+  rfb_ws_url: string;
+  control_ws_url: string;
+  vnc_password: string;
   expires_at: string;
+  runtime_remaining_sec: number;
 }
 
 export interface DesktopStartResult {

@@ -1,5 +1,4 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -49,7 +48,6 @@ export default function AssistantDetailScreen() {
   const [savingMcp, setSavingMcp] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [openingDesktop, setOpeningDesktop] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -141,17 +139,9 @@ export default function AssistantDetailScreen() {
     }
   };
 
-  const handleOpenDesktop = async () => {
-    if (!assistantId || openingDesktop) return;
-    setOpeningDesktop(true);
-    try {
-      const result = await yukiApi.startDesktop(assistantId);
-      await WebBrowser.openBrowserAsync(result.viewer.url);
-    } catch (err) {
-      showAppToast(err instanceof ApiError ? err.message : t('assistant.desktopFailed'), 'error');
-    } finally {
-      setOpeningDesktop(false);
-    }
+  const handleOpenDesktop = () => {
+    if (!assistantId) return;
+    router.push({ pathname: '/assistant/[id]/desktop', params: { id: assistantId } });
   };
 
   const boundMcpIds = assistant?.tool_config?.mcp_ids ?? [];
@@ -397,8 +387,8 @@ export default function AssistantDetailScreen() {
             </View>
           </View>
 
-          {/* 桌面入口：在系统浏览器中打开 noVNC viewer */}
-          <BentoCard padding={CARD_PAD} onPress={() => void handleOpenDesktop()} contentStyle={styles.desktopTile}>
+          {/* 云桌面入口：在 App 内打开原生 RFB 全屏云桌面 */}
+          <BentoCard padding={CARD_PAD} onPress={handleOpenDesktop} contentStyle={styles.desktopTile}>
             <View style={styles.switchHeader}>
               <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
                 <AppIcon name="desktop" size={20} color={palette.accent} />
@@ -407,17 +397,8 @@ export default function AssistantDetailScreen() {
                 <Text style={[styles.tileTitleStrong, { color: palette.text }]}>
                   {t('assistant.desktop')}
                 </Text>
-                {openingDesktop ? (
-                  <Text style={[styles.desktopHint, { color: palette.textSecondary }]}>
-                    {t('assistant.desktopOpening')}
-                  </Text>
-                ) : null}
               </View>
-              {openingDesktop ? (
-                <ActivityIndicator size="small" color={palette.accent} />
-              ) : (
-                <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
-              )}
+              <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
             </View>
           </BentoCard>
 
