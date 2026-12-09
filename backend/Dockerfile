@@ -6,6 +6,8 @@ ARG SERVICE=api
 # ===== Build the selected static Linux binary =====
 FROM golang:1.27-bookworm AS builder
 ARG SERVICE
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
