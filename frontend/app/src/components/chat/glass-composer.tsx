@@ -22,7 +22,8 @@ import {
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
-import { hapticReject } from '@/lib/haptics';
+import { hapticReject, hapticToggle } from '@/lib/haptics';
+import { prepareImageForUpload } from '@/lib/media/image-compress';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
@@ -83,6 +84,7 @@ export function GlassComposer({
   const [text, setText] = useState(initialText);
   const [attachments, setAttachments] = useState<PendingAttachment[]>(initialAttachments);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [originalQuality, setOriginalQuality] = useState(false);
   const [activeUploads, setActiveUploads] = useState(0);
   const [uploadProgress, setUploadProgress] = useState(0);
   const uploadControllersRef = useRef<Set<AbortController>>(new Set());
@@ -131,6 +133,7 @@ export function GlassComposer({
     mimeType: string,
     kind: 'image' | 'file',
     webFile?: File,
+    dimensions?: { width?: number; height?: number },
   ) => {
     const controller = new AbortController();
     uploadControllersRef.current.add(controller);
@@ -150,6 +153,8 @@ export function GlassComposer({
         filename: asset.filename || name,
         mimeType: asset.mime_type || mimeType,
         localUri: kind === 'image' ? uri : undefined,
+        width: dimensions?.width,
+        height: dimensions?.height,
       };
       const nextAtts = [...latestAttachmentsRef.current, added];
       latestAttachmentsRef.current = nextAtts;
@@ -173,6 +178,7 @@ export function GlassComposer({
   };
 
   const handlePickImage = async (fromCamera: boolean) => {
+    const useOriginal = originalQuality;
     setMenuOpen(false);
     try {
       if (fromCamera) {
@@ -181,32 +187,52 @@ export function GlassComposer({
           onError?.(t('chat.cameraPermission'));
           return;
         }
-        const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
+        const res = await ImagePicker.launchCameraAsync({ quality: useOriginal ? 1 : 0.9 });
         if (res.canceled || !res.assets?.[0]) return;
         const asset = res.assets[0];
+        const prepared = await prepareImageForUpload({
+          uri: asset.uri,
+          filename: asset.fileName || `photo-${Date.now()}.jpg`,
+          mimeType: asset.mimeType || 'image/jpeg',
+          width: asset.width,
+          height: asset.height,
+          webFile: asset.file,
+          originalQuality: useOriginal,
+        });
         await uploadFile(
-          asset.uri,
-          asset.fileName || `photo-${Date.now()}.jpg`,
-          asset.mimeType || 'image/jpeg',
+          prepared.uri,
+          prepared.filename,
+          prepared.mimeType,
           'image',
-          asset.file,
+          prepared.webFile,
+          { width: prepared.width, height: prepared.height },
         );
       } else {
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.85,
+          quality: useOriginal ? 1 : 0.9,
           allowsMultipleSelection: true,
           selectionLimit: 6,
           preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
         });
         if (res.canceled || !res.assets?.length) return;
         for (const asset of res.assets) {
+          const prepared = await prepareImageForUpload({
+            uri: asset.uri,
+            filename: asset.fileName || `image-${Date.now()}.jpg`,
+            mimeType: asset.mimeType || 'image/jpeg',
+            width: asset.width,
+            height: asset.height,
+            webFile: asset.file,
+            originalQuality: useOriginal,
+          });
           await uploadFile(
-            asset.uri,
-            asset.fileName || `image-${Date.now()}.jpg`,
-            asset.mimeType || 'image/jpeg',
+            prepared.uri,
+            prepared.filename,
+            prepared.mimeType,
             'image',
-            asset.file,
+            prepared.webFile,
+            { width: prepared.width, height: prepared.height },
           );
         }
       }
@@ -252,6 +278,7 @@ export function GlassComposer({
         asset_id: att.assetId,
         filename: att.filename,
         mime_type: att.mimeType,
+        ...(att.width && att.height ? { width: att.width, height: att.height } : {}),
       });
     }
 
@@ -287,41 +314,84 @@ export function GlassComposer({
             variant="island"
             radius={TRAY_OUTER_RADIUS}
             floating
-            contentStyle={styles.trayGrid}
+            contentStyle={styles.trayPanel}
           >
-            <JellyPressable onPress={() => void handlePickImage(false)} style={styles.trayItem}>
-              <View style={[styles.trayIcon, { backgroundColor: palette.accentSoft }]}>
-                <AppIcon name="image" size={20} color={palette.accent} />
-              </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.photoLibrary')}</Text>
-            </JellyPressable>
+            <View style={styles.trayGrid}>
+              <JellyPressable onPress={() => void handlePickImage(false)} style={styles.trayItem}>
+                <View style={[styles.trayIcon, { backgroundColor: palette.accentSoft }]}>
+                  <AppIcon name="image" size={20} color={palette.accent} />
+                </View>
+                <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.photoLibrary')}</Text>
+              </JellyPressable>
 
-            <JellyPressable onPress={() => void handlePickImage(true)} style={styles.trayItem}>
-              <View style={[styles.trayIcon, { backgroundColor: palette.successSoft }]}>
-                <AppIcon name="camera" size={20} color={palette.success} />
-              </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.takePhoto')}</Text>
-            </JellyPressable>
+              <JellyPressable onPress={() => void handlePickImage(true)} style={styles.trayItem}>
+                <View style={[styles.trayIcon, { backgroundColor: palette.successSoft }]}>
+                  <AppIcon name="camera" size={20} color={palette.success} />
+                </View>
+                <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.takePhoto')}</Text>
+              </JellyPressable>
 
-            <JellyPressable onPress={() => void handlePickDocument()} style={styles.trayItem}>
-              <View style={[styles.trayIcon, { backgroundColor: palette.purpleSoft }]}>
-                <AppIcon name="document" size={20} color={palette.purple} />
-              </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.file')}</Text>
-            </JellyPressable>
+              <JellyPressable onPress={() => void handlePickDocument()} style={styles.trayItem}>
+                <View style={[styles.trayIcon, { backgroundColor: palette.purpleSoft }]}>
+                  <AppIcon name="document" size={20} color={palette.purple} />
+                </View>
+                <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.file')}</Text>
+              </JellyPressable>
 
-            <JellyPressable
-              onPress={() => {
-                setMenuOpen(false);
-                onOpenSchedules();
-              }}
-              style={styles.trayItem}
-            >
-              <View style={[styles.trayIcon, { backgroundColor: palette.warningSoft }]}>
-                <AppIcon name="clock" size={20} color={palette.warning} />
-              </View>
-              <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.remind')}</Text>
-            </JellyPressable>
+              <JellyPressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  onOpenSchedules();
+                }}
+                style={styles.trayItem}
+              >
+                <View style={[styles.trayIcon, { backgroundColor: palette.warningSoft }]}>
+                  <AppIcon name="clock" size={20} color={palette.warning} />
+                </View>
+                <Text style={[styles.trayLabel, { color: palette.text }]}>{t('chat.remind')}</Text>
+              </JellyPressable>
+            </View>
+
+            <View style={styles.qualityRow}>
+              <JellyPressable
+                compact
+                haptic="none"
+                onPress={() => {
+                  const next = !originalQuality;
+                  hapticToggle(next);
+                  setOriginalQuality(next);
+                }}
+              >
+                <View
+                  style={[
+                    styles.qualityPill,
+                    {
+                      backgroundColor: originalQuality ? palette.accentSoft : palette.fillSubtle,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.qualityRadio,
+                      {
+                        borderColor: originalQuality ? palette.accent : palette.textTertiary,
+                        backgroundColor: originalQuality ? palette.accent : 'transparent',
+                      },
+                    ]}
+                  >
+                    {originalQuality ? <AppIcon name="check" size={10} color="#FFFFFF" /> : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.qualityText,
+                      { color: originalQuality ? palette.accent : palette.textSecondary },
+                    ]}
+                  >
+                    {originalQuality ? t('chat.originalImage') : t('chat.standardQuality')}
+                  </Text>
+                </View>
+              </JellyPressable>
+            </View>
           </LiquidGlassSurface>
         </Animated.View>
       ) : null}
@@ -519,10 +589,37 @@ const styles = StyleSheet.create({
   trayWrap: {
     width: '100%',
   },
+  trayPanel: {
+    padding: TRAY_PAD,
+    gap: 10,
+  },
   trayGrid: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    padding: TRAY_PAD,
+  },
+  qualityRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+  },
+  qualityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 28,
+    paddingHorizontal: 11,
+    borderRadius: Radii.pill,
+  },
+  qualityRadio: {
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qualityText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   trayItem: {
     alignItems: 'center',

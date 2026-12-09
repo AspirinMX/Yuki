@@ -22,6 +22,7 @@ import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject, hapticSegment } from '@/lib/haptics';
+import { computeBubbleImageFrame } from '@/lib/media/image-layout';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
@@ -112,13 +113,18 @@ function sanitizeCacheFilename(rawName?: string): string {
 
 function RemoteImageBubble({
   assetId,
+  width,
+  height,
   onPreview,
 }: {
   assetId: string;
+  width?: number;
+  height?: number;
   onPreview: (url: string) => void;
 }) {
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
+  const frameSize = useMemo(() => computeBubbleImageFrame(width, height), [width, height]);
   const [imageState, setImageState] = useState<{
     assetId: string;
     urls: CachedMediaUrl | null;
@@ -229,7 +235,7 @@ function RemoteImageBubble({
   if (loadFailed) {
     return (
       <JellyPressable onPress={handleManualRetry}>
-        <View style={[styles.imagePlaceholder, { backgroundColor: palette.fillSubtle }]}>
+        <View style={[styles.imagePlaceholder, frameSize, { backgroundColor: palette.fillSubtle }]}>
           {reloading ? (
             <ActivityIndicator size="small" color={palette.accent} />
           ) : (
@@ -247,7 +253,7 @@ function RemoteImageBubble({
 
   if (!currentUrls) {
     return (
-      <View style={[styles.imagePlaceholder, { backgroundColor: palette.fillSubtle }]}>
+      <View style={[styles.imagePlaceholder, frameSize, { backgroundColor: palette.fillSubtle }]}>
         <AppIcon name="image" size={24} color={palette.textTertiary} />
       </View>
     );
@@ -257,7 +263,7 @@ function RemoteImageBubble({
     <JellyPressable onPress={() => void handleOpenPreview()}>
       <Image
         source={{ uri: currentUrls.thumb ?? currentUrls.url }}
-        style={styles.bubbleImage}
+        style={[styles.bubbleImage, frameSize]}
         contentFit="cover"
         onError={handleImageError}
       />
@@ -544,6 +550,8 @@ export const MessageBubble = memo(function MessageBubble({
         <RemoteImageBubble
           key={`${part.asset_id}-${idx}`}
           assetId={part.asset_id!}
+          width={part.width}
+          height={part.height}
           onPreview={onPreviewImage}
         />
       ))}

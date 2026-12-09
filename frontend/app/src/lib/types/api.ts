@@ -103,6 +103,8 @@ export interface MessagePart {
   asset_id?: string;
   mime_type?: string;
   filename?: string;
+  width?: number;
+  height?: number;
   data?: unknown;
 }
 

@@ -137,6 +137,8 @@ type MessagePart struct {
 	AssetID  *uuid.UUID      `json:"asset_id,omitempty"`
 	MimeType string          `json:"mime_type,omitempty"`
 	Filename string          `json:"filename,omitempty"`
+	Width    int             `json:"width,omitempty"`
+	Height   int             `json:"height,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"`
 }
 
