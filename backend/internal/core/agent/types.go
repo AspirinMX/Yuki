@@ -159,8 +159,8 @@ type SystemReminderRecord struct {
 	Epoch           int         `json:"epoch"`
 	StepNo          int         `json:"step_no"`
 	TriggerKinds    []string    `json:"trigger_kinds"`
-	WorkingRevFrom  *int64      `json:"working_rev_from,omitempty"`
-	WorkingRevTo    *int64      `json:"working_rev_to,omitempty"`
+	CoreRevFrom     *int64      `json:"core_rev_from,omitempty"`
+	CoreRevTo       *int64      `json:"core_rev_to,omitempty"`
 	ScheduleIDs     []uuid.UUID `json:"schedule_ids"`
 	UserMsgSeqs     []int64     `json:"user_msg_seqs"`
 	RenderedContent string      `json:"rendered_content"`
@@ -193,36 +193,36 @@ type ToolCallRecord struct {
 
 // ContextItem is one persisted chronological entry in context_items for deterministic L0 replay.
 type ContextItem struct {
-	ID                 int64           `json:"id"`
-	UserID             uuid.UUID       `json:"user_id"`
-	AssistantID        uuid.UUID       `json:"assistant_id"`
-	RunID              *uuid.UUID      `json:"run_id,omitempty"`
-	Epoch              int             `json:"epoch"`
-	StepNo             int             `json:"step_no"`
-	ItemType           string          `json:"item_type"` // user_message | system_reminder | reasoning | assistant_message | function_call | function_call_output
-	ModelName          string          `json:"model_name"`
-	RefMessageID       *uuid.UUID      `json:"ref_message_id,omitempty"`
-	RefReminderID      *uuid.UUID      `json:"ref_reminder_id,omitempty"`
-	RefToolCallID      *uuid.UUID      `json:"ref_tool_call_id,omitempty"`
-	Payload            json.RawMessage `json:"payload"`
-	WorkingRevInjected *int64          `json:"working_rev_injected,omitempty"`
-	TokenCount         int             `json:"token_count"`
-	CreatedAt          time.Time       `json:"created_at"`
+	ID              int64           `json:"id"`
+	UserID          uuid.UUID       `json:"user_id"`
+	AssistantID     uuid.UUID       `json:"assistant_id"`
+	RunID           *uuid.UUID      `json:"run_id,omitempty"`
+	Epoch           int             `json:"epoch"`
+	StepNo          int             `json:"step_no"`
+	ItemType        string          `json:"item_type"` // user_message | system_reminder | reasoning | assistant_message | function_call | function_call_output
+	ModelName       string          `json:"model_name"`
+	RefMessageID    *uuid.UUID      `json:"ref_message_id,omitempty"`
+	RefReminderID   *uuid.UUID      `json:"ref_reminder_id,omitempty"`
+	RefToolCallID   *uuid.UUID      `json:"ref_tool_call_id,omitempty"`
+	Payload         json.RawMessage `json:"payload"`
+	CoreRevInjected *int64          `json:"core_rev_injected,omitempty"`
+	TokenCount      int             `json:"token_count"`
+	CreatedAt       time.Time       `json:"created_at"`
 }
 
 // ContextCheckpoint stores a self-sent Compact snapshot for an epoch.
 type ContextCheckpoint struct {
-	ID                      int64     `json:"id"`
-	UserID                  uuid.UUID `json:"user_id"`
-	AssistantID             uuid.UUID `json:"assistant_id"`
-	Epoch                   int       `json:"epoch"`
-	SummaryText             string    `json:"summary_text"`
-	WorkingBaselineSnapshot string    `json:"working_baseline_snapshot"`
-	BaselineWorkingRev      int64     `json:"baseline_working_rev"`
-	CoversUntilItemID       int64     `json:"covers_until_item_id"`
-	CoversUntilSeq          int64     `json:"covers_until_seq"`
-	TokenCount              int       `json:"token_count"`
-	CreatedAt               time.Time `json:"created_at"`
+	ID                   int64     `json:"id"`
+	UserID               uuid.UUID `json:"user_id"`
+	AssistantID          uuid.UUID `json:"assistant_id"`
+	Epoch                int       `json:"epoch"`
+	SummaryText          string    `json:"summary_text"`
+	CoreBaselineSnapshot string    `json:"core_baseline_snapshot"`
+	BaselineCoreRev      int64     `json:"baseline_core_rev"`
+	CoversUntilItemID    int64     `json:"covers_until_item_id"`
+	CoversUntilSeq       int64     `json:"covers_until_seq"`
+	TokenCount           int       `json:"token_count"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 // ContextStatus summarizes current epoch usage relative to the 80% compact threshold.

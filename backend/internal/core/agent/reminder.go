@@ -20,13 +20,13 @@ type ReminderBuildResult struct {
 	ReminderRecord   *SystemReminderRecord
 	ReminderLLMItem  *LLMInputItem
 	AddedTokens      int
-	WorkingRevTo     int64
+	CoreRevTo        int64
 }
 
 // BuildStepReminder executes Step 2 of the Codex-style 6-step Agent Loop:
 //   - Loads any new user messages that arrived (initial turn or mid-loop steering)
 //   - Injects current timestamp/timezone, due schedules, new user message notices,
-//     working-memory rev deltas (NEVER full working memory), and 500-step budget warning
+//     core-memory rev deltas (NEVER full Core Memory), and 500-step budget warning
 func (e *Engine) BuildStepReminder(
 	ctx context.Context,
 	assembled AssembledContext,
@@ -50,7 +50,7 @@ func (e *Engine) BuildStepReminder(
 	localNow := now.In(loc)
 
 	var res ReminderBuildResult
-	res.WorkingRevTo = assembled.LastWorkingRev
+	res.CoreRevTo = assembled.LastCoreRev
 
 	// 1. Fetch new user messages by seq so they enter context_items cleanly before the reminder.
 	var newUserMsgs []chat.Message
@@ -154,23 +154,23 @@ func (e *Engine) BuildStepReminder(
 		}
 	}
 
-	// Working memory DELTA broadcast ONLY (Invariant #9 — never dump full working memory).
-	if e.working != nil {
+	// Core Memory DELTA broadcast ONLY (Invariant #9 — never dump full Core Memory).
+	if e.core != nil {
 		prevStep := stepNo - 1
-		deltas, latestRev, err := e.working.ListUnseenDeltas(ctx, assembled.Assistant.UserID, assembled.Assistant.ID, assembled.LastWorkingRev, &runID, prevStep)
+		deltas, latestRev, err := e.core.ListUnseenDeltas(ctx, assembled.Assistant.UserID, assembled.Assistant.ID, assembled.LastCoreRev, &runID, prevStep)
 		if err != nil {
-			return ReminderBuildResult{}, fmt.Errorf("list unseen working memory deltas: %w", err)
+			return ReminderBuildResult{}, fmt.Errorf("list unseen Core Memory deltas: %w", err)
 		}
-		if latestRev > res.WorkingRevTo {
-			res.WorkingRevTo = latestRev
+		if latestRev > res.CoreRevTo {
+			res.CoreRevTo = latestRev
 		}
 		if len(deltas) > 0 {
-			triggerKinds = append(triggerKinds, "working_memory_delta")
-			fromRev := assembled.LastWorkingRev + 1
+			triggerKinds = append(triggerKinds, "core_memory_delta")
+			fromRev := assembled.LastCoreRev + 1
 			toRev := latestRev
 			workingRevFrom = &fromRev
 			workingRevTo = &toRev
-			renderedDelta := e.working.RenderDeltaReminder(deltas, fromRev, toRev)
+			renderedDelta := e.core.RenderDeltaReminder(deltas, fromRev, toRev)
 			if renderedDelta != "" {
 				sections = append(sections, renderedDelta)
 			}
@@ -212,8 +212,8 @@ func (e *Engine) BuildStepReminder(
 		Epoch:           assembled.Epoch,
 		StepNo:          stepNo,
 		TriggerKinds:    triggerKinds,
-		WorkingRevFrom:  workingRevFrom,
-		WorkingRevTo:    workingRevTo,
+		CoreRevFrom:     workingRevFrom,
+		CoreRevTo:       workingRevTo,
 		ScheduleIDs:     scheduleIDs,
 		UserMsgSeqs:     userMsgSeqs,
 		RenderedContent: rendered,

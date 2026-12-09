@@ -158,7 +158,7 @@ func (r *AgentRepository) AdminGetRunTrace(ctx context.Context, runID uuid.UUID)
 
 func (r *AgentRepository) loadTraceForRun(ctx context.Context, run agent.Run) (agent.RunTrace, error) {
 	remRows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, assistant_id, run_id, epoch, step_no, trigger_kinds, working_rev_from, working_rev_to,
+		SELECT id, user_id, assistant_id, run_id, epoch, step_no, trigger_kinds, core_rev_from, core_rev_to,
 		       schedule_ids, user_msg_seqs, rendered_content, created_at
 		FROM system_reminders
 		WHERE run_id = $1
@@ -173,7 +173,7 @@ func (r *AgentRepository) loadTraceForRun(ctx context.Context, run agent.Run) (a
 		var rec agent.SystemReminderRecord
 		if err := remRows.Scan(
 			&rec.ID, &rec.UserID, &rec.AssistantID, &rec.RunID, &rec.Epoch, &rec.StepNo,
-			&rec.TriggerKinds, &rec.WorkingRevFrom, &rec.WorkingRevTo, &rec.ScheduleIDs,
+			&rec.TriggerKinds, &rec.CoreRevFrom, &rec.CoreRevTo, &rec.ScheduleIDs,
 			&rec.UserMsgSeqs, &rec.RenderedContent, &rec.CreatedAt,
 		); err != nil {
 			return agent.RunTrace{}, err
@@ -260,14 +260,14 @@ func (r *AgentRepository) GetAdminOverview(ctx context.Context) (agent.AdminOver
 func (r *AgentRepository) GetLatestCheckpoint(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (*agent.ContextCheckpoint, error) {
 	var cp agent.ContextCheckpoint
 	err := r.db.Pool.QueryRow(ctx, `
-		SELECT id, user_id, assistant_id, epoch, summary_text, working_baseline_snapshot, baseline_working_rev,
+		SELECT id, user_id, assistant_id, epoch, summary_text, core_baseline_snapshot, baseline_core_rev,
 		       covers_until_item_id, covers_until_seq, token_count, created_at
 		FROM context_checkpoints
 		WHERE user_id = $1 AND assistant_id = $2
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3
 	`, userID, assistantID, epoch).Scan(
-		&cp.ID, &cp.UserID, &cp.AssistantID, &cp.Epoch, &cp.SummaryText, &cp.WorkingBaselineSnapshot,
-		&cp.BaselineWorkingRev, &cp.CoversUntilItemID, &cp.CoversUntilSeq, &cp.TokenCount, &cp.CreatedAt,
+		&cp.ID, &cp.UserID, &cp.AssistantID, &cp.Epoch, &cp.SummaryText, &cp.CoreBaselineSnapshot,
+		&cp.BaselineCoreRev, &cp.CoversUntilItemID, &cp.CoversUntilSeq, &cp.TokenCount, &cp.CreatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -281,7 +281,7 @@ func (r *AgentRepository) GetLatestCheckpoint(ctx context.Context, userID, assis
 func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistantID uuid.UUID, epoch int) ([]agent.ContextItem, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, assistant_id, run_id, epoch, step_no, item_type, model_name,
-		       ref_message_id, ref_reminder_id, ref_tool_call_id, payload, working_rev_injected, token_count, created_at
+		       ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at
 		FROM context_items
 		WHERE user_id = $1 AND assistant_id = $2
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3
@@ -297,7 +297,7 @@ func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistan
 		var payload []byte
 		if err := rows.Scan(
 			&ci.ID, &ci.UserID, &ci.AssistantID, &ci.RunID, &ci.Epoch, &ci.StepNo, &ci.ItemType, &ci.ModelName,
-			&ci.RefMessageID, &ci.RefReminderID, &ci.RefToolCallID, &payload, &ci.WorkingRevInjected, &ci.TokenCount, &ci.CreatedAt,
+			&ci.RefMessageID, &ci.RefReminderID, &ci.RefToolCallID, &payload, &ci.CoreRevInjected, &ci.TokenCount, &ci.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -307,13 +307,13 @@ func (r *AgentRepository) ListContextItems(ctx context.Context, userID, assistan
 	return out, rows.Err()
 }
 
-func (r *AgentRepository) GetLastInjectedWorkingRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error) {
+func (r *AgentRepository) GetLastInjectedCoreRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error) {
 	var rev int64
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT GREATEST(
-			COALESCE((SELECT MAX(working_rev_injected) FROM context_items WHERE user_id = $1 AND assistant_id = $2
+			COALESCE((SELECT MAX(core_rev_injected) FROM context_items WHERE user_id = $1 AND assistant_id = $2
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3), 0),
-			COALESCE((SELECT baseline_working_rev FROM context_checkpoints WHERE user_id = $1 AND assistant_id = $2
+			COALESCE((SELECT baseline_core_rev FROM context_checkpoints WHERE user_id = $1 AND assistant_id = $2
    AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = $2 AND a.deleted_at IS NULL) AND epoch = $3), 0)
 		)
 	`, userID, assistantID, epoch).Scan(&rev)
@@ -372,9 +372,9 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 				msgSeqs = []int64{}
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO system_reminders (id, user_id, assistant_id, run_id, epoch, step_no, trigger_kinds, working_rev_from, working_rev_to, schedule_ids, user_msg_seqs, rendered_content, created_at)
+				INSERT INTO system_reminders (id, user_id, assistant_id, run_id, epoch, step_no, trigger_kinds, core_rev_from, core_rev_to, schedule_ids, user_msg_seqs, rendered_content, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-			`, rem.ID, rem.UserID, rem.AssistantID, rem.RunID, rem.Epoch, rem.StepNo, kinds, rem.WorkingRevFrom, rem.WorkingRevTo, schedIDs, msgSeqs, rem.RenderedContent, rem.CreatedAt); err != nil {
+			`, rem.ID, rem.UserID, rem.AssistantID, rem.RunID, rem.Epoch, rem.StepNo, kinds, rem.CoreRevFrom, rem.CoreRevTo, schedIDs, msgSeqs, rem.RenderedContent, rem.CreatedAt); err != nil {
 				return fmt.Errorf("insert system_reminder: %w", err)
 			}
 		}
@@ -391,9 +391,9 @@ func (r *AgentRepository) PersistStep(ctx context.Context, batch agent.PersistSt
 
 		for _, ci := range batch.ContextItems {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, working_rev_injected, token_count, created_at)
+				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
-			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, sanitizeJSONB(ci.Payload), ci.WorkingRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
+			`, ci.UserID, ci.AssistantID, ci.RunID, ci.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, sanitizeJSONB(ci.Payload), ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
 				return fmt.Errorf("insert context_item (%s): %w", ci.ItemType, err)
 			}
 		}
@@ -423,17 +423,17 @@ func (r *AgentRepository) SaveCompactCheckpoint(ctx context.Context, cp agent.Co
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO context_checkpoints (user_id, assistant_id, epoch, summary_text, working_baseline_snapshot, baseline_working_rev, covers_until_item_id, covers_until_seq, token_count, created_at)
+			INSERT INTO context_checkpoints (user_id, assistant_id, epoch, summary_text, core_baseline_snapshot, baseline_core_rev, covers_until_item_id, covers_until_seq, token_count, created_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		`, cp.UserID, cp.AssistantID, cp.Epoch, cp.SummaryText, cp.WorkingBaselineSnapshot, cp.BaselineWorkingRev, cp.CoversUntilItemID, cp.CoversUntilSeq, cp.TokenCount, cp.CreatedAt); err != nil {
+		`, cp.UserID, cp.AssistantID, cp.Epoch, cp.SummaryText, cp.CoreBaselineSnapshot, cp.BaselineCoreRev, cp.CoversUntilItemID, cp.CoversUntilSeq, cp.TokenCount, cp.CreatedAt); err != nil {
 			return fmt.Errorf("insert context_checkpoint: %w", err)
 		}
 
 		for _, ci := range retainedItems {
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, working_rev_injected, token_count, created_at)
+				INSERT INTO context_items (user_id, assistant_id, run_id, epoch, step_no, item_type, model_name, ref_message_id, ref_reminder_id, ref_tool_call_id, payload, core_rev_injected, token_count, created_at)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14)
-			`, ci.UserID, ci.AssistantID, ci.RunID, cp.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, []byte(ci.Payload), ci.WorkingRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
+			`, ci.UserID, ci.AssistantID, ci.RunID, cp.Epoch, ci.StepNo, ci.ItemType, ci.ModelName, ci.RefMessageID, ci.RefReminderID, ci.RefToolCallID, []byte(ci.Payload), ci.CoreRevInjected, ci.TokenCount, ci.CreatedAt); err != nil {
 				return fmt.Errorf("copy retained context_item: %w", err)
 			}
 		}

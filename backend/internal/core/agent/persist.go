@@ -39,19 +39,19 @@ func (e *Engine) persistStep(
 			return fmt.Errorf("marshal reminder payload: %w", err)
 		}
 		remID := rem.ReminderRecord.ID
-		revVal := rem.WorkingRevTo
+		revVal := rem.CoreRevTo
 		contextItems = append(contextItems, ContextItem{
-			UserID:             userID,
-			AssistantID:        assistantID,
-			RunID:              &rID,
-			Epoch:              assembled.Epoch,
-			StepNo:             stepNo,
-			ItemType:           "system_reminder",
-			RefReminderID:      &remID,
-			Payload:            payload,
-			WorkingRevInjected: &revVal,
-			TokenCount:         tokens.EstimateText(rem.ReminderRecord.RenderedContent),
-			CreatedAt:          now,
+			UserID:          userID,
+			AssistantID:     assistantID,
+			RunID:           &rID,
+			Epoch:           assembled.Epoch,
+			StepNo:          stepNo,
+			ItemType:        "system_reminder",
+			RefReminderID:   &remID,
+			Payload:         payload,
+			CoreRevInjected: &revVal,
+			TokenCount:      tokens.EstimateText(rem.ReminderRecord.RenderedContent),
+			CreatedAt:       now,
 		})
 	}
 

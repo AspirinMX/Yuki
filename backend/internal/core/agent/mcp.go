@@ -17,17 +17,17 @@ import (
 
 // MCPServer stores one user-owned Model Context Protocol server registration.
 type MCPServer struct {
-	ID            uuid.UUID         `json:"id"`
-	UserID        uuid.UUID         `json:"user_id"`
-	Name          string            `json:"name"`
-	Transport     string            `json:"transport"` // http only (stdio disabled)
-	EndpointOrCmd string            `json:"endpoint_or_cmd"`
-	Args          []string          `json:"args"`
-	HeadersEnc    []byte            `json:"-"`
-	HasAuth       bool              `json:"has_auth"`
-	Enabled       bool              `json:"enabled"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	ID            uuid.UUID `json:"id"`
+	UserID        uuid.UUID `json:"user_id"`
+	Name          string    `json:"name"`
+	Transport     string    `json:"transport"` // http only (stdio disabled)
+	EndpointOrCmd string    `json:"endpoint_or_cmd"`
+	Args          []string  `json:"args"`
+	HeadersEnc    []byte    `json:"-"`
+	HasAuth       bool      `json:"has_auth"`
+	Enabled       bool      `json:"enabled"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // MCPToolDescriptor represents a tool discovered dynamically from an MCP server.

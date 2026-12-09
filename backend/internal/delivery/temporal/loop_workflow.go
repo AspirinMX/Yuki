@@ -28,7 +28,7 @@ func Register(w worker.Worker, acts *Activities) {
 	w.RegisterActivity(acts.StartRunActivity)
 	w.RegisterActivity(acts.ExecuteStepActivity)
 	w.RegisterActivity(acts.FinishRunActivity)
-	w.RegisterActivity(acts.CurateWorkingMemoryActivity)
+	w.RegisterActivity(acts.CurateCoreMemoryActivity)
 	w.RegisterActivity(acts.SignalScheduleDueActivity)
 	w.RegisterActivity(acts.RunProactiveTickActivity)
 	w.RegisterActivity(acts.SweepSandboxesActivity)
@@ -439,8 +439,8 @@ func AssistantLoopWorkflow(ctx workflow.Context, in LoopWorkflowInput) error {
 
 		_ = workflow.ExecuteActivity(
 			workflow.WithActivityOptions(ctx, curatorActOpts),
-			acts.CurateWorkingMemoryActivity,
-			CurateWorkingMemoryInput{
+			acts.CurateCoreMemoryActivity,
+			CurateCoreMemoryInput{
 				UserID:      in.UserID,
 				AssistantID: in.AssistantID,
 				RunID:       finishedRun,

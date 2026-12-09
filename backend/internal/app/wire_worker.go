@@ -28,8 +28,8 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/proactive"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
@@ -111,7 +111,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
-	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	coreRepo := postgres.NewCoreMemoryRepository(db)
 	episodicRepo := postgres.NewEpisodicRepository(db)
 	archiveRepo := postgres.NewArchiveRepository(db)
 	sandboxRepo := postgres.NewSandboxRepository(db)
@@ -137,10 +137,10 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	providerSvc := BuildProviderService(db, cfg)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
-	workingSvc := working.NewService(workingRepo, rdb)
+	coreSvc := core.NewService(coreRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, workingSvc).
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
@@ -197,8 +197,8 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	curator := agent.NewMemoryCurator(
 		llmClient,
 		chatSvc,
-		workingSvc,
-		tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMemoryCurator),
+		coreSvc,
+		tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMemoryCurator),
 		cfg.CuratorModel,
 		cfg.CuratorReasoningEffort,
 	).WithLongTermMemory(episodicSvc, archiveSvc, tools.NewEpisodicCuratorTools(episodicSvc)...).
@@ -210,7 +210,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		tools.NewTimelineReadTool(chatSvc),
 		tools.NewHotNewsTool(newsClient),
 	}
-	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
+	agentTools = append(agentTools, tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
 	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
@@ -234,7 +234,7 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		LLM:            llmClient,
 		Chat:           chatSvc,
 		Media:          mediaSvc,
-		Working:        workingSvc,
+		Core:           coreSvc,
 		Archive:        archiveSvc,
 		UserMeta:       userMeta,
 		Realtime:       rdb,

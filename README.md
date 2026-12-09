@@ -243,7 +243,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 
 With the worker configured, `AGENT_PTC_MODE=mixed` enables both direct tool calls and programmatic calls from JavaScript. Set it to `only` to route the main agent through `run_code` and its programmatic tool catalog, or `off` to keep `run_code` for computation alongside direct calls. Apply the database migrations and update the JS worker before enabling PTC.
 
-Use `await tools.schedule_list({})` or `await tools.working_memory_read_all({})` from a script. Use `Promise.all` for independent reads, `export default` for the result sent to the model, and `await tools.send_message({ content })` to send a user message.
+Use `await tools.schedule_list({})` or `await tools.core_memory_read_all({})` from a script. Use `Promise.all` for independent reads, `export default` for the result sent to the model, and `await tools.send_message({ content })` to send a user message.
 
 For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo test --locked` in `backend/js-worker`. The Rust build requires CMake and libclang.
 

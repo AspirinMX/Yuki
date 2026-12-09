@@ -1,4 +1,4 @@
-package working
+package core
 
 import (
 	"context"
@@ -26,13 +26,13 @@ var DefaultSections = []struct {
 	{Slug: "constraints", Title: "规则与边界", Description: "用户明确要求助手遵守或禁止的行为约束", SortOrder: 40},
 }
 
-// Service implements sectioned, entry-based Working Memory with delta-only changelog broadcasting.
+// Service implements sectioned, entry-based Core Memory with delta-only changelog broadcasting.
 type Service struct {
 	repo   Repository
 	events EventPublisher
 }
 
-// NewService constructs a Working Memory Service.
+// NewService constructs a Core Memory Service.
 func NewService(repo Repository, events EventPublisher) *Service {
 	return &Service{repo: repo, events: events}
 }
@@ -167,7 +167,7 @@ func (s *Service) ListChangelog(ctx context.Context, userID, assistantID uuid.UU
 	return s.repo.ListChangelog(ctx, userID, assistantID, afterRev, limit)
 }
 
-// ListUnseenDeltas returns ONLY working memory mutations after afterRev, skipping mutations
+// ListUnseenDeltas returns ONLY Core Memory mutations after afterRev, skipping mutations
 // originated by the main agent itself on the immediately preceding step (anti-echo).
 func (s *Service) ListUnseenDeltas(
 	ctx context.Context,
@@ -200,13 +200,13 @@ func (s *Service) ListUnseenDeltas(
 }
 
 // RenderDeltaReminder formats ONLY the changed entries grouped by section for Step 2 <system-reminder>.
-// Platform Invariant #9: NEVER dump the full working memory into per-step reminders.
+// Platform Invariant #9: NEVER dump the full Core Memory into per-step reminders.
 func (s *Service) RenderDeltaReminder(entries []ChangelogEntry, revFrom, revTo int64) string {
 	if len(entries) == 0 {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("[Working Memory Delta rev=%d..%d]\n", revFrom, revTo))
+	sb.WriteString(fmt.Sprintf("[Core Memory Delta rev=%d..%d]\n", revFrom, revTo))
 
 	// Preserve section ordering by first appearance while grouping changes cleanly.
 	var sectionOrder []string
@@ -244,7 +244,7 @@ func (s *Service) RenderDeltaReminder(entries []ChangelogEntry, revFrom, revTo i
 	return strings.TrimSpace(sb.String())
 }
 
-// RenderBaselineSnapshot renders active working memory sections+entries once for a Compact new-Epoch anchor.
+// RenderBaselineSnapshot renders active Core Memory sections+entries once for a Compact new-Epoch anchor.
 func (s *Service) RenderBaselineSnapshot(tree Tree) string {
 	var sb strings.Builder
 	hasEntries := false
@@ -269,7 +269,7 @@ func (s *Service) broadcastChanged(ctx context.Context, userID, assistantID uuid
 		return
 	}
 	_ = s.events.PublishEvent(ctx, domain.Event{
-		Type:        domain.EventWorkingMemoryChanged,
+		Type:        domain.EventCoreMemoryChanged,
 		UserID:      userID,
 		AssistantID: assistantID,
 		Data: map[string]any{

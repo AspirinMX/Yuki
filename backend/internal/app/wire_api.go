@@ -29,8 +29,8 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
@@ -132,7 +132,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	accountRepo := postgres.NewAccountRepository(db)
 	chatRepo := postgres.NewChatRepository(db)
 	agentRepo := postgres.NewAgentRepository(db)
-	workingRepo := postgres.NewWorkingMemoryRepository(db)
+	coreRepo := postgres.NewCoreMemoryRepository(db)
 	episodicRepo := postgres.NewEpisodicRepository(db)
 	archiveRepo := postgres.NewArchiveRepository(db)
 	sandboxRepo := postgres.NewSandboxRepository(db)
@@ -159,10 +159,10 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	providerSvc := BuildProviderService(db, cfg)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
-	workingSvc := working.NewService(workingRepo, rdb)
+	coreSvc := core.NewService(coreRepo, rdb)
 	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, workingSvc).
+	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger))
@@ -223,7 +223,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		tools.NewTimelineReadTool(chatSvc),
 		tools.NewHotNewsTool(newsClient),
 	}
-	agentTools = append(agentTools, tools.NewWorkingMemoryTools(workingSvc, working.UpdatedByMainAgent)...)
+	agentTools = append(agentTools, tools.NewCoreMemoryTools(coreSvc, core.UpdatedByMainAgent)...)
 	agentTools = append(agentTools, tools.NewMemoryAndMediaTools(episodicSvc, archiveSvc, mediaSvc)...)
 	agentTools = append(agentTools, tools.NewSandboxTools(sandboxSvc)...)
 	agentTools = append(agentTools, tools.NewBrowserTool(sandboxSvc))
@@ -247,7 +247,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		LLM:            llmClient,
 		Chat:           chatSvc,
 		Media:          mediaSvc,
-		Working:        workingSvc,
+		Core:           coreSvc,
 		Archive:        archiveSvc,
 		UserMeta:       userMeta,
 		Realtime:       rdb,
@@ -279,20 +279,20 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	})
 
 	httpapi.RegisterV1Routes(engine, httpapi.RoutesDeps{
-		Accounts:      accountSvc,
-		Chat:          chatSvc,
-		Agent:         agentEngine,
-		WorkingMemory: workingSvc,
-		Episodic:      episodicSvc,
-		Archive:       archiveSvc,
-		Sandbox:       sandboxSvc,
-		Audit:         auditSvc,
-		Risk:          riskSvc,
-		Providers:     providerSvc,
-		Media:         mediaSvc,
-		MCP:           mcpSvc,
-		Dispatcher:    dispatcher,
-		WSHandler:     wsHub.HandleWS,
+		Accounts:   accountSvc,
+		Chat:       chatSvc,
+		Agent:      agentEngine,
+		CoreMemory: coreSvc,
+		Episodic:   episodicSvc,
+		Archive:    archiveSvc,
+		Sandbox:    sandboxSvc,
+		Audit:      auditSvc,
+		Risk:       riskSvc,
+		Providers:  providerSvc,
+		Media:      mediaSvc,
+		MCP:        mcpSvc,
+		Dispatcher: dispatcher,
+		WSHandler:  wsHub.HandleWS,
 	})
 
 	srv := &http.Server{

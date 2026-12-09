@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
- "time"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -53,8 +53,8 @@ func (s *DeactivationService) SweepDeactivations(ctx context.Context) error {
 			return errors.Join(append(failures, err)...)
 		}
 		attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
-  err := s.deactivate(attempt, job)
-  cancel()
+		err := s.deactivate(attempt, job)
+		cancel()
 		if err != nil {
 			failures = append(failures, fmt.Errorf("deactivate %s %s: %w", job.Kind, job.ResourceID, err))
 		}

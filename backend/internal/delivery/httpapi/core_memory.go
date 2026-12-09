@@ -6,14 +6,14 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 )
 
-type workingMemoryHandler struct {
-	svc *working.Service
+type coreMemoryHandler struct {
+	svc *core.Service
 }
 
-func (h *workingMemoryHandler) getTree(c *gin.Context) {
+func (h *coreMemoryHandler) getTree(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -27,7 +27,7 @@ func (h *workingMemoryHandler) getTree(c *gin.Context) {
 	c.JSON(http.StatusOK, tree)
 }
 
-func (h *workingMemoryHandler) createSection(c *gin.Context) {
+func (h *coreMemoryHandler) createSection(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -43,14 +43,14 @@ func (h *workingMemoryHandler) createSection(c *gin.Context) {
 		writeError(c, domain.ValidationError("invalid json body: %v", err))
 		return
 	}
-	sec, err := h.svc.CreateSection(c.Request.Context(), working.CreateSectionInput{
+	sec, err := h.svc.CreateSection(c.Request.Context(), core.CreateSectionInput{
 		UserID:      claims.UserID,
 		AssistantID: aid,
 		Slug:        req.Slug,
 		Title:       req.Title,
 		Description: req.Description,
 		SortOrder:   req.SortOrder,
-		UpdatedBy:   working.UpdatedByUser,
+		UpdatedBy:   core.UpdatedByUser,
 	})
 	if err != nil {
 		writeError(c, err)
@@ -59,7 +59,7 @@ func (h *workingMemoryHandler) createSection(c *gin.Context) {
 	c.JSON(http.StatusCreated, sec)
 }
 
-func (h *workingMemoryHandler) updateSection(c *gin.Context) {
+func (h *coreMemoryHandler) updateSection(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -78,7 +78,7 @@ func (h *workingMemoryHandler) updateSection(c *gin.Context) {
 		writeError(c, domain.ValidationError("invalid json body: %v", err))
 		return
 	}
-	sec, err := h.svc.UpdateSection(c.Request.Context(), claims.UserID, aid, sid, req.Title, req.Description, req.SortOrder, working.UpdatedByUser)
+	sec, err := h.svc.UpdateSection(c.Request.Context(), claims.UserID, aid, sid, req.Title, req.Description, req.SortOrder, core.UpdatedByUser)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -86,7 +86,7 @@ func (h *workingMemoryHandler) updateSection(c *gin.Context) {
 	c.JSON(http.StatusOK, sec)
 }
 
-func (h *workingMemoryHandler) deleteSection(c *gin.Context) {
+func (h *coreMemoryHandler) deleteSection(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -96,14 +96,14 @@ func (h *workingMemoryHandler) deleteSection(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.svc.DeleteSection(c.Request.Context(), claims.UserID, aid, sid, working.UpdatedByUser); err != nil {
+	if err := h.svc.DeleteSection(c.Request.Context(), claims.UserID, aid, sid, core.UpdatedByUser); err != nil {
 		writeError(c, err)
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
 
-func (h *workingMemoryHandler) addEntry(c *gin.Context) {
+func (h *coreMemoryHandler) addEntry(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -118,13 +118,13 @@ func (h *workingMemoryHandler) addEntry(c *gin.Context) {
 		writeError(c, domain.ValidationError("invalid json body: %v", err))
 		return
 	}
-	entry, err := h.svc.AddEntry(c.Request.Context(), working.AddEntryInput{
+	entry, err := h.svc.AddEntry(c.Request.Context(), core.AddEntryInput{
 		UserID:      claims.UserID,
 		AssistantID: aid,
 		SectionSlug: req.SectionSlug,
 		EntryKey:    req.EntryKey,
 		Content:     req.Content,
-		UpdatedBy:   working.UpdatedByUser,
+		UpdatedBy:   core.UpdatedByUser,
 	})
 	if err != nil {
 		writeError(c, err)
@@ -133,7 +133,7 @@ func (h *workingMemoryHandler) addEntry(c *gin.Context) {
 	c.JSON(http.StatusCreated, entry)
 }
 
-func (h *workingMemoryHandler) updateEntry(c *gin.Context) {
+func (h *coreMemoryHandler) updateEntry(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -150,12 +150,12 @@ func (h *workingMemoryHandler) updateEntry(c *gin.Context) {
 		writeError(c, domain.ValidationError("invalid json body: %v", err))
 		return
 	}
-	entry, err := h.svc.UpdateEntry(c.Request.Context(), working.UpdateEntryInput{
+	entry, err := h.svc.UpdateEntry(c.Request.Context(), core.UpdateEntryInput{
 		UserID:      claims.UserID,
 		AssistantID: aid,
 		EntryID:     eid,
 		Content:     req.Content,
-		UpdatedBy:   working.UpdatedByUser,
+		UpdatedBy:   core.UpdatedByUser,
 	})
 	if err != nil {
 		writeError(c, err)
@@ -164,7 +164,7 @@ func (h *workingMemoryHandler) updateEntry(c *gin.Context) {
 	c.JSON(http.StatusOK, entry)
 }
 
-func (h *workingMemoryHandler) deleteEntry(c *gin.Context) {
+func (h *coreMemoryHandler) deleteEntry(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {
@@ -174,11 +174,11 @@ func (h *workingMemoryHandler) deleteEntry(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.svc.DeleteEntry(c.Request.Context(), working.DeleteEntryInput{
+	if err := h.svc.DeleteEntry(c.Request.Context(), core.DeleteEntryInput{
 		UserID:      claims.UserID,
 		AssistantID: aid,
 		EntryID:     eid,
-		UpdatedBy:   working.UpdatedByUser,
+		UpdatedBy:   core.UpdatedByUser,
 	}); err != nil {
 		writeError(c, err)
 		return
@@ -186,7 +186,7 @@ func (h *workingMemoryHandler) deleteEntry(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func (h *workingMemoryHandler) listChangelog(c *gin.Context) {
+func (h *coreMemoryHandler) listChangelog(c *gin.Context) {
 	claims := mustClaims(c)
 	aid, ok := parseUUIDParam(c, "id")
 	if !ok {

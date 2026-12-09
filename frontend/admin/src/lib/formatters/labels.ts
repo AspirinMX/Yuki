@@ -135,7 +135,7 @@ export const MODEL_TYPE_OPTIONS = [
 
 export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
   new_user_message: '新用户消息',
-  working_memory_delta: '工作记忆更新',
+  core_memory_delta: '核心记忆更新',
   due_schedule: '定时任务触发',
   step_limit_warning: '步数接近上限提醒',
   context_compacted: '上下文自动压缩',
@@ -144,11 +144,11 @@ export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
 export const BUILTIN_TOOL_LABELS: Record<string, string> = {
   send_message: '发送回复消息',
   timeline_read: '回看历史对话',
-  working_memory_create_section: '创建工作记忆分组',
-  working_memory_add_entry: '新增工作记忆',
-  working_memory_update_entry: '更新工作记忆',
-  working_memory_delete_entry: '删除工作记忆',
-  working_memory_read_all: '读取工作记忆',
+  core_memory_create_section: '创建核心记忆分组',
+  core_memory_add_entry: '新增核心记忆',
+  core_memory_update_entry: '更新核心记忆',
+  core_memory_delete_entry: '删除核心记忆',
+  core_memory_read_all: '读取核心记忆',
   episodic_memory_search: '检索长期记忆',
   episodic_memory_record: '记录长期记忆',
   episodic_memory_invalidate: '作废长期记忆',

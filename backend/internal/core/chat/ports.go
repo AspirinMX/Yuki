@@ -73,7 +73,7 @@ type ScheduleManager interface {
 	UpsertTemporalSchedule(ctx context.Context, sched AssistantSchedule) error
 }
 
-// WorkingMemoryInitializer seeds default working memory sections when an assistant is created.
-type WorkingMemoryInitializer interface {
+// CoreMemoryInitializer seeds default Core Memory sections when an assistant is created.
+type CoreMemoryInitializer interface {
 	InitDefaultSections(ctx context.Context, userID, assistantID uuid.UUID) error
 }

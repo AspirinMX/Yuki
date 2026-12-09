@@ -36,14 +36,14 @@ func (r *ChatRepository) CreateAssistant(ctx context.Context, a chat.Assistant) 
 		INSERT INTO assistants (id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config, current_epoch, pinned, archived, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14)
 		RETURNING id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
-		          last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+		          last_seq, last_read_seq, current_epoch, core_memory_rev, pinned, archived, last_message_at, created_at, updated_at
 	`, a.ID, a.UserID, a.Name, a.AvatarAssetID, a.Bio, a.SystemPrompt, a.ModelName, mCfg, tCfg, a.CurrentEpoch, a.Pinned, a.Archived, a.CreatedAt, a.UpdatedAt))
 }
 
 func (r *ChatRepository) GetAssistant(ctx context.Context, userID, assistantID uuid.UUID) (chat.Assistant, error) {
 	a, err := r.scanAssistant(r.db.Pool.QueryRow(ctx, `
 		SELECT id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
-		       last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+		       last_seq, last_read_seq, current_epoch, core_memory_rev, pinned, archived, last_message_at, created_at, updated_at
 		FROM assistants WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 	`, assistantID, userID))
 	if err != nil {
@@ -56,7 +56,7 @@ func (r *ChatRepository) GetAssistant(ctx context.Context, userID, assistantID u
 func (r *ChatRepository) ListAssistants(ctx context.Context, userID uuid.UUID, includeArchived bool) ([]chat.Assistant, error) {
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT a.id, a.user_id, a.name, a.avatar_asset_id, a.bio, a.system_prompt, a.model_name, a.model_config, a.tool_config,
-		       a.last_seq, a.last_read_seq, a.current_epoch, a.working_memory_rev, a.pinned, a.archived, a.last_message_at, a.created_at, a.updated_at,
+		       a.last_seq, a.last_read_seq, a.current_epoch, a.core_memory_rev, a.pinned, a.archived, a.last_message_at, a.created_at, a.updated_at,
 		       COALESCE((SELECT count(*) FROM messages m WHERE m.assistant_id = a.id AND a.deleted_at IS NULL AND m.seq > a.last_read_seq AND m.role <> 'user'), 0) AS unread_count
 		FROM assistants a
 		WHERE a.user_id = $1 AND a.deleted_at IS NULL AND ($2 OR NOT a.archived)
@@ -72,7 +72,7 @@ func (r *ChatRepository) ListAssistants(ctx context.Context, userID uuid.UUID, i
 		var mRaw, tRaw []byte
 		if err := rows.Scan(
 			&a.ID, &a.UserID, &a.Name, &a.AvatarAssetID, &a.Bio, &a.SystemPrompt, &a.ModelName, &mRaw, &tRaw,
-			&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.WorkingMemoryRev, &a.Pinned, &a.Archived,
+			&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.CoreMemoryRev, &a.Pinned, &a.Archived,
 			&a.LastMessageAt, &a.CreatedAt, &a.UpdatedAt, &a.UnreadCount,
 		); err != nil {
 			return nil, err
@@ -99,7 +99,7 @@ func (r *ChatRepository) UpdateAssistant(ctx context.Context, a chat.Assistant) 
 		    model_config = $8::jsonb, tool_config = $9::jsonb, pinned = $10, archived = $11, updated_at = $12
 		WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
 		RETURNING id, user_id, name, avatar_asset_id, bio, system_prompt, model_name, model_config, tool_config,
-		          last_seq, last_read_seq, current_epoch, working_memory_rev, pinned, archived, last_message_at, created_at, updated_at
+		          last_seq, last_read_seq, current_epoch, core_memory_rev, pinned, archived, last_message_at, created_at, updated_at
 	`, a.ID, a.UserID, a.Name, a.AvatarAssetID, a.Bio, a.SystemPrompt, a.ModelName, mCfg, tCfg, a.Pinned, a.Archived, a.UpdatedAt))
 }
 
@@ -132,8 +132,8 @@ func (r *ChatRepository) DeleteAssistant(ctx context.Context, userID, assistantI
 		}
 		for _, statement := range []string{
 			`UPDATE agent_runs SET status = 'cancelled', finished_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND status = 'running'`,
-			`UPDATE working_memory_sections SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
-			`UPDATE working_memory_entries SET is_deleted = TRUE, updated_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND NOT is_deleted`,
+			`UPDATE core_memory_sections SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+			`UPDATE core_memory_entries SET is_deleted = TRUE, updated_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND NOT is_deleted`,
 			`UPDATE episodic_memories SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
 			`UPDATE archive_documents SET deleted_at = $3 WHERE assistant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
 			`WITH changed AS (
@@ -551,7 +551,7 @@ func (r *ChatRepository) scanAssistant(row rowScanner) (chat.Assistant, error) {
 	var mRaw, tRaw []byte
 	err := row.Scan(
 		&a.ID, &a.UserID, &a.Name, &a.AvatarAssetID, &a.Bio, &a.SystemPrompt, &a.ModelName, &mRaw, &tRaw,
-		&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.WorkingMemoryRev, &a.Pinned, &a.Archived,
+		&a.LastSeq, &a.LastReadSeq, &a.CurrentEpoch, &a.CoreMemoryRev, &a.Pinned, &a.Archived,
 		&a.LastMessageAt, &a.CreatedAt, &a.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {

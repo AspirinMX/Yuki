@@ -64,7 +64,7 @@
 
 | 禁止类别 | 严禁出现在默认 UI 文案 / 标签 / 列头 / 控件中 | 合规替代表达 |
 | :--- | :--- | :--- |
-| **内部版本号与 HTTP 状态码** | `v1`、`v12`、`rev`、`epoch`、`working_memory_rev`、`401`、`403`、`404`、`409`、`5xx`、`invalid_input`、`forbidden` | 主界面仅展示「当前生效」「已更新」「登录已过期，请重新登录」「当前账号无管理权限」；风控策略版本号仅收敛于次级「历史版本」抽屉/列表 |
+| **内部版本号与 HTTP 状态码** | `v1`、`v12`、`rev`、`epoch`、`core_memory_rev`、`401`、`403`、`404`、`409`、`5xx`、`invalid_input`、`forbidden` | 主界面仅展示「当前生效」「已更新」「登录已过期，请重新登录」「当前账号无管理权限」；风控策略版本号仅收敛于次级「历史版本」抽屉/列表 |
 | **内部实体编号与 UUID** | `user_id`、`assistant_id`、`run_id`、`tool_call_id`、`actor_id`、`target_user_id`、`resource_id`、`workflow_id`、`provider_call_id`、`sandbox_id`、`request_id`、`trace_id` 作为主标题、首列或手输查询框 | 用户展示「昵称（账号/邮箱）」，模板与邀请码展示可读名称/邀请码本体；**删除所有手输 UUID 的调试框**（如「输入用户 ID」「输入 Run ID 查询」）；诊断编号统一折叠于详情抽屉底部「技术诊断信息」中按需展开复制 |
 | **Schema / DTO 字段名与括号** | `(reasoning_effort)`、`(max_input_tokens)`、`(compact_ratio)`、`(soft_step_warn)`、`(hard_step_grace)`、`(tool_avc)`、`(sandbox_egress)`、`PolicySpec`、`ModelConfig`、`ToolConfig`、`Metadata` | 一律使用自然中文标签：思考深度、单次最大输入长度、自动压缩阈值、步数提醒阈值、宽限步数、工具调用管控、沙箱网络限制 |
 | **底层引擎与中间件术语** | `Temporal Workflow`、`Agent Loop`、`Codex 6-Step`、`Kafka`、`yuki.risk.policy.v1`、`Debezium`、`Outbox`、`ClickHouse`、`PostgreSQL`、`Redis`、`RustFS`、`Elasticsearch`、`Xray RoutingService`、`SSE`、`Prompt Cache Key`、`Claim-Check`、`Base64` | 改用运营语义：`running_loops` →「进行中任务」，`avg_cache_hit_ratio` →「缓存命中率」，`dispatched_via: outbox->kafka:...` →「策略已发布并实时生效」，`Xray` 规则 →「沙箱出网拦截」，`Base64` 剥离 →「媒体内容自动脱敏」 |
@@ -117,7 +117,7 @@
 | :--- | :--- |
 | `send_message` | 发送回复消息 |
 | `timeline_read` | 回看历史对话 |
-| `working_memory_create_section` / `working_memory_add_entry` / `working_memory_update_entry` / `working_memory_delete_entry` / `working_memory_read_all` | 创建工作记忆分组 / 新增工作记忆 / 更新工作记忆 / 删除工作记忆 / 读取工作记忆 |
+| `core_memory_create_section` / `core_memory_add_entry` / `core_memory_update_entry` / `core_memory_delete_entry` / `core_memory_read_all` | 创建核心记忆分组 / 新增核心记忆 / 更新核心记忆 / 删除核心记忆 / 读取核心记忆 |
 | `episodic_memory_search` / `episodic_memory_record` / `episodic_memory_invalidate` | 检索长期记忆 / 记录长期记忆 / 作废长期记忆 |
 | `archive_search` / `media_inspect` | 检索归档知识 / 查看图片或文档 |
 | `web_search` / `web_extract` | 联网搜索 / 抓取网页内容 |

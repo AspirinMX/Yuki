@@ -94,11 +94,11 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 	}
 
 	var baselineSnapshot string
-	var baselineWorkingRev int64
-	if e.working != nil {
-		if tree, err := e.working.GetTree(ctx, userID, assistantID); err == nil {
-			baselineSnapshot = e.working.RenderBaselineSnapshot(tree)
-			baselineWorkingRev = tree.LatestRev
+	var baselineCoreRev int64
+	if e.core != nil {
+		if tree, err := e.core.GetTree(ctx, userID, assistantID); err == nil {
+			baselineSnapshot = e.core.RenderBaselineSnapshot(tree)
+			baselineCoreRev = tree.LatestRev
 		}
 	}
 
@@ -111,16 +111,16 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 	}
 
 	cp := ContextCheckpoint{
-		UserID:                  userID,
-		AssistantID:             assistantID,
-		Epoch:                   newEpoch,
-		SummaryText:             summary,
-		WorkingBaselineSnapshot: baselineSnapshot,
-		BaselineWorkingRev:      baselineWorkingRev,
-		CoversUntilItemID:       coversUntilItemID,
-		CoversUntilSeq:          assembled.Assistant.LastSeq,
-		TokenCount:              tokens.EstimateText(summary) + tokens.EstimateText(baselineSnapshot),
-		CreatedAt:               e.nowFunc().UTC(),
+		UserID:               userID,
+		AssistantID:          assistantID,
+		Epoch:                newEpoch,
+		SummaryText:          summary,
+		CoreBaselineSnapshot: baselineSnapshot,
+		BaselineCoreRev:      baselineCoreRev,
+		CoversUntilItemID:    coversUntilItemID,
+		CoversUntilSeq:       assembled.Assistant.LastSeq,
+		TokenCount:           tokens.EstimateText(summary) + tokens.EstimateText(baselineSnapshot),
+		CreatedAt:            e.nowFunc().UTC(),
 	}
 
 	retainedCopy := make([]ContextItem, 0, len(retained))
@@ -141,11 +141,11 @@ func (e *Engine) CompactContext(ctx context.Context, userID, assistantID uuid.UU
 			UserID:      userID,
 			AssistantID: assistantID,
 			Data: map[string]any{
-				"old_epoch":            assembled.Epoch,
-				"new_epoch":            newEpoch,
-				"summarized_items":     len(toSummarize),
-				"retained_items":       len(retainedCopy),
-				"baseline_working_rev": baselineWorkingRev,
+				"old_epoch":         assembled.Epoch,
+				"new_epoch":         newEpoch,
+				"summarized_items":  len(toSummarize),
+				"retained_items":    len(retainedCopy),
+				"baseline_core_rev": baselineCoreRev,
 			},
 		})
 	}

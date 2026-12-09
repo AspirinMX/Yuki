@@ -8,21 +8,21 @@ import (
 
 // Client WebSocket event types (server -> client).
 const (
-	EventMessageCreated       = "message.created"
-	EventRunStarted           = "run.started"
-	EventRunStepStarted       = "run.step_started"
-	EventRunCompacted         = "run.compacted"
-	EventRunCompleted         = "run.completed"
-	EventRunForceStopped      = "run.force_stopped"
-	EventRunFailed            = "run.failed"
-	EventRunCancelled         = "run.cancelled"
-	EventRunToolStarted       = "run.tool.started"
-	EventRunToolReviewed      = "run.tool.reviewed"
-	EventRunToolFinished      = "run.tool.finished"
-	EventWorkingMemoryChanged = "working_memory.changed"
-	EventAssistantStatus      = "assistant.status"
-	EventAssistantUnread      = "assistant.unread_updated"
-	EventAssistantDeleted     = "assistant.deleted"
+	EventMessageCreated    = "message.created"
+	EventRunStarted        = "run.started"
+	EventRunStepStarted    = "run.step_started"
+	EventRunCompacted      = "run.compacted"
+	EventRunCompleted      = "run.completed"
+	EventRunForceStopped   = "run.force_stopped"
+	EventRunFailed         = "run.failed"
+	EventRunCancelled      = "run.cancelled"
+	EventRunToolStarted    = "run.tool.started"
+	EventRunToolReviewed   = "run.tool.reviewed"
+	EventRunToolFinished   = "run.tool.finished"
+	EventCoreMemoryChanged = "core_memory.changed"
+	EventAssistantStatus   = "assistant.status"
+	EventAssistantUnread   = "assistant.unread_updated"
+	EventAssistantDeleted  = "assistant.deleted"
 )
 
 // AssistantStatus represents ephemeral execution states surfaced to Telegram-like clients.

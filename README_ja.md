@@ -247,7 +247,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 
 ワーカーを設定した上で `AGENT_PTC_MODE=mixed` を指定すると、ツールを直接呼び出す方法と、JavaScript から呼び出す方法を併用できます。`only` では、メインエージェントは PTC 対応ツールを `run_code` 経由で呼び出します。`off` では、ツールの直接呼び出しと計算用の `run_code` が利用できます。PTC を有効にする前に、データベースのマイグレーションを適用し、JS ワーカーを更新してください。
 
-スクリプトでは `await tools.schedule_list({})` や `await tools.working_memory_read_all({})` を使えます。独立した読み取り処理は `Promise.all` で並行実行できます。まとめた結果は `export default` で返し、ユーザーへのメッセージは `await tools.send_message({ content })` で送信します。
+スクリプトでは `await tools.schedule_list({})` や `await tools.core_memory_read_all({})` を使えます。独立した読み取り処理は `Promise.all` で並行実行できます。まとめた結果は `export default` で返し、ユーザーへのメッセージは `await tools.send_message({ content })` で送信します。
 
 ローカルでビルドするには、`backend/js-worker` で `npm ci --ignore-scripts`、`npm run build`、`cargo test --locked` の順に実行します。Rust のビルドには CMake と libclang が必要です。
 

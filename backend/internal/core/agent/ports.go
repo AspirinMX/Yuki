@@ -12,8 +12,8 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
 )
@@ -35,7 +35,7 @@ type Store interface {
 
 	GetLatestCheckpoint(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (*ContextCheckpoint, error)
 	ListContextItems(ctx context.Context, userID, assistantID uuid.UUID, epoch int) ([]ContextItem, error)
-	GetLastInjectedWorkingRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error)
+	GetLastInjectedCoreRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error)
 	GetLatestRunUsage(ctx context.Context, userID, assistantID uuid.UUID) (inputTokens, cachedTokens, outputTokens int, err error)
 
 	// PersistStep atomically stores system_reminders, tool_calls, context_items, and updates agent_runs counters.
@@ -153,16 +153,16 @@ type UserMetaReader interface {
 	ListActivePushTokens(ctx context.Context, userID uuid.UUID) ([]string, error)
 }
 
-// WorkingMemoryService is the narrow interface to core/memory/working consumed by Agent Loop & Curator.
-type WorkingMemoryService interface {
-	GetTree(ctx context.Context, userID, assistantID uuid.UUID) (working.Tree, error)
-	ListUnseenDeltas(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, excludeRunID *uuid.UUID, excludeStep int) ([]working.ChangelogEntry, int64, error)
-	RenderDeltaReminder(entries []working.ChangelogEntry, revFrom, revTo int64) string
-	RenderBaselineSnapshot(tree working.Tree) string
-	CreateSection(ctx context.Context, in working.CreateSectionInput) (working.Section, error)
-	AddEntry(ctx context.Context, in working.AddEntryInput) (working.Entry, error)
-	UpdateEntry(ctx context.Context, in working.UpdateEntryInput) (working.Entry, error)
-	DeleteEntry(ctx context.Context, in working.DeleteEntryInput) error
+// CoreMemoryService is the narrow interface to core/memory/core consumed by Agent Loop & Curator.
+type CoreMemoryService interface {
+	GetTree(ctx context.Context, userID, assistantID uuid.UUID) (core.Tree, error)
+	ListUnseenDeltas(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, excludeRunID *uuid.UUID, excludeStep int) ([]core.ChangelogEntry, int64, error)
+	RenderDeltaReminder(entries []core.ChangelogEntry, revFrom, revTo int64) string
+	RenderBaselineSnapshot(tree core.Tree) string
+	CreateSection(ctx context.Context, in core.CreateSectionInput) (core.Section, error)
+	AddEntry(ctx context.Context, in core.AddEntryInput) (core.Entry, error)
+	UpdateEntry(ctx context.Context, in core.UpdateEntryInput) (core.Entry, error)
+	DeleteEntry(ctx context.Context, in core.DeleteEntryInput) error
 }
 
 // RealtimeBus broadcasts agent lifecycle events and updates typing/tool status indicators.

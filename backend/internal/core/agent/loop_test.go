@@ -107,7 +107,7 @@ func (s *memAgentStore) ListContextItems(ctx context.Context, userID, assistantI
 	}
 	return out, nil
 }
-func (s *memAgentStore) GetLastInjectedWorkingRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error) {
+func (s *memAgentStore) GetLastInjectedCoreRev(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (int64, error) {
 	return 0, nil
 }
 func (s *memAgentStore) GetLatestRunUsage(ctx context.Context, userID, assistantID uuid.UUID) (int, int, int, error) {

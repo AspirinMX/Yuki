@@ -1,4 +1,4 @@
-package working
+package core
 
 import (
 	"time"
@@ -19,7 +19,7 @@ const (
 	OpEntryDeleted   = "ENTRY_DELETED"
 )
 
-// Section groups related working memory entries (e.g. user_profile, preferences, active_goals, constraints).
+// Section groups related Core Memory entries (e.g. user_profile, preferences, active_goals, constraints).
 type Section struct {
 	ID          uuid.UUID `json:"id"`
 	UserID      uuid.UUID `json:"user_id"`
@@ -33,7 +33,7 @@ type Section struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// Entry is one atomic fact/preference/goal within a working memory section.
+// Entry is one atomic fact/preference/goal within a Core Memory section.
 type Entry struct {
 	ID          uuid.UUID `json:"id"`
 	UserID      uuid.UUID `json:"user_id"`
@@ -49,7 +49,7 @@ type Entry struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// ChangelogEntry records a single revisioned working memory mutation for delta-only <system-reminder> broadcast.
+// ChangelogEntry records a single revisioned Core Memory mutation for delta-only <system-reminder> broadcast.
 type ChangelogEntry struct {
 	AssistantID  uuid.UUID  `json:"assistant_id"`
 	Rev          int64      `json:"rev"`
@@ -73,7 +73,7 @@ type Tree struct {
 	Sections    []Section `json:"sections"`
 }
 
-// CreateSectionInput defines fields to create a new working memory section.
+// CreateSectionInput defines fields to create a new Core Memory section.
 type CreateSectionInput struct {
 	UserID      uuid.UUID
 	AssistantID uuid.UUID
@@ -86,7 +86,7 @@ type CreateSectionInput struct {
 	UpdatedBy   string
 }
 
-// AddEntryInput defines fields to add an entry into a working memory section.
+// AddEntryInput defines fields to add an entry into a Core Memory section.
 type AddEntryInput struct {
 	UserID      uuid.UUID
 	AssistantID uuid.UUID
@@ -98,7 +98,7 @@ type AddEntryInput struct {
 	UpdatedBy   string
 }
 
-// UpdateEntryInput defines fields to update an existing working memory entry.
+// UpdateEntryInput defines fields to update an existing Core Memory entry.
 type UpdateEntryInput struct {
 	UserID      uuid.UUID
 	AssistantID uuid.UUID
@@ -109,7 +109,7 @@ type UpdateEntryInput struct {
 	UpdatedBy   string
 }
 
-// DeleteEntryInput defines fields to soft-delete a working memory entry.
+// DeleteEntryInput defines fields to soft-delete a Core Memory entry.
 type DeleteEntryInput struct {
 	UserID      uuid.UUID
 	AssistantID uuid.UUID

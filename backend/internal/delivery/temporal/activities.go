@@ -19,7 +19,7 @@ type LoopSignaler interface {
 	SignalScheduleDue(ctx context.Context, userID, assistantID uuid.UUID, evt agent.DueScheduleEvent) error
 }
 
-// MemoryCurator runs asynchronous working memory curation after a turn completes.
+// MemoryCurator runs asynchronous Core Memory curation after a turn completes.
 type MemoryCurator interface {
 	CurateAfterRun(ctx context.Context, userID, assistantID, runID uuid.UUID) error
 }
@@ -111,13 +111,13 @@ func (a *Activities) FinishRunActivity(ctx context.Context, in FinishRunActivity
 	return a.Engine.FinishRun(ctx, in.UserID, in.AssistantID, in.RunID, in.Status, in.ErrorMsg)
 }
 
-type CurateWorkingMemoryInput struct {
+type CurateCoreMemoryInput struct {
 	UserID      uuid.UUID `json:"user_id"`
 	AssistantID uuid.UUID `json:"assistant_id"`
 	RunID       uuid.UUID `json:"run_id"`
 }
 
-func (a *Activities) CurateWorkingMemoryActivity(ctx context.Context, in CurateWorkingMemoryInput) error {
+func (a *Activities) CurateCoreMemoryActivity(ctx context.Context, in CurateCoreMemoryInput) error {
 	if a.Curator == nil {
 		return nil
 	}

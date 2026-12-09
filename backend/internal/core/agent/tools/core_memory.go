@@ -6,36 +6,36 @@ import (
 	"fmt"
 
 	"github.com/AspirinMX/yuki/internal/core/agent"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-// NewWorkingMemoryTools builds the 5 sectioned working-memory tools shared by Main Agent and Memory Curator.
-func NewWorkingMemoryTools(svc agent.WorkingMemoryService, updatedBy string) []agent.Tool {
+// NewCoreMemoryTools builds the 5 sectioned core-memory tools shared by Main Agent and Memory Curator.
+func NewCoreMemoryTools(svc agent.CoreMemoryService, updatedBy string) []agent.Tool {
 	if updatedBy == "" {
-		updatedBy = working.UpdatedByMainAgent
+		updatedBy = core.UpdatedByMainAgent
 	}
 	return []agent.Tool{
-		&wmCreateSectionTool{svc: svc, updatedBy: updatedBy},
-		&wmAddEntryTool{svc: svc, updatedBy: updatedBy},
-		&wmUpdateEntryTool{svc: svc, updatedBy: updatedBy},
-		&wmDeleteEntryTool{svc: svc, updatedBy: updatedBy},
-		&wmReadAllTool{svc: svc},
+		&cmCreateSectionTool{svc: svc, updatedBy: updatedBy},
+		&cmAddEntryTool{svc: svc, updatedBy: updatedBy},
+		&cmUpdateEntryTool{svc: svc, updatedBy: updatedBy},
+		&cmDeleteEntryTool{svc: svc, updatedBy: updatedBy},
+		&cmReadAllTool{svc: svc},
 	}
 }
 
-type wmCreateSectionTool struct {
-	svc       agent.WorkingMemoryService
+type cmCreateSectionTool struct {
+	svc       agent.CoreMemoryService
 	updatedBy string
 }
 
-func (t *wmCreateSectionTool) Spec() agent.ToolSpec {
+func (t *cmCreateSectionTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:          "working_memory_create_section",
+		Name:          "core_memory_create_section",
 		ProgramAccess: agent.ProgramSerial,
 		Risk:          agent.RiskSafe,
 		Source:        "builtin",
-		Description:   "Create a new logical section in the assistant's sectioned working memory.",
+		Description:   "Create a new logical section in the assistant's sectioned Core Memory.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -49,7 +49,7 @@ func (t *wmCreateSectionTool) Spec() agent.ToolSpec {
 	}
 }
 
-func (t *wmCreateSectionTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+func (t *cmCreateSectionTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
 	var args struct {
 		Slug        string `json:"slug"`
 		Title       string `json:"title"`
@@ -60,7 +60,7 @@ func (t *wmCreateSectionTool) Execute(ctx context.Context, execCtx agent.ToolExe
 	}
 	rID := execCtx.RunID
 	step := execCtx.StepNo
-	sec, err := t.svc.CreateSection(ctx, working.CreateSectionInput{
+	sec, err := t.svc.CreateSection(ctx, core.CreateSectionInput{
 		UserID:      execCtx.UserID,
 		AssistantID: execCtx.AssistantID,
 		Slug:        args.Slug,
@@ -77,18 +77,18 @@ func (t *wmCreateSectionTool) Execute(ctx context.Context, execCtx agent.ToolExe
 	return agent.ToolResult{Output: string(b)}, nil
 }
 
-type wmAddEntryTool struct {
-	svc       agent.WorkingMemoryService
+type cmAddEntryTool struct {
+	svc       agent.CoreMemoryService
 	updatedBy string
 }
 
-func (t *wmAddEntryTool) Spec() agent.ToolSpec {
+func (t *cmAddEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:          "working_memory_add_entry",
+		Name:          "core_memory_add_entry",
 		ProgramAccess: agent.ProgramSerial,
 		Risk:          agent.RiskSafe,
 		Source:        "builtin",
-		Description:   "Add (or upsert by entry_key) one concise working memory entry under an existing section.",
+		Description:   "Add (or upsert by entry_key) one concise Core Memory entry under an existing section.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -102,7 +102,7 @@ func (t *wmAddEntryTool) Spec() agent.ToolSpec {
 	}
 }
 
-func (t *wmAddEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+func (t *cmAddEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
 	var args struct {
 		SectionSlug string `json:"section_slug"`
 		EntryKey    string `json:"entry_key"`
@@ -113,7 +113,7 @@ func (t *wmAddEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecCont
 	}
 	rID := execCtx.RunID
 	step := execCtx.StepNo
-	entry, err := t.svc.AddEntry(ctx, working.AddEntryInput{
+	entry, err := t.svc.AddEntry(ctx, core.AddEntryInput{
 		UserID:      execCtx.UserID,
 		AssistantID: execCtx.AssistantID,
 		SectionSlug: args.SectionSlug,
@@ -130,18 +130,18 @@ func (t *wmAddEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecCont
 	return agent.ToolResult{Output: string(b)}, nil
 }
 
-type wmUpdateEntryTool struct {
-	svc       agent.WorkingMemoryService
+type cmUpdateEntryTool struct {
+	svc       agent.CoreMemoryService
 	updatedBy string
 }
 
-func (t *wmUpdateEntryTool) Spec() agent.ToolSpec {
+func (t *cmUpdateEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:          "working_memory_update_entry",
+		Name:          "core_memory_update_entry",
 		ProgramAccess: agent.ProgramSerial,
 		Risk:          agent.RiskSafe,
 		Source:        "builtin",
-		Description:   "Update the content of an existing working memory entry by entry_id.",
+		Description:   "Update the content of an existing Core Memory entry by entry_id.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -154,7 +154,7 @@ func (t *wmUpdateEntryTool) Spec() agent.ToolSpec {
 	}
 }
 
-func (t *wmUpdateEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+func (t *cmUpdateEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
 	var args struct {
 		EntryID string `json:"entry_id"`
 		Content string `json:"content"`
@@ -168,7 +168,7 @@ func (t *wmUpdateEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecC
 	}
 	rID := execCtx.RunID
 	step := execCtx.StepNo
-	entry, err := t.svc.UpdateEntry(ctx, working.UpdateEntryInput{
+	entry, err := t.svc.UpdateEntry(ctx, core.UpdateEntryInput{
 		UserID:      execCtx.UserID,
 		AssistantID: execCtx.AssistantID,
 		EntryID:     eid,
@@ -184,18 +184,18 @@ func (t *wmUpdateEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecC
 	return agent.ToolResult{Output: string(b)}, nil
 }
 
-type wmDeleteEntryTool struct {
-	svc       agent.WorkingMemoryService
+type cmDeleteEntryTool struct {
+	svc       agent.CoreMemoryService
 	updatedBy string
 }
 
-func (t *wmDeleteEntryTool) Spec() agent.ToolSpec {
+func (t *cmDeleteEntryTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:          "working_memory_delete_entry",
+		Name:          "core_memory_delete_entry",
 		ProgramAccess: agent.ProgramSerial,
 		Risk:          agent.RiskSafe,
 		Source:        "builtin",
-		Description:   "Delete an obsolete working memory entry by entry_id.",
+		Description:   "Delete an obsolete Core Memory entry by entry_id.",
 		Parameters: json.RawMessage(`{
 			"type": "object",
 			"properties": {
@@ -207,7 +207,7 @@ func (t *wmDeleteEntryTool) Spec() agent.ToolSpec {
 	}
 }
 
-func (t *wmDeleteEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+func (t *cmDeleteEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
 	var args struct {
 		EntryID string `json:"entry_id"`
 	}
@@ -220,7 +220,7 @@ func (t *wmDeleteEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecC
 	}
 	rID := execCtx.RunID
 	step := execCtx.StepNo
-	if err := t.svc.DeleteEntry(ctx, working.DeleteEntryInput{
+	if err := t.svc.DeleteEntry(ctx, core.DeleteEntryInput{
 		UserID:      execCtx.UserID,
 		AssistantID: execCtx.AssistantID,
 		EntryID:     eid,
@@ -233,22 +233,22 @@ func (t *wmDeleteEntryTool) Execute(ctx context.Context, execCtx agent.ToolExecC
 	return agent.ToolResult{Output: `{"ok":true}`}, nil
 }
 
-type wmReadAllTool struct {
-	svc agent.WorkingMemoryService
+type cmReadAllTool struct {
+	svc agent.CoreMemoryService
 }
 
-func (t *wmReadAllTool) Spec() agent.ToolSpec {
+func (t *cmReadAllTool) Spec() agent.ToolSpec {
 	return agent.ToolSpec{
-		Name:          "working_memory_read_all",
+		Name:          "core_memory_read_all",
 		ProgramAccess: agent.ProgramRead,
 		Risk:          agent.RiskSafe,
 		Source:        "builtin",
-		Description:   "Read the complete sectioned working memory tree on demand when you need to inspect or reconcile all entries.",
+		Description:   "Read the complete sectioned Core Memory tree on demand when you need to inspect or reconcile all entries.",
 		Parameters:    json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 	}
 }
 
-func (t *wmReadAllTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
+func (t *cmReadAllTool) Execute(ctx context.Context, execCtx agent.ToolExecContext, rawArgs json.RawMessage) (agent.ToolResult, error) {
 	tree, err := t.svc.GetTree(ctx, execCtx.UserID, execCtx.AssistantID)
 	if err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":%q}`, err.Error())}, nil

@@ -21,7 +21,7 @@ type Service struct {
 	events               EventPublisher
 	status               StatusReader
 	schedules            ScheduleManager
-	memInit              WorkingMemoryInitializer
+	memInit              CoreMemoryInitializer
 	mediaReader          MediaReader
 	defaultModelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
@@ -45,7 +45,7 @@ func NewService(
 	events EventPublisher,
 	status StatusReader,
 	schedules ScheduleManager,
-	memInit WorkingMemoryInitializer,
+	memInit CoreMemoryInitializer,
 ) *Service {
 	return &Service{
 		repo:      repo,

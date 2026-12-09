@@ -47,7 +47,7 @@ type AssembledContext struct {
 	StoredItems     []ContextItem
 	InputItems      []LLMInputItem
 	EstimatedTokens int
-	LastWorkingRev  int64
+	LastCoreRev     int64
 }
 
 // AssembleContext executes Step 1 of the Codex-style 6-step Agent Loop:
@@ -79,15 +79,15 @@ func (e *Engine) AssembleContext(ctx context.Context, userID, assistantID uuid.U
 	input := make([]LLMInputItem, 0, len(items)+2)
 	estTokens := tokens.EstimateText(instructions)
 
-	var lastWorkingRev int64
+	var lastCoreRev int64
 	if cp != nil {
-		lastWorkingRev = cp.BaselineWorkingRev
+		lastCoreRev = cp.BaselineCoreRev
 		var sb strings.Builder
 		sb.WriteString("[Compacted Conversation Summary]\n")
 		sb.WriteString(cp.SummaryText)
-		if strings.TrimSpace(cp.WorkingBaselineSnapshot) != "" {
-			sb.WriteString("\n\n[Working Memory Baseline]\n")
-			sb.WriteString(cp.WorkingBaselineSnapshot)
+		if strings.TrimSpace(cp.CoreBaselineSnapshot) != "" {
+			sb.WriteString("\n\n[Core Memory Baseline]\n")
+			sb.WriteString(cp.CoreBaselineSnapshot)
 		}
 		summaryText := sb.String()
 		input = append(input, LLMInputItem{
@@ -101,8 +101,8 @@ func (e *Engine) AssembleContext(ctx context.Context, userID, assistantID uuid.U
 	}
 
 	for _, ci := range items {
-		if ci.WorkingRevInjected != nil && *ci.WorkingRevInjected > lastWorkingRev {
-			lastWorkingRev = *ci.WorkingRevInjected
+		if ci.CoreRevInjected != nil && *ci.CoreRevInjected > lastCoreRev {
+			lastCoreRev = *ci.CoreRevInjected
 		}
 		var item LLMInputItem
 		if err := json.Unmarshal(ci.Payload, &item); err != nil {
@@ -154,7 +154,7 @@ func (e *Engine) AssembleContext(ctx context.Context, userID, assistantID uuid.U
 		StoredItems:     items,
 		InputItems:      input,
 		EstimatedTokens: estTokens,
-		LastWorkingRev:  lastWorkingRev,
+		LastCoreRev:     lastCoreRev,
 	}, nil
 }
 

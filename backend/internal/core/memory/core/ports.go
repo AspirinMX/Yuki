@@ -1,4 +1,4 @@
-package working
+package core
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
-// Repository abstracts PostgreSQL persistence for working memory sections, entries, and revision changelog.
+// Repository abstracts PostgreSQL persistence for Core Memory sections, entries, and revision changelog.
 type Repository interface {
 	GetTree(ctx context.Context, userID, assistantID uuid.UUID) (Tree, error)
 	CreateSection(ctx context.Context, sec Section, originRunID *uuid.UUID, originStep *int, updatedBy string) (Section, int64, error)
@@ -20,7 +20,7 @@ type Repository interface {
 	ListChangelog(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, limit int) ([]ChangelogEntry, int64, error)
 }
 
-// EventPublisher broadcasts working_memory.changed events to update client sidebars in real time.
+// EventPublisher broadcasts core_memory.changed events to update client sidebars in real time.
 type EventPublisher interface {
 	PublishEvent(ctx context.Context, evt domain.Event) error
 }

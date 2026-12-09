@@ -22,7 +22,7 @@ import type {
   ToolSpec,
   User,
   UserSettings,
-  WorkingMemoryTree,
+  CoreMemoryTree,
 } from '@/lib/types/api';
 
 function getPlatformName(): string {
@@ -197,11 +197,11 @@ export const yukiApi = {
     apiRequest<void>(`/schedules/${scheduleId}`, { method: 'DELETE' }),
 
   // 助手记忆（仅保留轻列表查看与删除）
-  getWorkingMemory: (assistantId: string) =>
-    apiRequest<WorkingMemoryTree>(`/assistants/${assistantId}/working-memory`),
+  getCoreMemory: (assistantId: string) =>
+    apiRequest<CoreMemoryTree>(`/assistants/${assistantId}/core-memory`),
 
-  deleteWorkingMemoryEntry: (assistantId: string, entryId: string) =>
-    apiRequest<void>(`/assistants/${assistantId}/working-memory/entries/${entryId}`, {
+  deleteCoreMemoryEntry: (assistantId: string, entryId: string) =>
+    apiRequest<void>(`/assistants/${assistantId}/core-memory/entries/${entryId}`, {
       method: 'DELETE',
     }),
 

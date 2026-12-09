@@ -247,7 +247,7 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 
 設定 Worker 後，`AGENT_PTC_MODE=mixed` 預設允許直調和透過 JS 編排工具。設為 `only` 時，模型只透過 `run_code` 呼叫支援 PTC 的工具。設為 `off` 可保留純計算的 `run_code` 和現有直調。啟用 PTC 之前先執行資料庫遷移並升級 JS Worker。
 
-在腳本中使用 `await tools.schedule_list({})` 或 `await tools.working_memory_read_all({})`。可以用 `Promise.all` 並行執行只讀查詢。用 `export default` 傳回整理後的結果，用 `await tools.send_message({ content })` 向使用者傳送訊息。
+在腳本中使用 `await tools.schedule_list({})` 或 `await tools.core_memory_read_all({})`。可以用 `Promise.all` 並行執行只讀查詢。用 `export default` 傳回整理後的結果，用 `await tools.send_message({ content })` 向使用者傳送訊息。
 
 本機開發時，在 `backend/js-worker` 中依次執行 `npm ci --ignore-scripts`、`npm run build` 和 `cargo test --locked`。Rust 建置需要 CMake 和 libclang。
 

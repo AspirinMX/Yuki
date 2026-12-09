@@ -18,7 +18,7 @@ import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
-import type { WorkingMemoryEntry, WorkingMemorySection } from '@/lib/types/api';
+import type { CoreMemoryEntry, CoreMemorySection } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
 import { Radii } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
@@ -31,10 +31,10 @@ export default function AssistantMemoryScreen() {
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
 
-  const [sections, setSections] = useState<WorkingMemorySection[]>([]);
+  const [sections, setSections] = useState<CoreMemorySection[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<WorkingMemoryEntry | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CoreMemoryEntry | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadMemory = useCallback(
@@ -42,7 +42,7 @@ export default function AssistantMemoryScreen() {
       if (!assistantId) return;
       if (isRefresh) setRefreshing(true);
       try {
-        const tree = await yukiApi.getWorkingMemory(assistantId);
+        const tree = await yukiApi.getCoreMemory(assistantId);
         setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
       } catch {
         setSections([]);
@@ -58,7 +58,7 @@ export default function AssistantMemoryScreen() {
     if (!assistantId) return;
     let active = true;
     yukiApi
-      .getWorkingMemory(assistantId)
+      .getCoreMemory(assistantId)
       .then((tree) => {
         if (active) {
           setSections((tree.sections ?? []).filter((s) => (s.entries?.length ?? 0) > 0));
@@ -79,7 +79,7 @@ export default function AssistantMemoryScreen() {
     if (!assistantId || !deleteTarget) return;
     setDeleting(true);
     try {
-      await yukiApi.deleteWorkingMemoryEntry(assistantId, deleteTarget.id);
+      await yukiApi.deleteCoreMemoryEntry(assistantId, deleteTarget.id);
       setDeleteTarget(null);
       await loadMemory();
     } finally {

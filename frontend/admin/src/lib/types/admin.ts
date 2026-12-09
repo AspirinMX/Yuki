@@ -152,8 +152,8 @@ export interface SystemReminderRecord {
   epoch: number;
   step_no: number;
   trigger_kinds: string[];
-  working_rev_from?: number | null;
-  working_rev_to?: number | null;
+  core_rev_from?: number | null;
+  core_rev_to?: number | null;
   schedule_ids?: string[];
   user_msg_seqs?: number[];
   rendered_content: string;

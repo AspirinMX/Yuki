@@ -9,29 +9,29 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
 const curatorSystemPrompt = `You are the dedicated Memory Curator Agent for a personal assistant.
 Review the latest conversation messages alongside:
-1. Current sectioned Working Memory (L1 hot notepad for active tasks, preferences, constraints),
+1. Current sectioned Core Memory (L1 hot notepad for active tasks, preferences, constraints),
 2. Existing Episodic Memory tags & closely related active Episodic Memories (L2 long-term facts, decisions, experiences).
 
 Guidelines:
-- Use working_memory_* tools ONLY for durable hot state that should stay active in the assistant's notepad.
+- Use core_memory_* tools ONLY for durable hot state that should stay active in the assistant's notepad.
 - Use episodic_memory_record / episodic_memory_invalidate (when available) to distill concise, self-contained long-term facts, preferences, decisions, or lessons learned.
 - Prefer reusing existing tags from the provided tag vocabulary rather than inventing synonyms.
 - If a newly established fact contradicts or replaces an existing episodic memory shown in the candidate list, pass supersedes_id to replace it cleanly.
 - If nothing durable changed, make NO tool calls and conclude briefly.`
 
 // MemoryCurator inspects completed turns asynchronously, triggers deterministic L3 timeline archival,
-// and coordinates updates to L1 sectioned working memory and L2 episodic memory.
+// and coordinates updates to L1 sectioned Core Memory and L2 episodic memory.
 type MemoryCurator struct {
 	llm           LLMClient
 	chat          ChatService
-	working       WorkingMemoryService
+	core          CoreMemoryService
 	episodic      EpisodicMemoryService
 	archive       ArchiveMemoryService
 	tools         []Tool
@@ -44,7 +44,7 @@ type MemoryCurator struct {
 func NewMemoryCurator(
 	llm LLMClient,
 	chatSvc ChatService,
-	wm WorkingMemoryService,
+	wm CoreMemoryService,
 	curatorTools []Tool,
 	model string,
 	effort domain.ReasoningEffort,
@@ -58,7 +58,7 @@ func NewMemoryCurator(
 	return &MemoryCurator{
 		llm:     llm,
 		chat:    chatSvc,
-		working: wm,
+		core: wm,
 		tools:   curatorTools,
 		model:   model,
 		effort:  effort,
@@ -82,7 +82,7 @@ func (c *MemoryCurator) WithModelResolver(fn func(ctx context.Context) (string, 
 // CurateAfterRun runs deterministic timeline archival plus one lightweight LLM curation pass
 // after a main Agent Loop turn completes.
 func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID, runID uuid.UUID) error {
-	if c == nil || c.llm == nil || c.working == nil || c.chat == nil {
+	if c == nil || c.llm == nil || c.core == nil || c.chat == nil {
 		return nil
 	}
 	asst, err := c.chat.GetAssistant(ctx, userID, assistantID)
@@ -104,14 +104,14 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 		return err
 	}
 
-	tree, err := c.working.GetTree(ctx, userID, assistantID)
+	tree, err := c.core.GetTree(ctx, userID, assistantID)
 	if err != nil {
 		return err
 	}
 
 	var sb strings.Builder
-	sb.WriteString("=== Current Working Memory ===\n")
-	baseline := c.working.RenderBaselineSnapshot(tree)
+	sb.WriteString("=== Current Core Memory ===\n")
+	baseline := c.core.RenderBaselineSnapshot(tree)
 	if baseline == "" {
 		sb.WriteString("(empty — available sections: ")
 		slugs := make([]string, 0, len(tree.Sections))
@@ -234,5 +234,5 @@ func (c *MemoryCurator) CurateAfterRun(ctx context.Context, userID, assistantID,
 	return nil
 }
 
-// Compile-time check ensuring working package stays cleanly referenced.
-var _ = working.UpdatedByMemoryCurator
+// Compile-time check ensuring core package stays cleanly referenced.
+var _ = core.UpdatedByMemoryCurator

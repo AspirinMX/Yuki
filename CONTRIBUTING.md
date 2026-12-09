@@ -6,7 +6,7 @@
 
 动手前请阅读与改动相关的文档。
 
-1. **后端架构**：改动后端架构、模块边界、数据库、Agent Loop、工作记忆或模型接入时，阅读 [docs/backend-architecture.md](docs/backend-architecture.md)。
+1. **后端架构**：改动后端架构、模块边界、数据库、Agent Loop、核心记忆或模型接入时，阅读 [docs/backend-architecture.md](docs/backend-architecture.md)。
 2. **接口契约**：涉及接口变更时，先查阅并同步更新 `docs/api/` 下的 OpenAPI（`openapi.yaml`）与客户端 WebSocket 协议（`ws-events.yaml`）。
 3. **前端子项目规范**：修改前端时，分别阅读 [frontend/app/AGENTS.md](frontend/app/AGENTS.md)（Expo）或 [frontend/admin/AGENTS.md](frontend/admin/AGENTS.md)（Next.js）。
 
@@ -37,7 +37,7 @@
   - `test`：补充或修复测试
   - `chore`：构建脚本、Docker、依赖或工程配置变更
   - `perf`：性能优化
-- **常用 `scope`**：`agent`、`working-memory`、`chat`、`account`、`invite`、`media`、`rustfs`、`openai`、`tavily`、`temporal`、`httpapi`、`ws`、`infra`、`docs`、`app`、`admin`。
+- **常用 `scope`**：`agent`、`core-memory`、`chat`、`account`、`invite`、`media`、`rustfs`、`openai`、`tavily`、`temporal`、`httpapi`、`ws`、`infra`、`docs`、`app`、`admin`。
 
 #### 正确示例
 

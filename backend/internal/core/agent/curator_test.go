@@ -16,29 +16,29 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-type fakeWMRepo struct {
+type fakeCoreRepo struct {
 	mu        sync.Mutex
 	rev       int64
-	sections  map[uuid.UUID]working.Section
-	entries   map[uuid.UUID]working.Entry
-	changelog []working.ChangelogEntry
+	sections  map[uuid.UUID]core.Section
+	entries   map[uuid.UUID]core.Entry
+	changelog []core.ChangelogEntry
 }
 
-func newFakeWMRepo() *fakeWMRepo {
-	return &fakeWMRepo{
-		sections: make(map[uuid.UUID]working.Section),
-		entries:  make(map[uuid.UUID]working.Entry),
+func newFakeCoreRepo() *fakeCoreRepo {
+	return &fakeCoreRepo{
+		sections: make(map[uuid.UUID]core.Section),
+		entries:  make(map[uuid.UUID]core.Entry),
 	}
 }
-func (m *fakeWMRepo) GetTree(ctx context.Context, userID, assistantID uuid.UUID) (working.Tree, error) {
+func (m *fakeCoreRepo) GetTree(ctx context.Context, userID, assistantID uuid.UUID) (core.Tree, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var secs []working.Section
+	var secs []core.Section
 	for _, s := range m.sections {
 		if s.UserID == userID && s.AssistantID == assistantID {
 			cp := s
@@ -50,29 +50,29 @@ func (m *fakeWMRepo) GetTree(ctx context.Context, userID, assistantID uuid.UUID)
 			secs = append(secs, cp)
 		}
 	}
-	return working.Tree{AssistantID: assistantID, LatestRev: m.rev, Sections: secs}, nil
+	return core.Tree{AssistantID: assistantID, LatestRev: m.rev, Sections: secs}, nil
 }
-func (m *fakeWMRepo) CreateSection(ctx context.Context, sec working.Section, originRunID *uuid.UUID, originStep *int, updatedBy string) (working.Section, int64, error) {
+func (m *fakeCoreRepo) CreateSection(ctx context.Context, sec core.Section, originRunID *uuid.UUID, originStep *int, updatedBy string) (core.Section, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.rev++
 	m.sections[sec.ID] = sec
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID: sec.AssistantID, Rev: m.rev, UserID: sec.UserID,
-		SectionSlug: sec.Slug, SectionTitle: sec.Title, Op: working.OpSectionCreated, UpdatedBy: updatedBy,
+		SectionSlug: sec.Slug, SectionTitle: sec.Title, Op: core.OpSectionCreated, UpdatedBy: updatedBy,
 	})
 	return sec, m.rev, nil
 }
-func (m *fakeWMRepo) UpdateSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, title, description *string, sortOrder *int, updatedBy string) (working.Section, int64, error) {
-	return working.Section{}, m.rev, nil
+func (m *fakeCoreRepo) UpdateSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, title, description *string, sortOrder *int, updatedBy string) (core.Section, int64, error) {
+	return core.Section{}, m.rev, nil
 }
-func (m *fakeWMRepo) DeleteSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, updatedBy string) (int64, error) {
+func (m *fakeCoreRepo) DeleteSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, updatedBy string) (int64, error) {
 	return m.rev, nil
 }
-func (m *fakeWMRepo) AddEntry(ctx context.Context, userID, assistantID uuid.UUID, sectionSlug string, entry working.Entry, originRunID *uuid.UUID, originStep *int) (working.Entry, int64, error) {
+func (m *fakeCoreRepo) AddEntry(ctx context.Context, userID, assistantID uuid.UUID, sectionSlug string, entry core.Entry, originRunID *uuid.UUID, originStep *int) (core.Entry, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var sec working.Section
+	var sec core.Section
 	for _, s := range m.sections {
 		if s.UserID == userID && s.AssistantID == assistantID && s.Slug == sectionSlug {
 			sec = s
@@ -85,23 +85,23 @@ func (m *fakeWMRepo) AddEntry(ctx context.Context, userID, assistantID uuid.UUID
 	entry.CurrentRev = m.rev
 	m.entries[entry.ID] = entry
 	eid := entry.ID
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID: assistantID, Rev: m.rev, UserID: userID, SectionSlug: sec.Slug, SectionTitle: sec.Title,
-		EntryID: &eid, EntryKey: entry.EntryKey, Op: working.OpEntryAdded, NewContent: entry.Content,
+		EntryID: &eid, EntryKey: entry.EntryKey, Op: core.OpEntryAdded, NewContent: entry.Content,
 		OriginRunID: originRunID, OriginStep: originStep, UpdatedBy: entry.UpdatedBy,
 	})
 	return entry, m.rev, nil
 }
-func (m *fakeWMRepo) UpdateEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, content string, originRunID *uuid.UUID, originStep *int, updatedBy string) (working.Entry, int64, error) {
-	return working.Entry{}, m.rev, nil
+func (m *fakeCoreRepo) UpdateEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, content string, originRunID *uuid.UUID, originStep *int, updatedBy string) (core.Entry, int64, error) {
+	return core.Entry{}, m.rev, nil
 }
-func (m *fakeWMRepo) DeleteEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, originRunID *uuid.UUID, originStep *int, updatedBy string) (int64, error) {
+func (m *fakeCoreRepo) DeleteEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, originRunID *uuid.UUID, originStep *int, updatedBy string) (int64, error) {
 	return m.rev, nil
 }
-func (m *fakeWMRepo) ListChangelog(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, limit int) ([]working.ChangelogEntry, int64, error) {
+func (m *fakeCoreRepo) ListChangelog(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, limit int) ([]core.ChangelogEntry, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []working.ChangelogEntry
+	var out []core.ChangelogEntry
 	for _, c := range m.changelog {
 		if c.UserID == userID && c.AssistantID == assistantID && c.Rev > afterRev {
 			out = append(out, c)
@@ -115,8 +115,8 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 	userID := id.New()
 	asstID := id.New()
 
-	wmSvc := working.NewService(newFakeWMRepo(), nil)
-	require.NoError(t, wmSvc.InitDefaultSections(ctx, userID, asstID))
+	cmSvc := core.NewService(newFakeCoreRepo(), nil)
+	require.NoError(t, cmSvc.InitDefaultSections(ctx, userID, asstID))
 
 	chatStub := &memChatStub{
 		asst: chat.Assistant{
@@ -145,10 +145,10 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 	}
 
 	engine := agent.NewEngine(agent.EngineDeps{
-		Store:   store,
-		LLM:     mainLLM,
-		Chat:    chatStub,
-		Working: wmSvc,
+		Store: store,
+		LLM:   mainLLM,
+		Chat:  chatStub,
+		Core:  cmSvc,
 	})
 
 	// Run 1 completes cleanly.
@@ -165,19 +165,19 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 					{
 						Type:      "function_call",
 						CallID:    "c1",
-						Name:      "working_memory_add_entry",
+						Name:      "core_memory_add_entry",
 						Arguments: `{"section_slug":"preferences","entry_key":"web_fw","content":"Uses Gin web framework"}`,
 					},
 				},
 			}, nil
 		},
 	}
-	curator := agent.NewMemoryCurator(curatorLLM, chatStub, wmSvc, tools.NewWorkingMemoryTools(wmSvc, working.UpdatedByMemoryCurator), domain.DefaultModelName, domain.ReasoningLow)
+	curator := agent.NewMemoryCurator(curatorLLM, chatStub, cmSvc, tools.NewCoreMemoryTools(cmSvc, core.UpdatedByMemoryCurator), domain.DefaultModelName, domain.ReasoningLow)
 	require.NoError(t, curator.CurateAfterRun(ctx, userID, asstID, run1.ID))
 
 	// User sends message #2 -> Run 2 must:
 	//   1. Replay Run 1's prefix BYTE-FOR-BYTE identically (Prompt Cache hit!)
-	//   2. Append ONLY the working memory delta in Run 2's <system-reminder>!
+	//   2. Append ONLY the Core Memory delta in Run 2's <system-reminder>!
 	chatStub.asst.LastSeq = 2
 	chatStub.messages = append(chatStub.messages, chat.Message{
 		ID: id.New(), UserID: userID, AssistantID: asstID, Seq: 2, Role: chat.RoleUser, ContentText: "What web framework do I prefer?",
@@ -191,7 +191,7 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 	require.Equal(t, string(req1Prefix), string(req2Prefix), "historical L0 prefix must remain byte-identical for KV cache hit")
 
 	lastItem := mainLLM.requests[1].Input[len(mainLLM.requests[1].Input)-1]
-	require.Contains(t, lastItem.Content[0].Text, "Working Memory Delta")
+	require.Contains(t, lastItem.Content[0].Text, "Core Memory Delta")
 	require.Contains(t, lastItem.Content[0].Text, "Uses Gin web framework")
 	require.NotContains(t, lastItem.Content[0].Text, "用户画像")
 }
@@ -309,9 +309,9 @@ func TestCompactFlushesArchiveAndCuratorUsesTopTagsAndSupersedes(t *testing.T) {
 			}, nil
 		},
 	}
-	wmSvc := working.NewService(newFakeWMRepo(), nil)
-	require.NoError(t, wmSvc.InitDefaultSections(ctx, userID, asstID))
-	curator := agent.NewMemoryCurator(curatorLLM, chatStub, wmSvc, nil, domain.DefaultModelName, domain.ReasoningLow).
+	cmSvc := core.NewService(newFakeCoreRepo(), nil)
+	require.NoError(t, cmSvc.InitDefaultSections(ctx, userID, asstID))
+	curator := agent.NewMemoryCurator(curatorLLM, chatStub, cmSvc, nil, domain.DefaultModelName, domain.ReasoningLow).
 		WithLongTermMemory(epStub, arStub, tools.NewEpisodicCuratorTools(epStub)...)
 
 	require.NoError(t, curator.CurateAfterRun(ctx, userID, asstID, id.New()))

@@ -95,7 +95,7 @@ export interface Assistant {
   last_read_seq: number;
   unread_count: number;
   current_epoch: number;
-  working_memory_rev: number;
+  core_memory_rev: number;
   pinned: boolean;
   archived: boolean;
   last_message_at?: string | null;
@@ -182,7 +182,7 @@ export interface MediaDownloadURLs {
   expires_at: string;
 }
 
-export interface WorkingMemoryEntry {
+export interface CoreMemoryEntry {
   id: string;
   section_id: string;
   entry_key: string;
@@ -190,18 +190,18 @@ export interface WorkingMemoryEntry {
   updated_at: string;
 }
 
-export interface WorkingMemorySection {
+export interface CoreMemorySection {
   id: string;
   slug: string;
   title: string;
   description: string;
-  entries?: WorkingMemoryEntry[];
+  entries?: CoreMemoryEntry[];
 }
 
-export interface WorkingMemoryTree {
+export interface CoreMemoryTree {
   assistant_id: string;
   latest_rev: number;
-  sections: WorkingMemorySection[];
+  sections: CoreMemorySection[];
 }
 
 export interface WSEnvelope {

@@ -1,4 +1,4 @@
-package working_test
+package core_test
 
 import (
 	"context"
@@ -9,29 +9,29 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-type memWorkingRepo struct {
+type memCoreRepo struct {
 	mu        sync.Mutex
 	rev       int64
-	sections  map[uuid.UUID]working.Section
-	entries   map[uuid.UUID]working.Entry
-	changelog []working.ChangelogEntry
+	sections  map[uuid.UUID]core.Section
+	entries   map[uuid.UUID]core.Entry
+	changelog []core.ChangelogEntry
 }
 
-func newMemWorkingRepo() *memWorkingRepo {
-	return &memWorkingRepo{
-		sections: make(map[uuid.UUID]working.Section),
-		entries:  make(map[uuid.UUID]working.Entry),
+func newMemCoreRepo() *memCoreRepo {
+	return &memCoreRepo{
+		sections: make(map[uuid.UUID]core.Section),
+		entries:  make(map[uuid.UUID]core.Entry),
 	}
 }
 
-func (m *memWorkingRepo) GetTree(ctx context.Context, userID, assistantID uuid.UUID) (working.Tree, error) {
+func (m *memCoreRepo) GetTree(ctx context.Context, userID, assistantID uuid.UUID) (core.Tree, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var secs []working.Section
+	var secs []core.Section
 	for _, s := range m.sections {
 		if s.UserID == userID && s.AssistantID == assistantID {
 			cp := s
@@ -43,26 +43,26 @@ func (m *memWorkingRepo) GetTree(ctx context.Context, userID, assistantID uuid.U
 			secs = append(secs, cp)
 		}
 	}
-	return working.Tree{AssistantID: assistantID, LatestRev: m.rev, Sections: secs}, nil
+	return core.Tree{AssistantID: assistantID, LatestRev: m.rev, Sections: secs}, nil
 }
 
-func (m *memWorkingRepo) CreateSection(ctx context.Context, sec working.Section, originRunID *uuid.UUID, originStep *int, updatedBy string) (working.Section, int64, error) {
+func (m *memCoreRepo) CreateSection(ctx context.Context, sec core.Section, originRunID *uuid.UUID, originStep *int, updatedBy string) (core.Section, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, existing := range m.sections {
 		if existing.AssistantID == sec.AssistantID && existing.Slug == sec.Slug {
-			return working.Section{}, m.rev, domain.ErrConflict
+			return core.Section{}, m.rev, domain.ErrConflict
 		}
 	}
 	m.rev++
 	m.sections[sec.ID] = sec
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID:  sec.AssistantID,
 		Rev:          m.rev,
 		UserID:       sec.UserID,
 		SectionSlug:  sec.Slug,
 		SectionTitle: sec.Title,
-		Op:           working.OpSectionCreated,
+		Op:           core.OpSectionCreated,
 		OriginRunID:  originRunID,
 		OriginStep:   originStep,
 		UpdatedBy:    updatedBy,
@@ -70,12 +70,12 @@ func (m *memWorkingRepo) CreateSection(ctx context.Context, sec working.Section,
 	return sec, m.rev, nil
 }
 
-func (m *memWorkingRepo) UpdateSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, title, description *string, sortOrder *int, updatedBy string) (working.Section, int64, error) {
+func (m *memCoreRepo) UpdateSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, title, description *string, sortOrder *int, updatedBy string) (core.Section, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sec, ok := m.sections[sectionID]
 	if !ok || sec.UserID != userID {
-		return working.Section{}, m.rev, domain.ErrNotFound
+		return core.Section{}, m.rev, domain.ErrNotFound
 	}
 	if title != nil {
 		sec.Title = *title
@@ -88,7 +88,7 @@ func (m *memWorkingRepo) UpdateSection(ctx context.Context, userID, assistantID,
 	return sec, m.rev, nil
 }
 
-func (m *memWorkingRepo) DeleteSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, updatedBy string) (int64, error) {
+func (m *memCoreRepo) DeleteSection(ctx context.Context, userID, assistantID, sectionID uuid.UUID, updatedBy string) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sec, ok := m.sections[sectionID]
@@ -97,22 +97,22 @@ func (m *memWorkingRepo) DeleteSection(ctx context.Context, userID, assistantID,
 	}
 	m.rev++
 	delete(m.sections, sectionID)
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID:  assistantID,
 		Rev:          m.rev,
 		UserID:       userID,
 		SectionSlug:  sec.Slug,
 		SectionTitle: sec.Title,
-		Op:           working.OpSectionDeleted,
+		Op:           core.OpSectionDeleted,
 		UpdatedBy:    updatedBy,
 	})
 	return m.rev, nil
 }
 
-func (m *memWorkingRepo) AddEntry(ctx context.Context, userID, assistantID uuid.UUID, sectionSlug string, entry working.Entry, originRunID *uuid.UUID, originStep *int) (working.Entry, int64, error) {
+func (m *memCoreRepo) AddEntry(ctx context.Context, userID, assistantID uuid.UUID, sectionSlug string, entry core.Entry, originRunID *uuid.UUID, originStep *int) (core.Entry, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var sec *working.Section
+	var sec *core.Section
 	for _, s := range m.sections {
 		if s.UserID == userID && s.AssistantID == assistantID && s.Slug == sectionSlug {
 			cp := s
@@ -121,7 +121,7 @@ func (m *memWorkingRepo) AddEntry(ctx context.Context, userID, assistantID uuid.
 		}
 	}
 	if sec == nil {
-		return working.Entry{}, m.rev, domain.ErrNotFound
+		return core.Entry{}, m.rev, domain.ErrNotFound
 	}
 	m.rev++
 	entry.SectionID = sec.ID
@@ -129,7 +129,7 @@ func (m *memWorkingRepo) AddEntry(ctx context.Context, userID, assistantID uuid.
 	entry.CurrentRev = m.rev
 	m.entries[entry.ID] = entry
 	eid := entry.ID
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID:  assistantID,
 		Rev:          m.rev,
 		UserID:       userID,
@@ -137,7 +137,7 @@ func (m *memWorkingRepo) AddEntry(ctx context.Context, userID, assistantID uuid.
 		SectionTitle: sec.Title,
 		EntryID:      &eid,
 		EntryKey:     entry.EntryKey,
-		Op:           working.OpEntryAdded,
+		Op:           core.OpEntryAdded,
 		NewContent:   entry.Content,
 		OriginRunID:  originRunID,
 		OriginStep:   originStep,
@@ -146,12 +146,12 @@ func (m *memWorkingRepo) AddEntry(ctx context.Context, userID, assistantID uuid.
 	return entry, m.rev, nil
 }
 
-func (m *memWorkingRepo) UpdateEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, content string, originRunID *uuid.UUID, originStep *int, updatedBy string) (working.Entry, int64, error) {
+func (m *memCoreRepo) UpdateEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, content string, originRunID *uuid.UUID, originStep *int, updatedBy string) (core.Entry, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.entries[entryID]
 	if !ok || e.UserID != userID {
-		return working.Entry{}, m.rev, domain.ErrNotFound
+		return core.Entry{}, m.rev, domain.ErrNotFound
 	}
 	sec := m.sections[e.SectionID]
 	m.rev++
@@ -160,7 +160,7 @@ func (m *memWorkingRepo) UpdateEntry(ctx context.Context, userID, assistantID, e
 	e.UpdatedBy = updatedBy
 	m.entries[entryID] = e
 	eid := e.ID
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID:  assistantID,
 		Rev:          m.rev,
 		UserID:       userID,
@@ -168,7 +168,7 @@ func (m *memWorkingRepo) UpdateEntry(ctx context.Context, userID, assistantID, e
 		SectionTitle: sec.Title,
 		EntryID:      &eid,
 		EntryKey:     e.EntryKey,
-		Op:           working.OpEntryUpdated,
+		Op:           core.OpEntryUpdated,
 		NewContent:   content,
 		OriginRunID:  originRunID,
 		OriginStep:   originStep,
@@ -177,7 +177,7 @@ func (m *memWorkingRepo) UpdateEntry(ctx context.Context, userID, assistantID, e
 	return e, m.rev, nil
 }
 
-func (m *memWorkingRepo) DeleteEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, originRunID *uuid.UUID, originStep *int, updatedBy string) (int64, error) {
+func (m *memCoreRepo) DeleteEntry(ctx context.Context, userID, assistantID, entryID uuid.UUID, originRunID *uuid.UUID, originStep *int, updatedBy string) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.entries[entryID]
@@ -188,7 +188,7 @@ func (m *memWorkingRepo) DeleteEntry(ctx context.Context, userID, assistantID, e
 	m.rev++
 	delete(m.entries, entryID)
 	eid := e.ID
-	m.changelog = append(m.changelog, working.ChangelogEntry{
+	m.changelog = append(m.changelog, core.ChangelogEntry{
 		AssistantID:  assistantID,
 		Rev:          m.rev,
 		UserID:       userID,
@@ -196,7 +196,7 @@ func (m *memWorkingRepo) DeleteEntry(ctx context.Context, userID, assistantID, e
 		SectionTitle: sec.Title,
 		EntryID:      &eid,
 		EntryKey:     e.EntryKey,
-		Op:           working.OpEntryDeleted,
+		Op:           core.OpEntryDeleted,
 		OriginRunID:  originRunID,
 		OriginStep:   originStep,
 		UpdatedBy:    updatedBy,
@@ -204,10 +204,10 @@ func (m *memWorkingRepo) DeleteEntry(ctx context.Context, userID, assistantID, e
 	return m.rev, nil
 }
 
-func (m *memWorkingRepo) ListChangelog(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, limit int) ([]working.ChangelogEntry, int64, error) {
+func (m *memCoreRepo) ListChangelog(ctx context.Context, userID, assistantID uuid.UUID, afterRev int64, limit int) ([]core.ChangelogEntry, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var out []working.ChangelogEntry
+	var out []core.ChangelogEntry
 	for _, c := range m.changelog {
 		if c.UserID == userID && c.AssistantID == assistantID && c.Rev > afterRev {
 			out = append(out, c)
@@ -216,10 +216,10 @@ func (m *memWorkingRepo) ListChangelog(ctx context.Context, userID, assistantID 
 	return out, m.rev, nil
 }
 
-func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
+func TestCoreMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 	ctx := context.Background()
-	repo := newMemWorkingRepo()
-	svc := working.NewService(repo, nil)
+	repo := newMemCoreRepo()
+	svc := core.NewService(repo, nil)
 
 	uid := id.New()
 	aid := id.New()
@@ -233,7 +233,7 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 	// Main agent adds an entry in Run1 Step1 -> must be suppressed as self-echo when Step2 asks with excludeRunID=Run1, excludeStep=1!
 	run1 := id.New()
 	step1 := 1
-	e1, err := svc.AddEntry(ctx, working.AddEntryInput{
+	e1, err := svc.AddEntry(ctx, core.AddEntryInput{
 		UserID:      uid,
 		AssistantID: aid,
 		SectionSlug: "preferences",
@@ -241,7 +241,7 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 		Content:     "Prefers Go with Gin",
 		OriginRunID: &run1,
 		OriginStep:  &step1,
-		UpdatedBy:   working.UpdatedByMainAgent,
+		UpdatedBy:   core.UpdatedByMainAgent,
 	})
 	require.NoError(t, err)
 
@@ -250,21 +250,21 @@ func TestWorkingMemoryDeltaOnlyBroadcastAndAntiEcho(t *testing.T) {
 	require.Empty(t, deltasSelf, "main agent's own write on previous step must not echo back")
 
 	// Memory Curator updates that entry + User adds a new goal -> ONLY those two deltas appear!
-	_, err = svc.UpdateEntry(ctx, working.UpdateEntryInput{
+	_, err = svc.UpdateEntry(ctx, core.UpdateEntryInput{
 		UserID:      uid,
 		AssistantID: aid,
 		EntryID:     e1.ID,
 		Content:     "Prefers Go 1.27 + Gin + PostgreSQL",
-		UpdatedBy:   working.UpdatedByMemoryCurator,
+		UpdatedBy:   core.UpdatedByMemoryCurator,
 	})
 	require.NoError(t, err)
-	_, err = svc.AddEntry(ctx, working.AddEntryInput{
+	_, err = svc.AddEntry(ctx, core.AddEntryInput{
 		UserID:      uid,
 		AssistantID: aid,
 		SectionSlug: "active_goals",
 		EntryKey:    "ship_yuki",
 		Content:     "Prepare the next release",
-		UpdatedBy:   working.UpdatedByUser,
+		UpdatedBy:   core.UpdatedByUser,
 	})
 	require.NoError(t, err)
 

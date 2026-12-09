@@ -92,27 +92,27 @@ type ToolConfig struct {
 
 // Assistant is the top-level Telegram-style persistent contact entity.
 type Assistant struct {
-	ID               uuid.UUID              `json:"id"`
-	UserID           uuid.UUID              `json:"user_id"`
-	Name             string                 `json:"name"`
-	AvatarAssetID    *uuid.UUID             `json:"avatar_asset_id,omitempty"`
-	Bio              string                 `json:"bio"`
-	SystemPrompt     string                 `json:"system_prompt"`
-	ModelName        string                 `json:"model_name"`
-	ModelConfig      ModelConfig            `json:"model_config"`
-	ToolConfig       ToolConfig             `json:"tool_config"`
-	LastSeq          int64                  `json:"last_seq"`
-	LastReadSeq      int64                  `json:"last_read_seq"`
-	UnreadCount      int64                  `json:"unread_count"`
-	CurrentEpoch     int                    `json:"current_epoch"`
-	WorkingMemoryRev int64                  `json:"working_memory_rev"`
-	Pinned           bool                   `json:"pinned"`
-	Archived         bool                   `json:"archived"`
-	LastMessageAt    *time.Time             `json:"last_message_at,omitempty"`
-	Status           domain.AssistantStatus `json:"status,omitempty"`
-	LastMessage      *Message               `json:"last_message,omitempty"`
-	CreatedAt        time.Time              `json:"created_at"`
-	UpdatedAt        time.Time              `json:"updated_at"`
+	ID            uuid.UUID              `json:"id"`
+	UserID        uuid.UUID              `json:"user_id"`
+	Name          string                 `json:"name"`
+	AvatarAssetID *uuid.UUID             `json:"avatar_asset_id,omitempty"`
+	Bio           string                 `json:"bio"`
+	SystemPrompt  string                 `json:"system_prompt"`
+	ModelName     string                 `json:"model_name"`
+	ModelConfig   ModelConfig            `json:"model_config"`
+	ToolConfig    ToolConfig             `json:"tool_config"`
+	LastSeq       int64                  `json:"last_seq"`
+	LastReadSeq   int64                  `json:"last_read_seq"`
+	UnreadCount   int64                  `json:"unread_count"`
+	CurrentEpoch  int                    `json:"current_epoch"`
+	CoreMemoryRev int64                  `json:"core_memory_rev"`
+	Pinned        bool                   `json:"pinned"`
+	Archived      bool                   `json:"archived"`
+	LastMessageAt *time.Time             `json:"last_message_at,omitempty"`
+	Status        domain.AssistantStatus `json:"status,omitempty"`
+	LastMessage   *Message               `json:"last_message,omitempty"`
+	CreatedAt     time.Time              `json:"created_at"`
+	UpdatedAt     time.Time              `json:"updated_at"`
 }
 
 // AssistantTemplate is an admin-curated preset starter assistant.

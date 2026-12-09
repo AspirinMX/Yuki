@@ -32,7 +32,7 @@ type Engine struct {
 	llm            LLMClient
 	chat           ChatService
 	media          MediaHydrator
-	working        WorkingMemoryService
+	core           CoreMemoryService
 	archive        ArchiveMemoryService
 	userMeta       UserMetaReader
 	realtime       RealtimeBus
@@ -53,7 +53,7 @@ type EngineDeps struct {
 	LLM            LLMClient
 	Chat           ChatService
 	Media          MediaHydrator
-	Working        WorkingMemoryService
+	Core           CoreMemoryService
 	Archive        ArchiveMemoryService
 	UserMeta       UserMetaReader
 	Realtime       RealtimeBus
@@ -74,7 +74,7 @@ func NewEngine(deps EngineDeps) *Engine {
 		llm:            deps.LLM,
 		chat:           deps.Chat,
 		media:          deps.Media,
-		working:        deps.Working,
+		core:           deps.Core,
 		archive:        deps.Archive,
 		userMeta:       deps.UserMeta,
 		realtime:       deps.Realtime,
@@ -197,7 +197,7 @@ type StepResult struct {
 
 // ExecuteStep runs all 6 steps of one Codex-style Agent Loop iteration:
 //  1. Assemble Context (L0 + encrypted reasoning verbatim + Base64 media hydration)
-//  2. Build & Inject <system-reminder> (time, due schedules, new user messages, working memory delta, 500-step warn)
+//  2. Build & Inject <system-reminder> (time, due schedules, new user messages, Core Memory delta, 500-step warn)
 //  3. Check 80% Compact Threshold (800k default) and run self-sent synchronous Compact if needed
 //  4. Request Upstream OpenAI Responses API (HTTP POST SSE, store=false, encrypted_content included)
 //  5. Stream Response & Concurrently Execute Tools (non-streaming atomic send_message; high-risk via Review Agent)
@@ -296,7 +296,7 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 		}
 		assembled = rebuilt
 		compacted = true
-		// Rebuild reminder against the fresh epoch so its epoch/working_rev metadata match cleanly.
+		// Rebuild reminder against the fresh epoch so its epoch/core_rev metadata match cleanly.
 		rem, err = e.BuildStepReminder(ctx, assembled, in.RunID, in.StepNo, in.Inbox, true)
 		if err != nil {
 			return StepResult{}, fmt.Errorf("step 2 rebuild reminder after compact: %w", err)

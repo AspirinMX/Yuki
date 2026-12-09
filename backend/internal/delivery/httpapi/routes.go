@@ -9,8 +9,8 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/archive"
+	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
-	"github.com/AspirinMX/yuki/internal/core/memory/working"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
 	"github.com/AspirinMX/yuki/internal/core/sandbox"
@@ -18,20 +18,20 @@ import (
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
 type RoutesDeps struct {
-	Accounts      *account.Service
-	Chat          *chat.Service
-	Agent         *agent.Engine
-	WorkingMemory *working.Service
-	Episodic      *episodic.Service
-	Archive       *archive.Service
-	Sandbox       *sandbox.Service
-	Audit         *audit.Service
-	Risk          *risk.Service
-	Providers     *provider.Service
-	Media         *media.Service
-	MCP           *agent.MCPService
-	Dispatcher    chat.LoopDispatcher
-	WSHandler     gin.HandlerFunc
+	Accounts   *account.Service
+	Chat       *chat.Service
+	Agent      *agent.Engine
+	CoreMemory *core.Service
+	Episodic   *episodic.Service
+	Archive    *archive.Service
+	Sandbox    *sandbox.Service
+	Audit      *audit.Service
+	Risk       *risk.Service
+	Providers  *provider.Service
+	Media      *media.Service
+	MCP        *agent.MCPService
+	Dispatcher chat.LoopDispatcher
+	WSHandler  gin.HandlerFunc
 }
 
 // RegisterV1Routes mounts all User and Admin /api/v1 endpoints onto the Gin engine.
@@ -41,7 +41,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	ah := &accountHandler{svc: deps.Accounts, audit: deps.Audit}
 	ch := &chatHandler{svc: deps.Chat}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
-	wmh := &workingMemoryHandler{svc: deps.WorkingMemory}
+	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic, archive: deps.Archive}
 	sbxh := &sandboxHandler{svc: deps.Sandbox}
 	mh := &mediaHandler{svc: deps.Media}
@@ -95,15 +95,15 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		activeAssistant.POST("/read", ch.markRead)
 		activeAssistant.GET("/runs", agh.listRuns)
 
-		if deps.WorkingMemory != nil {
-			activeAssistant.GET("/working-memory", wmh.getTree)
-			activeAssistant.POST("/working-memory/sections", wmh.createSection)
-			activeAssistant.PATCH("/working-memory/sections/:section_id", wmh.updateSection)
-			activeAssistant.DELETE("/working-memory/sections/:section_id", wmh.deleteSection)
-			activeAssistant.POST("/working-memory/entries", wmh.addEntry)
-			activeAssistant.PATCH("/working-memory/entries/:entry_id", wmh.updateEntry)
-			activeAssistant.DELETE("/working-memory/entries/:entry_id", wmh.deleteEntry)
-			activeAssistant.GET("/working-memory/changelog", wmh.listChangelog)
+		if deps.CoreMemory != nil {
+			activeAssistant.GET("/core-memory", cmh.getTree)
+			activeAssistant.POST("/core-memory/sections", cmh.createSection)
+			activeAssistant.PATCH("/core-memory/sections/:section_id", cmh.updateSection)
+			activeAssistant.DELETE("/core-memory/sections/:section_id", cmh.deleteSection)
+			activeAssistant.POST("/core-memory/entries", cmh.addEntry)
+			activeAssistant.PATCH("/core-memory/entries/:entry_id", cmh.updateEntry)
+			activeAssistant.DELETE("/core-memory/entries/:entry_id", cmh.deleteEntry)
+			activeAssistant.GET("/core-memory/changelog", cmh.listChangelog)
 		}
 
 		// Episodic memory and archive

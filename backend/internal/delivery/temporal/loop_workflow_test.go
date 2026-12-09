@@ -80,7 +80,7 @@ func TestAssistantLoopWorkflowDebounceAndMidRunInjection(t *testing.T) {
 		return in.RunID == runID && in.Status == "completed"
 	})).Return(nil).Once()
 
-	env.OnActivity(acts.CurateWorkingMemoryActivity, mock.Anything, mock.Anything).Return(nil).Once()
+	env.OnActivity(acts.CurateCoreMemoryActivity, mock.Anything, mock.Anything).Return(nil).Once()
 
 	// Send two rapid user messages while idle (should coalesce into Step 1!).
 	env.RegisterDelayedCallback(func() {
