@@ -132,10 +132,61 @@ export const MODEL_TYPE_OPTIONS = [
   { value: 'embedding', label: '向量模型' },
 ];
 
+export const CREDIT_ACCOUNT_STATUS_META: Record<string, BadgeMeta> = {
+  active: { label: '正常', color: 'green' },
+  frozen: { label: '已冻结', color: 'red' },
+  overdraft: { label: '透支冻结', color: 'red' },
+};
+
+export const CREDIT_LEDGER_KIND_META: Record<string, BadgeMeta> = {
+  grant: { label: '额度发放', color: 'green' },
+  usage: { label: '用量扣减', color: 'arcoblue' },
+  adjustment: { label: '人工调整', color: 'orange' },
+  reversal: { label: '流水冲正', color: 'purple' },
+};
+
+export const DESKTOP_STATUS_META: Record<string, BadgeMeta> = {
+  running: { label: '运行中', color: 'green' },
+  paused: { label: '已暂停', color: 'orange' },
+  creating: { label: '创建中', color: 'arcoblue' },
+  initializing: { label: '初始化中', color: 'arcoblue' },
+  resuming: { label: '恢复中', color: 'arcoblue' },
+  pausing: { label: '暂停中', color: 'orange' },
+  destroying: { label: '销毁中', color: 'red' },
+  destroyed: { label: '已销毁', color: 'gray' },
+  failed: { label: '运行异常', color: 'red' },
+  cold: { label: '未创建', color: 'gray' },
+};
+
+export function formatDesktopStatus(status?: string): BadgeMeta {
+  if (!status) return { label: '未知状态', color: 'gray' };
+  return DESKTOP_STATUS_META[status] ?? { label: '其他状态', color: 'gray' };
+}
+
+export function formatCreditAccountStatus(status?: string, frozenReason?: string): BadgeMeta {
+  if (status === 'frozen') {
+    return frozenReason === 'overdraft'
+      ? CREDIT_ACCOUNT_STATUS_META.overdraft
+      : CREDIT_ACCOUNT_STATUS_META.frozen;
+  }
+  return CREDIT_ACCOUNT_STATUS_META.active;
+}
+
+export function formatCreditLedgerKind(kind?: string): BadgeMeta {
+  if (!kind) return { label: '其他变动', color: 'gray' };
+  return CREDIT_LEDGER_KIND_META[kind] ?? { label: '其他变动', color: 'gray' };
+}
+
 export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
+  time: '当前时间同步',
+  new_user_msg: '新用户消息',
   new_user_message: '新用户消息',
   core_memory_delta: '核心记忆更新',
+  schedule: '定时任务触发',
   due_schedule: '定时任务触发',
+  proactive_chat: '主动问候触发',
+  proactive_news: '热点资讯分享',
+  step_warning: '步数接近上限提醒',
   step_limit_warning: '步数接近上限提醒',
   context_compacted: '上下文自动压缩',
 };
@@ -143,6 +194,7 @@ export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
 export const BUILTIN_TOOL_LABELS: Record<string, string> = {
   send_message: '发送回复消息',
   timeline_read: '回看历史对话',
+  fetch_hot_news: '获取热门资讯',
   core_memory_create_section: '创建核心记忆分组',
   core_memory_add_entry: '新增核心记忆',
   core_memory_update_entry: '更新核心记忆',

@@ -1,45 +1,83 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Button,
   Card,
+  Descriptions,
+  Drawer,
+  Empty,
+  Form,
   Input,
   InputNumber,
   Message,
   Modal,
+  Select,
   Space,
   Table,
   Tag,
   type TableColumnProps,
 } from '@arco-design/web-react';
-import { IconMinus, IconPlus, IconRefresh, IconSearch } from '@arco-design/web-react/icon';
+import {
+  IconHistory,
+  IconMinus,
+  IconPlus,
+  IconRefresh,
+} from '@arco-design/web-react/icon';
+import { useSearchParams } from 'next/navigation';
 import { adminApi } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
-import { formatDateTime, formatNumber } from '@/lib/formatters/labels';
-import type { CreditAccount } from '@/lib/types/admin';
+import {
+  formatCreditAccountStatus,
+  formatCreditLedgerKind,
+  formatDateTime,
+  formatNumber,
+} from '@/lib/formatters/labels';
+import type { CreditAccount, CreditLedgerEntry } from '@/lib/types/admin';
 
 const PAGE_SIZE = 20;
+const LEDGER_PAGE_SIZE = 30;
 
 type AdjustMode = 'grant' | 'deduct';
 
+interface AdjustFormValues {
+  amount: number;
+  reason: string;
+}
+
+function generateRequestId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 export function CreditsView() {
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get('q') ?? '';
+  const initialStatus = searchParams.get('status') ?? '';
+
   const [items, setItems] = useState<CreditAccount[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [keyword, setKeyword] = useState('');
+  const [searchDraft, setSearchDraft] = useState(initialQuery);
+  const [keyword, setKeyword] = useState(initialQuery);
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [target, setTarget] = useState<CreditAccount | null>(null);
   const [mode, setMode] = useState<AdjustMode>('grant');
-  const [amount, setAmount] = useState<number>(100);
-  const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const requestIdRef = useRef<string>('');
+  const [form] = Form.useForm<AdjustFormValues>();
+
+  const [ledgerAccount, setLedgerAccount] = useState<CreditAccount | null>(null);
+  const [ledgerEntries, setLedgerEntries] = useState<CreditLedgerEntry[]>([]);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     adminApi
       .listCreditAccounts({
         q: keyword.trim() || undefined,
@@ -64,47 +102,80 @@ export function CreditsView() {
     };
   }, [keyword, page, reloadTick]);
 
-  const handleRefresh = useCallback(() => {
+  const triggerReload = useCallback(() => {
+    setLoading(true);
     setReloadTick((n) => n + 1);
   }, []);
 
-  const openAdjust = useCallback((account: CreditAccount, nextMode: AdjustMode) => {
-    setTarget(account);
-    setMode(nextMode);
-    setAmount(100);
-    setReason('');
+  const handleSearch = useCallback((value: string) => {
+    setLoading(true);
+    setKeyword(value);
+    setPage(1);
+  }, []);
+
+  const openAdjust = useCallback(
+    (account: CreditAccount, nextMode: AdjustMode) => {
+      requestIdRef.current = generateRequestId();
+      setTarget(account);
+      setMode(nextMode);
+      form.resetFields();
+      form.setFieldsValue({ amount: 100, reason: '' });
+    },
+    [form],
+  );
+
+  const openLedger = useCallback(async (account: CreditAccount) => {
+    setLedgerAccount(account);
+    setLedgerEntries([]);
+    setLedgerLoading(true);
+    try {
+      const res = await adminApi.listCreditLedger(account.user_id, {
+        limit: LEDGER_PAGE_SIZE,
+        offset: 0,
+      });
+      setLedgerEntries(res.items ?? []);
+    } catch (err) {
+      Message.error(err instanceof ApiError ? err.message : '加载额度流水失败');
+    } finally {
+      setLedgerLoading(false);
+    }
   }, []);
 
   const handleSubmit = useCallback(async () => {
     if (!target) return;
-    if (!Number.isInteger(amount) || amount <= 0) {
-      Message.error('请输入正整数额度');
+    let values: AdjustFormValues;
+    try {
+      values = await form.validate();
+    } catch {
       return;
     }
-    if (!reason.trim()) {
-      Message.error('请填写调整原因');
+    const cleanAmount = Math.trunc(values.amount);
+    if (!Number.isInteger(cleanAmount) || cleanAmount <= 0) {
+      Message.error('请输入正整数额度');
       return;
     }
     setSubmitting(true);
     try {
       await adminApi.adjustCredit(target.user_id, {
-        delta: mode === 'deduct' ? -amount : amount,
+        delta: mode === 'deduct' ? -cleanAmount : cleanAmount,
         kind: mode === 'deduct' ? 'adjustment' : 'grant',
-        reason: reason.trim(),
-        request_id:
-          typeof crypto !== 'undefined' && 'randomUUID' in crypto
-            ? crypto.randomUUID()
-            : `${Date.now()}-${Math.random()}`,
+        reason: values.reason.trim(),
+        request_id: requestIdRef.current || generateRequestId(),
       });
       Message.success(mode === 'deduct' ? '额度已扣减' : '额度已发放');
       setTarget(null);
-      handleRefresh();
+      triggerReload();
     } catch (err) {
       Message.error(err instanceof ApiError ? err.message : '调整额度失败');
     } finally {
       setSubmitting(false);
     }
-  }, [amount, handleRefresh, mode, reason, target]);
+  }, [form, mode, target, triggerReload]);
+
+  const filteredItems = useMemo(() => {
+    if (!statusFilter) return items;
+    return items.filter((item) => item.status === statusFilter);
+  }, [items, statusFilter]);
 
   const columns: TableColumnProps<CreditAccount>[] = [
     {
@@ -122,16 +193,16 @@ export function CreditsView() {
       dataIndex: 'available',
       width: 140,
       render: (value: number) => (
-        <span className={value < 0 ? 'text-[rgb(var(--red-6))]' : ''}>
+        <span className={`tabular-nums ${value < 0 ? 'text-[rgb(var(--red-6))]' : ''}`}>
           {formatNumber(value)}
         </span>
       ),
     },
     {
-      title: '余额 / 冻结',
+      title: '余额 / 预占',
       width: 180,
       render: (_, record) => (
-        <span>
+        <span className="tabular-nums">
           {formatNumber(record.balance)} / {formatNumber(record.reserved)}
         </span>
       ),
@@ -140,22 +211,20 @@ export function CreditsView() {
       title: '状态',
       dataIndex: 'status',
       width: 110,
-      render: (status: CreditAccount['status'], record) =>
-        status === 'frozen' ? (
-          <Tag color="red">{record.frozen_reason === 'overdraft' ? '透支冻结' : '已冻结'}</Tag>
-        ) : (
-          <Tag color="green">正常</Tag>
-        ),
+      render: (status: CreditAccount['status'], record) => {
+        const meta = formatCreditAccountStatus(status, record.frozen_reason);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
     },
     {
       title: '更新时间',
       dataIndex: 'updated_at',
       width: 180,
-      render: (value: string) => formatDateTime(value),
+      render: (value: string) => <span className="tabular-nums">{formatDateTime(value)}</span>,
     },
     {
       title: '操作',
-      width: 190,
+      width: 240,
       fixed: 'right',
       render: (_, record) => (
         <Space>
@@ -170,8 +239,54 @@ export function CreditsView() {
           >
             扣减
           </Button>
+          <Button size="small" icon={<IconHistory />} onClick={() => void openLedger(record)}>
+            流水
+          </Button>
         </Space>
       ),
+    },
+  ];
+
+  const ledgerColumns: TableColumnProps<CreditLedgerEntry>[] = [
+    {
+      title: '时间',
+      dataIndex: 'created_at',
+      width: 165,
+      render: (val: string) => <span className="tabular-nums">{formatDateTime(val)}</span>,
+    },
+    {
+      title: '类型',
+      dataIndex: 'kind',
+      width: 100,
+      render: (kind: string) => {
+        const meta = formatCreditLedgerKind(kind);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
+    },
+    {
+      title: '变动额度',
+      dataIndex: 'delta',
+      width: 110,
+      render: (delta: number) => (
+        <span
+          className={`tabular-nums font-medium ${
+            delta > 0 ? 'text-[rgb(var(--green-6))]' : 'text-[rgb(var(--red-6))]'
+          }`}
+        >
+          {delta > 0 ? `+${formatNumber(delta)}` : formatNumber(delta)}
+        </span>
+      ),
+    },
+    {
+      title: '变动后余额',
+      dataIndex: 'balance_after',
+      width: 110,
+      render: (val: number) => <span className="tabular-nums">{formatNumber(val)}</span>,
+    },
+    {
+      title: '原因',
+      dataIndex: 'reason',
+      render: (val: string) => val || '—',
     },
   ];
 
@@ -179,23 +294,37 @@ export function CreditsView() {
     <div>
       <div className="admin-page-header">
         <h1 className="admin-page-title">额度管理</h1>
-        <Button icon={<IconRefresh />} loading={loading} onClick={handleRefresh}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={triggerReload}>
           刷新
         </Button>
       </div>
 
       <Card>
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Input
+          <Input.Search
             allowClear
-            prefix={<IconSearch />}
+            searchButton
             placeholder="搜索账号或邮箱"
-            value={keyword}
-            onChange={(value) => {
-              setKeyword(value);
-              setPage(1);
+            value={searchDraft}
+            onChange={(val) => {
+              setSearchDraft(val);
+              if (val === '') {
+                handleSearch('');
+              }
             }}
+            onSearch={(val) => handleSearch(val)}
             style={{ width: 280 }}
+          />
+          <Select
+            allowClear
+            placeholder="账户状态"
+            value={statusFilter || undefined}
+            onChange={(val) => setStatusFilter(val ?? '')}
+            style={{ width: 140 }}
+            options={[
+              { value: 'active', label: '正常' },
+              { value: 'frozen', label: '已冻结' },
+            ]}
           />
         </div>
 
@@ -203,13 +332,16 @@ export function CreditsView() {
           rowKey="user_id"
           loading={loading}
           columns={columns}
-          data={items}
+          data={filteredItems}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,
-            total,
+            total: statusFilter ? filteredItems.length : total,
             showTotal: true,
-            onChange: (next) => setPage(next),
+            onChange: (next) => {
+              setLoading(true);
+              setPage(next);
+            },
           }}
           scroll={{ x: 1100 }}
         />
@@ -221,34 +353,117 @@ export function CreditsView() {
         onCancel={() => setTarget(null)}
         onOk={() => void handleSubmit()}
         confirmLoading={submitting}
-        okText="确认"
+        okButtonProps={mode === 'deduct' ? { status: 'danger' } : undefined}
+        okText={mode === 'deduct' ? '确认扣减' : '确认发放'}
         cancelText="取消"
       >
-        <div className="mb-4 text-sm text-[var(--color-text-2)]">
-          {target?.username || target?.email || '当前用户'}
-        </div>
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <div>
-            <div className="mb-2 text-sm">额度数量</div>
-            <InputNumber
-              min={1}
-              precision={0}
-              value={amount}
-              onChange={(value) => setAmount(typeof value === 'number' ? value : Number(value) || 0)}
-              style={{ width: '100%' }}
-            />
-          </div>
-          <div>
-            <div className="mb-2 text-sm">调整原因</div>
+        {target ? (
+          <Descriptions
+            column={3}
+            size="small"
+            className="mb-4"
+            data={[
+              { label: '用户', value: target.username || target.email || '平台用户' },
+              {
+                label: '当前可用',
+                value: <span className="tabular-nums">{formatNumber(target.available)}</span>,
+              },
+              {
+                label: '余额 / 预占',
+                value: (
+                  <span className="tabular-nums">
+                    {formatNumber(target.balance)} / {formatNumber(target.reserved)}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        ) : null}
+
+        {mode === 'deduct' ? (
+          <p className="mb-4 mt-0 text-sm text-[rgb(var(--red-6))]">
+            扣减后将立即减少该用户的可用额度，若余额不足可能导致进行中对话或后续任务受限。
+          </p>
+        ) : null}
+
+        <Form form={form} layout="vertical">
+          <Form.Item
+            field="amount"
+            label="额度数量"
+            rules={[
+              { required: true, message: '请输入额度数量' },
+              { type: 'number', min: 1, message: '请输入大于 0 的正整数' },
+            ]}
+          >
+            <InputNumber min={1} precision={0} placeholder="输入正整数" style={{ width: '100%' }} />
+          </Form.Item>
+
+          <Form.Item
+            field="reason"
+            label="调整原因"
+            rules={[{ required: true, message: '请填写调整原因' }]}
+          >
             <Input.TextArea
-              value={reason}
-              onChange={setReason}
-              placeholder={mode === 'deduct' ? '例如：回收误发放额度' : '例如：内测额度'}
+              placeholder={mode === 'deduct' ? '例如：回收误发放额度' : '例如：内测额度发放'}
               autoSize={{ minRows: 3, maxRows: 5 }}
             />
-          </div>
-        </Space>
+          </Form.Item>
+        </Form>
       </Modal>
+
+      <Drawer
+        title={
+          ledgerAccount
+            ? `额度流水 · ${ledgerAccount.username || ledgerAccount.email || '平台用户'}`
+            : '额度流水'
+        }
+        visible={ledgerAccount !== null}
+        width={680}
+        footer={null}
+        onCancel={() => setLedgerAccount(null)}
+      >
+        {ledgerAccount ? (
+          <Descriptions
+            column={3}
+            size="small"
+            className="mb-4"
+            data={[
+              {
+                label: '可用额度',
+                value: <span className="tabular-nums">{formatNumber(ledgerAccount.available)}</span>,
+              },
+              {
+                label: '账户余额',
+                value: <span className="tabular-nums">{formatNumber(ledgerAccount.balance)}</span>,
+              },
+              {
+                label: '状态',
+                value: (() => {
+                  const meta = formatCreditAccountStatus(
+                    ledgerAccount.status,
+                    ledgerAccount.frozen_reason,
+                  );
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                })(),
+              },
+            ]}
+          />
+        ) : null}
+
+        {!ledgerLoading && ledgerEntries.length === 0 ? (
+          <Empty description="暂无额度变动记录" />
+        ) : (
+          <Table
+            rowKey="id"
+            loading={ledgerLoading}
+            columns={ledgerColumns}
+            data={ledgerEntries}
+            pagination={false}
+            size="small"
+            scroll={{ x: 600 }}
+          />
+        )}
+      </Drawer>
     </div>
   );
 }

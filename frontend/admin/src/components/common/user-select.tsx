@@ -1,9 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Select, Spin } from '@arco-design/web-react';
 import { adminApi } from '@/lib/api/admin';
-import { formatUserLabel, registerUsersInDirectory } from '@/hooks/use-user-directory';
+import {
+  formatUserLabel,
+  getCachedUser,
+  registerUsersInDirectory,
+} from '@/hooks/use-user-directory';
 import type { User } from '@/lib/types/admin';
 
 interface UserSelectProps {
@@ -24,35 +28,44 @@ export function UserSelect({
   style,
 }: UserSelectProps) {
   const [options, setOptions] = useState<User[]>([]);
+  const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reqSeqRef = useRef(0);
 
   const fetchUsers = useCallback(async (keyword: string) => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
       const res = await adminApi.listUsers({ q: keyword.trim(), limit: 20, offset: 0 });
+      if (seq !== reqSeqRef.current) return;
       const items = res.items ?? [];
       registerUsersInDirectory(items);
       setOptions(items);
     } catch {
-      setOptions([]);
+      if (seq === reqSeqRef.current) {
+        setOptions([]);
+      }
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     let active = true;
+    const seq = ++reqSeqRef.current;
     adminApi
       .listUsers({ limit: 20, offset: 0 })
       .then((res) => {
-        if (!active) return;
+        if (!active || seq !== reqSeqRef.current) return;
         const items = res.items ?? [];
         registerUsersInDirectory(items);
         setOptions(items);
       })
       .catch(() => {
-        if (active) setOptions([]);
+        if (active && seq === reqSeqRef.current) setOptions([]);
       });
     return () => {
       active = false;
@@ -63,12 +76,22 @@ export function UserSelect({
   const handleSearch = (input: string) => {
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      fetchUsers(input);
+      void fetchUsers(input);
     }, 250);
   };
 
-  const excludeSet = new Set(excludeIds);
-  const filtered = options.filter((u) => !excludeSet.has(u.id));
+  const displayOptions = useMemo(() => {
+    const excludeSet = new Set(excludeIds);
+    const list = options.filter((u) => !excludeSet.has(u.id));
+    if (value && !list.some((u) => u.id === value)) {
+      const known =
+        (selectedUser?.id === value ? selectedUser : null) ?? getCachedUser(value);
+      if (known) {
+        return [known, ...list];
+      }
+    }
+    return list;
+  }, [excludeIds, options, selectedUser, value]);
 
   return (
     <Select
@@ -81,11 +104,14 @@ export function UserSelect({
       onSearch={handleSearch}
       notFoundContent={loading ? <Spin size={16} /> : '未找到匹配用户'}
       onChange={(nextVal: string | undefined) => {
-        const selected = options.find((u) => u.id === nextVal);
+        const selected =
+          displayOptions.find((u) => u.id === nextVal) ??
+          getCachedUser(nextVal);
+        setSelectedUser(selected ?? null);
         onChange?.(nextVal, selected);
       }}
     >
-      {filtered.map((user) => (
+      {displayOptions.map((user) => (
         <Select.Option key={user.id} value={user.id}>
           <div className="flex items-center justify-between gap-3">
             <span>{formatUserLabel(user)}</span>

@@ -13,6 +13,7 @@ import {
   InputTag,
   Message,
   Modal,
+  Result,
   Select,
   Space,
   Spin,
@@ -105,6 +106,7 @@ function validateRegex(pattern: string): string | null {
 export function RiskPoliciesView() {
   const { resolveUser } = useUserDirectory();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [activePolicy, setActivePolicy] = useState<RiskPolicy | null>(null);
   const [versions, setVersions] = useState<RiskPolicy[]>([]);
@@ -127,9 +129,11 @@ export function RiskPoliciesView() {
         setActivePolicy(current);
         setVersions(res.versions ?? []);
         setDraft(normalizeSpec(current?.spec));
+        setLoadError(false);
       })
       .catch((err) => {
         if (active) {
+          setLoadError(true);
           Message.error(err instanceof ApiError ? err.message : '加载风控策略失败');
         }
       })
@@ -143,13 +147,26 @@ export function RiskPoliciesView() {
 
   const triggerReload = useCallback(() => {
     setLoading(true);
+    setLoadError(false);
     setReloadTick((n) => n + 1);
   }, []);
 
   const isDirty = useMemo(() => {
-    if (!activePolicy) return false;
-    return JSON.stringify(draft) !== JSON.stringify(normalizeSpec(activePolicy.spec));
+    const baseline = normalizeSpec(activePolicy?.spec);
+    return JSON.stringify(draft) !== JSON.stringify(baseline);
   }, [activePolicy, draft]);
+
+  const canPublish = !loadError && (!activePolicy || isDirty);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [isDirty]);
 
   const regexErrors = useMemo(
     () => draft.tool_avc.blocked_arg_patterns.map((p) => validateRegex(p)),
@@ -220,6 +237,11 @@ export function RiskPoliciesView() {
   };
 
   const handlePublish = async () => {
+    const cleanNote = publishNote.trim();
+    if (!cleanNote) {
+      Message.warning('请填写简短的变更备注');
+      return;
+    }
     setPublishing(true);
     try {
       const cleanSpec: RiskPolicySpec = {
@@ -232,7 +254,7 @@ export function RiskPoliciesView() {
         },
       };
       await adminApi.dispatchRiskPolicy({
-        note: publishNote.trim() || '管理后台策略更新',
+        note: cleanNote,
         spec: cleanSpec,
       });
       Message.success('新风控策略已发布并实时生效');
@@ -252,16 +274,18 @@ export function RiskPoliciesView() {
       <div className="admin-page-header">
         <Space size={10}>
           <h1 className="admin-page-title">风控策略</h1>
-          {activePolicy ? <Tag color="green">生效中</Tag> : null}
+          {activePolicy ? <Tag color="green">生效中</Tag> : !loading && !loadError ? <Tag color="gray">未发布</Tag> : null}
           {isDirty ? <Tag color="orange">有未发布更改</Tag> : null}
         </Space>
 
         <Space>
+          <Button icon={<IconRefresh />} loading={loading} onClick={triggerReload}>
+            刷新
+          </Button>
           <Button icon={<IconHistory />} onClick={() => setHistoryVisible(true)}>
             历史版本
           </Button>
           <Button
-            icon={<IconRefresh />}
             disabled={!isDirty}
             onClick={() => setDraft(normalizeSpec(activePolicy?.spec))}
           >
@@ -270,7 +294,7 @@ export function RiskPoliciesView() {
           <Button
             type="primary"
             icon={<IconSave />}
-            disabled={!isDirty || hasInvalidRegex}
+            disabled={!canPublish || hasInvalidRegex}
             onClick={openPublishConfirm}
           >
             发布策略
@@ -283,6 +307,16 @@ export function RiskPoliciesView() {
           <div className="flex justify-center py-16">
             <Spin size={28} />
           </div>
+        ) : loadError ? (
+          <Result
+            status="error"
+            title="风控策略加载失败"
+            extra={
+              <Button type="primary" onClick={triggerReload}>
+                重新加载
+              </Button>
+            }
+          />
         ) : (
           <Tabs defaultActiveTab="tools">
             <Tabs.TabPane key="tools" title="工具调用管控">
@@ -314,12 +348,12 @@ export function RiskPoliciesView() {
                 <Form.Item label="单轮调用上限">
                   <InputNumber
                     min={0}
-                    placeholder="0 表示不限"
+                    placeholder="不限"
                     suffix="次"
                     style={{ width: 240 }}
-                    value={draft.tool_avc.max_calls_per_run}
+                    value={draft.tool_avc.max_calls_per_run > 0 ? draft.tool_avc.max_calls_per_run : undefined}
                     onChange={(val) =>
-                      updateToolAVC({ max_calls_per_run: typeof val === 'number' ? val : 0 })
+                      updateToolAVC({ max_calls_per_run: typeof val === 'number' && val > 0 ? val : 0 })
                     }
                   />
                 </Form.Item>
@@ -573,7 +607,7 @@ export function RiskPoliciesView() {
           发布后将立即应用于全站助手的工具调用与沙箱网络访问。
         </p>
         <Form layout="vertical">
-          <Form.Item label="变更备注">
+          <Form.Item label="变更备注" required>
             <Input
               value={publishNote}
               placeholder="如 临时限制高危端口或调整审核工具"
@@ -610,9 +644,23 @@ export function RiskPoliciesView() {
                     type="text"
                     size="small"
                     onClick={() => {
-                      setDraft(normalizeSpec(pol.spec));
-                      setHistoryVisible(false);
-                      Message.info(`已载入快照 #${pol.version} 为编辑草稿`);
+                      const applySnapshot = () => {
+                        setDraft(normalizeSpec(pol.spec));
+                        setHistoryVisible(false);
+                        Message.info(`已载入快照 #${pol.version} 为编辑草稿`);
+                      };
+                      if (isDirty) {
+                        Modal.confirm({
+                          title: '覆盖当前未发布的草稿？',
+                          content: '载入历史快照将覆盖你当前的未发布修改。',
+                          okText: '确认覆盖',
+                          cancelText: '取消',
+                          okButtonProps: { status: 'danger' },
+                          onOk: applySnapshot,
+                        });
+                      } else {
+                        applySnapshot();
+                      }
                     }}
                   >
                     载入为草稿
