@@ -15,6 +15,9 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/domain"
 )
 
+const userSelectCols = `id, email, username, password_hash, display_name, avatar_asset_id, status, email_verified_at, totp_secret_enc, totp_enabled, totp_recovery_hashes, settings, created_at, updated_at`
+const adminSelectCols = `id, email, username, password_hash, display_name, role, status, totp_secret_enc, totp_enabled, totp_recovery_hashes, created_at, updated_at`
+
 // AccountRepository implements account.Repository backed by PostgreSQL.
 type AccountRepository struct {
 	db *DB
@@ -32,21 +35,21 @@ func (r *AccountRepository) CreateUser(ctx context.Context, user account.User) (
 	}
 	var out account.User
 	err = r.db.WithTx(ctx, func(tx pgx.Tx) error {
-		var rawSettings []byte
-		err := tx.QueryRow(ctx, `
-			INSERT INTO users (id, email, username, password_hash, display_name, status, settings, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			RETURNING id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
-		`, user.ID, user.Email, user.Username, user.PasswordHash, user.DisplayName, user.Status, settingsJSON, user.CreatedAt, user.UpdatedAt).
-			Scan(&out.ID, &out.Email, &out.Username, &out.PasswordHash, &out.DisplayName, &out.AvatarAssetID, &out.Status, &rawSettings, &out.CreatedAt, &out.UpdatedAt)
-		if err != nil {
+		row := tx.QueryRow(ctx, `
+			INSERT INTO users (id, email, username, password_hash, display_name, status, email_verified_at, settings, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			RETURNING `+userSelectCols,
+			user.ID, user.Email, user.Username, user.PasswordHash, user.DisplayName, user.Status, user.EmailVerifiedAt, settingsJSON, user.CreatedAt, user.UpdatedAt,
+		)
+		scanned, scanErr := r.scanUser(row)
+		if scanErr != nil {
 			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if errors.As(scanErr, &pgErr) && pgErr.Code == "23505" {
 				return domain.ErrConflict
 			}
-			return fmt.Errorf("insert user: %w", err)
+			return fmt.Errorf("insert user: %w", scanErr)
 		}
-		_ = json.Unmarshal(rawSettings, &out.Settings)
+		out = scanned
 		if _, err := tx.Exec(ctx, `INSERT INTO credit_accounts (user_id) VALUES ($1) ON CONFLICT DO NOTHING`, out.ID); err != nil {
 			return fmt.Errorf("create credit account: %w", err)
 		}
@@ -56,16 +59,15 @@ func (r *AccountRepository) CreateUser(ctx context.Context, user account.User) (
 }
 
 func (r *AccountRepository) GetUserByID(ctx context.Context, id uuid.UUID) (account.User, error) {
-	return r.scanUser(r.db.Pool.QueryRow(ctx, `
-		SELECT id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
-		FROM users WHERE id = $1
-	`, id))
+	return r.scanUser(r.db.Pool.QueryRow(ctx, `SELECT `+userSelectCols+` FROM users WHERE id = $1`, id))
 }
 
 func (r *AccountRepository) GetUserByEmailOrUsername(ctx context.Context, identifier string) (account.User, error) {
 	return r.scanUser(r.db.Pool.QueryRow(ctx, `
-		SELECT id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
-		FROM users WHERE lower(email) = $1 OR lower(username) = $1 LIMIT 1
+		SELECT `+userSelectCols+`
+		FROM users
+		WHERE deleted_at IS NULL AND (lower(email) = $1 OR lower(username) = $1)
+		LIMIT 1
 	`, identifier))
 }
 
@@ -85,8 +87,9 @@ func (r *AccountRepository) UpdateUserProfile(ctx context.Context, userID uuid.U
 		    settings = COALESCE($4::jsonb, settings),
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
-	`, userID, displayName, avatarAssetID, settingsJSON))
+		RETURNING `+userSelectCols,
+		userID, displayName, avatarAssetID, settingsJSON,
+	))
 }
 
 func (r *AccountRepository) ListUsers(ctx context.Context, query string, limit, offset int) ([]account.User, int, error) {
@@ -94,14 +97,14 @@ func (r *AccountRepository) ListUsers(ctx context.Context, query string, limit, 
 	var total int
 	if err := r.db.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM users
-		WHERE ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR display_name ILIKE $2)
+		WHERE deleted_at IS NULL AND ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR display_name ILIKE $2)
 	`, query, like).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
+		SELECT `+userSelectCols+`
 		FROM users
-		WHERE ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR display_name ILIKE $2)
+		WHERE deleted_at IS NULL AND ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR display_name ILIKE $2)
 		ORDER BY created_at DESC
 		LIMIT $3 OFFSET $4
 	`, query, like, limit, offset)
@@ -124,11 +127,11 @@ func (r *AccountRepository) ListUsers(ctx context.Context, query string, limit, 
 func (r *AccountRepository) AdminUpdateUserStatus(ctx context.Context, userID uuid.UUID, status string) (account.User, error) {
 	return r.scanUser(r.db.Pool.QueryRow(ctx, `
 		UPDATE users
-		SET status = $2,
-		    updated_at = now()
+		SET status = $2, updated_at = now()
 		WHERE id = $1
-		RETURNING id, email, username, password_hash, display_name, avatar_asset_id, status, settings, created_at, updated_at
-	`, userID, status))
+		RETURNING `+userSelectCols,
+		userID, status,
+	))
 }
 
 func (r *AccountRepository) GetOrInitLocalDBKey(ctx context.Context, userID uuid.UUID, candidateEnc []byte) ([]byte, error) {
@@ -148,6 +151,164 @@ func (r *AccountRepository) GetOrInitLocalDBKey(ctx context.Context, userID uuid
 	return stored, nil
 }
 
+func (r *AccountRepository) UpdateUserPassword(ctx context.Context, userID uuid.UUID, passwordHash string) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, userID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *AccountRepository) MarkUserEmailVerified(ctx context.Context, userID uuid.UUID, verifiedAt time.Time) (account.User, error) {
+	return r.scanUser(r.db.Pool.QueryRow(ctx, `
+		UPDATE users
+		SET email_verified_at = COALESCE(email_verified_at, $2), updated_at = now()
+		WHERE id = $1
+		RETURNING `+userSelectCols,
+		userID, verifiedAt,
+	))
+}
+
+func (r *AccountRepository) UpdateUserTOTP(ctx context.Context, userID uuid.UUID, secretEnc []byte, enabled bool, recoveryHashes []string) error {
+	if recoveryHashes == nil {
+		recoveryHashes = []string{}
+	}
+	recJSON, err := json.Marshal(recoveryHashes)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Pool.Exec(ctx, `
+		UPDATE users
+		SET totp_secret_enc = $2, totp_enabled = $3, totp_recovery_hashes = $4::jsonb, updated_at = now()
+		WHERE id = $1
+	`, userID, secretEnc, enabled, recJSON)
+	return err
+}
+
+func (r *AccountRepository) SoftDeleteUser(ctx context.Context, userID uuid.UUID, anonymizedEmail, anonymizedUsername string, deletedAt time.Time) error {
+	return r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM user_oauth_identities WHERE user_id = $1`, userID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM account_verification_tokens WHERE user_id = $1`, userID)
+		if err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE users
+			SET email = $2,
+			    username = $3,
+			    display_name = 'Deleted User',
+			    password_hash = '',
+			    totp_secret_enc = NULL,
+			    totp_enabled = FALSE,
+			    totp_recovery_hashes = '[]'::jsonb,
+			    status = 'deleted',
+			    deleted_at = $4,
+			    updated_at = $4
+			WHERE id = $1
+		`, userID, anonymizedEmail, anonymizedUsername, deletedAt)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+}
+
+// ===== Verification & Reset Tokens =====
+
+func (r *AccountRepository) CreateVerificationToken(ctx context.Context, tok account.VerificationToken) error {
+	_, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO account_verification_tokens (id, user_id, purpose, token_hash, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6)
+	`, tok.ID, tok.UserID, tok.Purpose, tok.TokenHash, tok.ExpiresAt, tok.CreatedAt)
+	return err
+}
+
+func (r *AccountRepository) ConsumeVerificationToken(ctx context.Context, userID uuid.UUID, purpose, tokenHash string, now time.Time) error {
+	tag, err := r.db.Pool.Exec(ctx, `
+		UPDATE account_verification_tokens
+		SET used_at = $4
+		WHERE user_id = $1 AND purpose = $2 AND token_hash = $3 AND used_at IS NULL AND expires_at > $4
+	`, userID, purpose, tokenHash, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// ===== OAuth2 Identities =====
+
+func (r *AccountRepository) GetUserByOAuth(ctx context.Context, provider, providerUserID string) (account.User, error) {
+	return r.scanUser(r.db.Pool.QueryRow(ctx, `
+		SELECT u.id, u.email, u.username, u.password_hash, u.display_name, u.avatar_asset_id, u.status,
+		       u.email_verified_at, u.totp_secret_enc, u.totp_enabled, u.totp_recovery_hashes,
+		       u.settings, u.created_at, u.updated_at
+		FROM user_oauth_identities oi
+		JOIN users u ON u.id = oi.user_id
+		WHERE oi.provider = $1 AND oi.provider_user_id = $2 AND u.deleted_at IS NULL
+		LIMIT 1
+	`, provider, providerUserID))
+}
+
+func (r *AccountRepository) UpsertOAuthIdentity(ctx context.Context, ident account.OAuthIdentity) error {
+	_, err := r.db.Pool.Exec(ctx, `
+		INSERT INTO user_oauth_identities (id, user_id, provider, provider_user_id, provider_username, provider_email, avatar_url, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (provider, provider_user_id) DO UPDATE
+		SET provider_username = EXCLUDED.provider_username,
+		    provider_email = EXCLUDED.provider_email,
+		    avatar_url = EXCLUDED.avatar_url,
+		    updated_at = EXCLUDED.updated_at
+	`, ident.ID, ident.UserID, ident.Provider, ident.ProviderUserID, ident.ProviderUsername, ident.ProviderEmail, ident.AvatarURL, ident.CreatedAt, ident.UpdatedAt)
+	return err
+}
+
+func (r *AccountRepository) ListOAuthIdentities(ctx context.Context, userID uuid.UUID) ([]account.OAuthIdentity, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, user_id, provider, provider_user_id, provider_username, provider_email, avatar_url, created_at, updated_at
+		FROM user_oauth_identities
+		WHERE user_id = $1
+		ORDER BY created_at ASC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]account.OAuthIdentity, 0)
+	for rows.Next() {
+		var ident account.OAuthIdentity
+		if err := rows.Scan(&ident.ID, &ident.UserID, &ident.Provider, &ident.ProviderUserID, &ident.ProviderUsername, &ident.ProviderEmail, &ident.AvatarURL, &ident.CreatedAt, &ident.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, ident)
+	}
+	return out, rows.Err()
+}
+
+func (r *AccountRepository) DeleteOAuthIdentity(ctx context.Context, userID uuid.UUID, provider string) error {
+	tag, err := r.db.Pool.Exec(ctx, `DELETE FROM user_oauth_identities WHERE user_id = $1 AND provider = $2`, userID, provider)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// ===== End-User Sessions & Push Tokens =====
+
 func (r *AccountRepository) CreateSession(ctx context.Context, s account.Session) error {
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO user_sessions (id, user_id, device_id, device_name, platform, push_token, refresh_token_hash, expires_at, last_seen_at, created_at)
@@ -160,7 +321,7 @@ func (r *AccountRepository) GetSessionUserState(ctx context.Context, userID, ses
 	err = r.db.Pool.QueryRow(ctx, `
 		SELECT u.status
 		FROM user_sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now()
+		WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.deleted_at IS NULL
 	`, sessionID, userID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", domain.ErrUnauthorized
@@ -202,6 +363,43 @@ func (r *AccountRepository) RevokeSession(ctx context.Context, sessionID, userID
 	return err
 }
 
+func (r *AccountRepository) ListActiveUserSessions(ctx context.Context, userID uuid.UUID) ([]account.Session, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, user_id, device_id, device_name, platform, COALESCE(push_token, ''), refresh_token_hash, expires_at, revoked_at, last_seen_at, created_at
+		FROM user_sessions
+		WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now()
+		ORDER BY last_seen_at DESC
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]account.Session, 0)
+	for rows.Next() {
+		var s account.Session
+		if err := rows.Scan(&s.ID, &s.UserID, &s.DeviceID, &s.DeviceName, &s.Platform, &s.PushToken, &s.RefreshTokenHash, &s.ExpiresAt, &s.RevokedAt, &s.LastSeenAt, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *AccountRepository) RevokeAllUserSessions(ctx context.Context, userID uuid.UUID, exceptSessionID *uuid.UUID) error {
+	if exceptSessionID != nil {
+		_, err := r.db.Pool.Exec(ctx, `
+			UPDATE user_sessions SET revoked_at = now()
+			WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
+		`, userID, *exceptSessionID)
+		return err
+	}
+	_, err := r.db.Pool.Exec(ctx, `
+		UPDATE user_sessions SET revoked_at = now()
+		WHERE user_id = $1 AND revoked_at IS NULL
+	`, userID)
+	return err
+}
+
 func (r *AccountRepository) UpsertDevicePushToken(ctx context.Context, userID uuid.UUID, deviceID, pushToken string) error {
 	_, err := r.db.Pool.Exec(ctx, `
 		UPDATE user_sessions
@@ -237,8 +435,9 @@ func (r *AccountRepository) CreateAdmin(ctx context.Context, admin account.Admin
 	out, err := r.scanAdmin(r.db.Pool.QueryRow(ctx, `
 		INSERT INTO admins (id, email, username, password_hash, display_name, role, status, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		RETURNING id, email, username, password_hash, display_name, role, status, created_at, updated_at
-	`, admin.ID, admin.Email, admin.Username, admin.PasswordHash, admin.DisplayName, admin.Role, admin.Status, admin.CreatedAt, admin.UpdatedAt))
+		RETURNING `+adminSelectCols,
+		admin.ID, admin.Email, admin.Username, admin.PasswordHash, admin.DisplayName, admin.Role, admin.Status, admin.CreatedAt, admin.UpdatedAt,
+	))
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -250,15 +449,12 @@ func (r *AccountRepository) CreateAdmin(ctx context.Context, admin account.Admin
 }
 
 func (r *AccountRepository) GetAdminByID(ctx context.Context, id uuid.UUID) (account.Admin, error) {
-	return r.scanAdmin(r.db.Pool.QueryRow(ctx, `
-		SELECT id, email, username, password_hash, display_name, role, status, created_at, updated_at
-		FROM admins WHERE id = $1
-	`, id))
+	return r.scanAdmin(r.db.Pool.QueryRow(ctx, `SELECT `+adminSelectCols+` FROM admins WHERE id = $1`, id))
 }
 
 func (r *AccountRepository) GetAdminByEmailOrUsername(ctx context.Context, identifier string) (account.Admin, error) {
 	return r.scanAdmin(r.db.Pool.QueryRow(ctx, `
-		SELECT id, email, username, password_hash, display_name, role, status, created_at, updated_at
+		SELECT `+adminSelectCols+`
 		FROM admins WHERE lower(email) = $1 OR lower(username) = $1 LIMIT 1
 	`, identifier))
 }
@@ -273,7 +469,7 @@ func (r *AccountRepository) ListAdmins(ctx context.Context, query string, limit,
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, email, username, password_hash, display_name, role, status, created_at, updated_at
+		SELECT `+adminSelectCols+`
 		FROM admins
 		WHERE ($1 = '' OR email ILIKE $2 OR username ILIKE $2 OR display_name ILIKE $2)
 		ORDER BY created_at DESC
@@ -303,8 +499,36 @@ func (r *AccountRepository) UpdateAdmin(ctx context.Context, adminID uuid.UUID, 
 		    status = COALESCE($4, status),
 		    updated_at = now()
 		WHERE id = $1
-		RETURNING id, email, username, password_hash, display_name, role, status, created_at, updated_at
-	`, adminID, displayName, role, status))
+		RETURNING `+adminSelectCols,
+		adminID, displayName, role, status,
+	))
+}
+
+func (r *AccountRepository) UpdateAdminPassword(ctx context.Context, adminID uuid.UUID, passwordHash string) error {
+	tag, err := r.db.Pool.Exec(ctx, `UPDATE admins SET password_hash = $2, updated_at = now() WHERE id = $1`, adminID, passwordHash)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *AccountRepository) UpdateAdminTOTP(ctx context.Context, adminID uuid.UUID, secretEnc []byte, enabled bool, recoveryHashes []string) error {
+	if recoveryHashes == nil {
+		recoveryHashes = []string{}
+	}
+	recJSON, err := json.Marshal(recoveryHashes)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Pool.Exec(ctx, `
+		UPDATE admins
+		SET totp_secret_enc = $2, totp_enabled = $3, totp_recovery_hashes = $4::jsonb, updated_at = now()
+		WHERE id = $1
+	`, adminID, secretEnc, enabled, recJSON)
+	return err
 }
 
 func (r *AccountRepository) CreateAdminSession(ctx context.Context, s account.AdminSession) error {
@@ -361,6 +585,43 @@ func (r *AccountRepository) RevokeAdminSession(ctx context.Context, sessionID, a
 	return err
 }
 
+func (r *AccountRepository) ListActiveAdminSessions(ctx context.Context, adminID uuid.UUID) ([]account.AdminSession, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT id, admin_id, device_id, device_name, ip_address, user_agent, refresh_token_hash, expires_at, revoked_at, last_seen_at, created_at
+		FROM admin_sessions
+		WHERE admin_id = $1 AND revoked_at IS NULL AND expires_at > now()
+		ORDER BY last_seen_at DESC
+	`, adminID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]account.AdminSession, 0)
+	for rows.Next() {
+		var s account.AdminSession
+		if err := rows.Scan(&s.ID, &s.AdminID, &s.DeviceID, &s.DeviceName, &s.IPAddress, &s.UserAgent, &s.RefreshTokenHash, &s.ExpiresAt, &s.RevokedAt, &s.LastSeenAt, &s.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r *AccountRepository) RevokeAllAdminSessions(ctx context.Context, adminID uuid.UUID, exceptSessionID *uuid.UUID) error {
+	if exceptSessionID != nil {
+		_, err := r.db.Pool.Exec(ctx, `
+			UPDATE admin_sessions SET revoked_at = now()
+			WHERE admin_id = $1 AND id <> $2 AND revoked_at IS NULL
+		`, adminID, *exceptSessionID)
+		return err
+	}
+	_, err := r.db.Pool.Exec(ctx, `
+		UPDATE admin_sessions SET revoked_at = now()
+		WHERE admin_id = $1 AND revoked_at IS NULL
+	`, adminID)
+	return err
+}
+
 func (r *AccountRepository) ListSettings(ctx context.Context) (map[string]json.RawMessage, error) {
 	rows, err := r.db.Pool.Query(ctx, `SELECT key, value FROM system_settings ORDER BY key`)
 	if err != nil {
@@ -401,25 +662,38 @@ type rowScanner interface {
 func (r *AccountRepository) scanUser(row rowScanner) (account.User, error) {
 	var u account.User
 	var rawSettings []byte
-	err := row.Scan(&u.ID, &u.Email, &u.Username, &u.PasswordHash, &u.DisplayName, &u.AvatarAssetID, &u.Status, &rawSettings, &u.CreatedAt, &u.UpdatedAt)
+	var rawRecovery []byte
+	err := row.Scan(
+		&u.ID, &u.Email, &u.Username, &u.PasswordHash, &u.DisplayName, &u.AvatarAssetID, &u.Status,
+		&u.EmailVerifiedAt, &u.TOTPSecretEnc, &u.TOTPEnabled, &rawRecovery,
+		&rawSettings, &u.CreatedAt, &u.UpdatedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.User{}, domain.ErrNotFound
 	}
 	if err != nil {
 		return account.User{}, err
 	}
+	u.HasPassword = u.PasswordHash != ""
+	u.EmailVerified = u.EmailVerifiedAt != nil
 	_ = json.Unmarshal(rawSettings, &u.Settings)
+	_ = json.Unmarshal(rawRecovery, &u.RecoveryHashes)
 	return u, nil
 }
 
 func (r *AccountRepository) scanAdmin(row rowScanner) (account.Admin, error) {
 	var a account.Admin
-	err := row.Scan(&a.ID, &a.Email, &a.Username, &a.PasswordHash, &a.DisplayName, &a.Role, &a.Status, &a.CreatedAt, &a.UpdatedAt)
+	var rawRecovery []byte
+	err := row.Scan(
+		&a.ID, &a.Email, &a.Username, &a.PasswordHash, &a.DisplayName, &a.Role, &a.Status,
+		&a.TOTPSecretEnc, &a.TOTPEnabled, &rawRecovery, &a.CreatedAt, &a.UpdatedAt,
+	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return account.Admin{}, domain.ErrNotFound
 	}
 	if err != nil {
 		return account.Admin{}, err
 	}
+	_ = json.Unmarshal(rawRecovery, &a.RecoveryHashes)
 	return a, nil
 }

@@ -47,7 +47,10 @@ function refreshSession(): Promise<void> {
   return refreshInFlight;
 }
 
-export async function changeSession<T>(path: '/api/auth/login' | '/api/auth/logout', body?: unknown): Promise<T> {
+export async function changeSession<T>(
+  path: '/api/auth/login' | '/api/auth/mfa' | '/api/auth/logout',
+  body?: unknown,
+): Promise<T> {
   sessionGeneration++;
   await refreshInFlight?.catch(() => undefined);
   return withSessionLock(() => requestJson<T>(path, {

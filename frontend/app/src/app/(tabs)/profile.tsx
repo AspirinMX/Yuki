@@ -397,6 +397,13 @@ export default function ProfileScreen() {
             value={t('profile.assistantCount', { count: activeAssistantsCount })}
             onPress={() => router.replace('/(tabs)')}
           />
+          <SettingsLinkRow
+            icon="lock"
+            badgeColor={palette.success}
+            title={t('security.title')}
+            value={user?.totp_enabled ? t('security.totpOn') : undefined}
+            onPress={() => router.push('/security')}
+          />
         </BentoCard>
       </View>
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/pkg/crypto"
 )
 
 type memAccountRepo struct {
@@ -22,6 +23,8 @@ type memAccountRepo struct {
 	adminSessions map[uuid.UUID]account.AdminSession
 	settings      map[string]json.RawMessage
 	localKeys     map[uuid.UUID][]byte
+	verifTokens   map[string]account.VerificationToken
+	oauthIdents   map[string]account.OAuthIdentity
 }
 
 func newMemAccountRepo() *memAccountRepo {
@@ -32,6 +35,8 @@ func newMemAccountRepo() *memAccountRepo {
 		adminSessions: make(map[uuid.UUID]account.AdminSession),
 		settings:      make(map[string]json.RawMessage),
 		localKeys:     make(map[uuid.UUID][]byte),
+		verifTokens:   make(map[string]account.VerificationToken),
+		oauthIdents:   make(map[string]account.OAuthIdentity),
 	}
 }
 
@@ -341,6 +346,215 @@ func (m *memAccountRepo) RevokeAdminSession(_ context.Context, sessionID, adminI
 	return nil
 }
 
+func (m *memAccountRepo) UpdateUserPassword(_ context.Context, userID uuid.UUID, passwordHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	u.PasswordHash = passwordHash
+	u.HasPassword = passwordHash != ""
+	m.users[userID] = u
+	return nil
+}
+
+func (m *memAccountRepo) MarkUserEmailVerified(_ context.Context, userID uuid.UUID, verifiedAt time.Time) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	u.EmailVerified = true
+	u.EmailVerifiedAt = &verifiedAt
+	m.users[userID] = u
+	return u, nil
+}
+
+func (m *memAccountRepo) UpdateUserTOTP(_ context.Context, userID uuid.UUID, secretEnc []byte, enabled bool, recoveryHashes []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	u.TOTPSecretEnc = secretEnc
+	u.TOTPEnabled = enabled
+	u.RecoveryHashes = recoveryHashes
+	m.users[userID] = u
+	return nil
+}
+
+func (m *memAccountRepo) SoftDeleteUser(_ context.Context, userID uuid.UUID, anonymizedEmail, anonymizedUsername string, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.users[userID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	u.Email = anonymizedEmail
+	u.Username = anonymizedUsername
+	u.PasswordHash = ""
+	u.HasPassword = false
+	u.Status = account.StatusDeleted
+	m.users[userID] = u
+	for k, ident := range m.oauthIdents {
+		if ident.UserID == userID {
+			delete(m.oauthIdents, k)
+		}
+	}
+	return nil
+}
+
+func (m *memAccountRepo) CreateVerificationToken(_ context.Context, tok account.VerificationToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.verifTokens[tok.TokenHash] = tok
+	return nil
+}
+
+func (m *memAccountRepo) ConsumeVerificationToken(_ context.Context, userID uuid.UUID, purpose, tokenHash string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tok, ok := m.verifTokens[tokenHash]
+	if !ok || tok.UserID != userID || tok.Purpose != purpose || tok.UsedAt != nil || !tok.ExpiresAt.After(now) {
+		return domain.ErrNotFound
+	}
+	tok.UsedAt = &now
+	m.verifTokens[tokenHash] = tok
+	return nil
+}
+
+func (m *memAccountRepo) GetUserByOAuth(_ context.Context, provider, providerUserID string) (account.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ident, ok := m.oauthIdents[provider+":"+providerUserID]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	u, ok := m.users[ident.UserID]
+	if !ok {
+		return account.User{}, domain.ErrNotFound
+	}
+	return u, nil
+}
+
+func (m *memAccountRepo) UpsertOAuthIdentity(_ context.Context, identity account.OAuthIdentity) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.oauthIdents[identity.Provider+":"+identity.ProviderUserID] = identity
+	return nil
+}
+
+func (m *memAccountRepo) ListOAuthIdentities(_ context.Context, userID uuid.UUID) ([]account.OAuthIdentity, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []account.OAuthIdentity
+	for _, ident := range m.oauthIdents {
+		if ident.UserID == userID {
+			out = append(out, ident)
+		}
+	}
+	return out, nil
+}
+
+func (m *memAccountRepo) DeleteOAuthIdentity(_ context.Context, userID uuid.UUID, provider string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, ident := range m.oauthIdents {
+		if ident.UserID == userID && ident.Provider == provider {
+			delete(m.oauthIdents, k)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (m *memAccountRepo) ListActiveUserSessions(_ context.Context, userID uuid.UUID) ([]account.Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []account.Session
+	now := time.Now().UTC()
+	for _, s := range m.sessions {
+		if s.UserID == userID && s.RevokedAt == nil && s.ExpiresAt.After(now) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (m *memAccountRepo) RevokeAllUserSessions(_ context.Context, userID uuid.UUID, exceptSessionID *uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	for sid, s := range m.sessions {
+		if s.UserID == userID && s.RevokedAt == nil {
+			if exceptSessionID != nil && sid == *exceptSessionID {
+				continue
+			}
+			s.RevokedAt = &now
+			m.sessions[sid] = s
+		}
+	}
+	return nil
+}
+
+func (m *memAccountRepo) UpdateAdminPassword(_ context.Context, adminID uuid.UUID, passwordHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.admins[adminID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.PasswordHash = passwordHash
+	m.admins[adminID] = a
+	return nil
+}
+
+func (m *memAccountRepo) UpdateAdminTOTP(_ context.Context, adminID uuid.UUID, secretEnc []byte, enabled bool, recoveryHashes []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.admins[adminID]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.TOTPSecretEnc = secretEnc
+	a.TOTPEnabled = enabled
+	a.RecoveryHashes = recoveryHashes
+	m.admins[adminID] = a
+	return nil
+}
+
+func (m *memAccountRepo) ListActiveAdminSessions(_ context.Context, adminID uuid.UUID) ([]account.AdminSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []account.AdminSession
+	now := time.Now().UTC()
+	for _, s := range m.adminSessions {
+		if s.AdminID == adminID && s.RevokedAt == nil && s.ExpiresAt.After(now) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (m *memAccountRepo) RevokeAllAdminSessions(_ context.Context, adminID uuid.UUID, exceptSessionID *uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	for sid, s := range m.adminSessions {
+		if s.AdminID == adminID && s.RevokedAt == nil {
+			if exceptSessionID != nil && sid == *exceptSessionID {
+				continue
+			}
+			s.RevokedAt = &now
+			m.adminSessions[sid] = s
+		}
+	}
+	return nil
+}
+
 type memTickets struct {
 	mu      sync.Mutex
 	tickets map[string]account.AuthClaims
@@ -573,4 +787,155 @@ func TestLocalDBKeyLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, bob.LocalDBKey, 64)
 	require.NotEqual(t, alice.LocalDBKey, bob.LocalDBKey)
+}
+
+type fakeMailer struct {
+	mu          sync.Mutex
+	verifyCodes map[string]string
+	resetCodes  map[string]string
+}
+
+func (f *fakeMailer) SendVerificationEmail(_ context.Context, toEmail, _, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.verifyCodes == nil {
+		f.verifyCodes = make(map[string]string)
+	}
+	f.verifyCodes[toEmail] = code
+	return nil
+}
+
+func (f *fakeMailer) SendPasswordResetEmail(_ context.Context, toEmail, _, code string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.resetCodes == nil {
+		f.resetCodes = make(map[string]string)
+	}
+	f.resetCodes[toEmail] = code
+	return nil
+}
+
+type fakeOAuth struct {
+	infos map[string]account.OAuthUserInfo
+}
+
+func (f *fakeOAuth) EnabledProviders() []string {
+	return []string{account.OAuthProviderGitHub, account.OAuthProviderLinuxDo}
+}
+
+func (f *fakeOAuth) AuthorizeURL(provider, state string) (string, error) {
+	return "https://oauth.example.test/" + provider + "?state=" + state, nil
+}
+
+func (f *fakeOAuth) ExchangeCode(_ context.Context, provider, code string) (account.OAuthUserInfo, error) {
+	return f.infos[provider+":"+code], nil
+}
+
+func TestAccountSecurityTOTPOAuthEmailResetSessionsAndDelete(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemAccountRepo()
+	mailer := &fakeMailer{}
+	oauth := &fakeOAuth{
+		infos: map[string]account.OAuthUserInfo{
+			"linuxdo:ld-code": {
+				Provider:       account.OAuthProviderLinuxDo,
+				ProviderUserID: "ld-42",
+				Username:       "linuxdoer",
+				DisplayName:    "LinuxDo User",
+				Email:          "ld@example.com",
+			},
+		},
+	}
+	svc := account.NewService(repo, &memTickets{}, account.Config{
+		JWTSecret:     "test-jwt-secret-must-be-long-enough",
+		EncryptionKey: "test-encryption-key-must-be-32-bytes!",
+		Mailer:        mailer,
+		OAuth:         oauth,
+	})
+
+	// 1. Register + Email Verification
+	tok1, err := svc.Register(ctx, account.RegisterInput{
+		Email: "sec@example.com", Username: "secuser", Password: "password123", Platform: "android", DeviceID: "dev-1",
+	})
+	require.NoError(t, err)
+	require.False(t, tok1.User.EmailVerified)
+	verifyCode := mailer.verifyCodes["sec@example.com"]
+	require.Len(t, verifyCode, 6)
+
+	verifiedUser, err := svc.VerifyEmail(ctx, tok1.User.ID, verifyCode)
+	require.NoError(t, err)
+	require.True(t, verifiedUser.EmailVerified)
+
+	// 2. Multi-device session listing + revoke others
+	tok2, err := svc.Login(ctx, account.LoginInput{
+		Identifier: "secuser", Password: "password123", Platform: "ios", DeviceID: "dev-2",
+	})
+	require.NoError(t, err)
+	claims1, err := svc.ParseAccessToken(ctx, tok1.AccessToken)
+	require.NoError(t, err)
+	sessions, err := svc.ListUserSessions(ctx, tok1.User.ID, claims1.SessionID)
+	require.NoError(t, err)
+	require.Len(t, sessions, 2)
+	require.NoError(t, svc.RevokeOtherUserSessions(ctx, tok1.User.ID, claims1.SessionID))
+	_, err = svc.ParseAccessToken(ctx, tok2.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	// 3. TOTP 2FA setup, enable, MFA login challenge, recovery code, and disable
+	setup, err := svc.SetupUserTOTP(ctx, tok1.User.ID)
+	require.NoError(t, err)
+	require.Contains(t, setup.OTPAuthURI, "otpauth://totp/")
+	codeNow, err := crypto.GenerateTOTP(setup.Secret, time.Now().UTC())
+	require.NoError(t, err)
+	recoveryCodes, err := svc.EnableUserTOTP(ctx, tok1.User.ID, codeNow)
+	require.NoError(t, err)
+	require.Len(t, recoveryCodes, 8)
+
+	challenge, err := svc.Login(ctx, account.LoginInput{
+		Identifier: "secuser", Password: "password123", Platform: "web",
+	})
+	require.NoError(t, err)
+	require.True(t, challenge.MFARequired)
+	require.Empty(t, challenge.AccessToken)
+	require.NotEmpty(t, challenge.MFAToken)
+
+	mfaVerified, err := svc.VerifyUserMFALogin(ctx, challenge.MFAToken, recoveryCodes[0], "dev-3", "Browser", "web")
+	require.NoError(t, err)
+	require.NotEmpty(t, mfaVerified.AccessToken)
+
+	// Used recovery code cannot be reused.
+	_, err = svc.VerifyUserMFALogin(ctx, challenge.MFAToken, recoveryCodes[0], "dev-3", "Browser", "web")
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	require.NoError(t, svc.DisableUserTOTP(ctx, tok1.User.ID, "password123", recoveryCodes[1]))
+
+	// 4. Forgot + Reset Password revokes existing sessions
+	require.NoError(t, svc.ForgotPassword(ctx, "sec@example.com"))
+	resetCode := mailer.resetCodes["sec@example.com"]
+	require.Len(t, resetCode, 6)
+	require.NoError(t, svc.ResetPassword(ctx, "sec@example.com", resetCode, "newpass456"))
+	_, err = svc.ParseAccessToken(ctx, tok1.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	// 5. LinuxDo OAuth2 login creates verified user & guards against unlinking sole login method
+	authURL, err := svc.StartOAuth(account.OAuthProviderLinuxDo, "yuki://auth/oauth-callback", "login", nil)
+	require.NoError(t, err)
+	stateIdx := len("https://oauth.example.test/linuxdo?state=")
+	state := authURL[stateIdx:]
+	cbRes, err := svc.HandleOAuthCallback(ctx, account.OAuthProviderLinuxDo, "ld-code", state)
+	require.NoError(t, err)
+	require.NotEmpty(t, cbRes.ExchangeCode)
+
+	oauthTokens, err := svc.CompleteOAuthExchange(ctx, cbRes.ExchangeCode, "dev-oauth", "Phone", "android")
+	require.NoError(t, err)
+	require.Equal(t, "linuxdoer", oauthTokens.User.Username)
+	require.True(t, oauthTokens.User.EmailVerified)
+	err = svc.UnlinkUserOAuthIdentity(ctx, oauthTokens.User.ID, account.OAuthProviderLinuxDo)
+	require.Error(t, err) // cannot unlink sole login method without password
+
+	// 6. Account deletion requires DELETE confirmation + password and revokes sessions
+	relogged, err := svc.Login(ctx, account.LoginInput{Identifier: "secuser", Password: "newpass456"})
+	require.NoError(t, err)
+	require.NoError(t, svc.DeleteUserAccount(ctx, relogged.User.ID, "newpass456", "", "DELETE"))
+	_, err = svc.ParseAccessToken(ctx, relogged.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
 }

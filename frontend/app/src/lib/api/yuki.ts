@@ -21,9 +21,12 @@ import type {
   Message,
   MessagePart,
   ModelConfig,
+  OAuthIdentity,
   ToolConfig,
   ToolSpec,
+  TOTPSetupResult,
   User,
+  UserSessionItem,
   UserSettings,
   CoreMemoryTree,
 } from '@/lib/types/api';
@@ -72,6 +75,101 @@ export const yukiApi = {
   },
 
   logout: () => apiRequest<void>('/auth/logout', { method: 'POST' }),
+
+  async verifyMfa(mfaToken: string, code: string): Promise<AuthTokens> {
+    const deviceId = await getOrCreateDeviceId();
+    return apiRequest<AuthTokens>('/auth/mfa/verify', {
+      method: 'POST',
+      auth: false,
+      body: {
+        mfa_token: mfaToken,
+        code,
+        device_id: deviceId,
+        device_name: Device.modelName ?? 'Yuki App',
+        platform: getPlatformName(),
+      },
+    });
+  },
+
+  forgotPassword: (email: string) =>
+    apiRequest<void>('/auth/password/forgot', { method: 'POST', auth: false, body: { email } }),
+
+  resetPassword: (email: string, code: string, newPassword: string) =>
+    apiRequest<void>('/auth/password/reset', {
+      method: 'POST',
+      auth: false,
+      body: { email, code, new_password: newPassword },
+    }),
+
+  resendVerificationEmail: () =>
+    apiRequest<void>('/auth/email/resend', { method: 'POST' }),
+
+  verifyEmail: (code: string) =>
+    apiRequest<User>('/auth/email/verify', { method: 'POST', body: { code } }),
+
+  listOAuthProviders: () =>
+    apiRequest<{ providers: string[] }>('/auth/oauth/providers', { auth: false }),
+
+  startOAuthLogin: (provider: string, redirectUri: string) =>
+    apiRequest<{ authorize_url: string }>(`/auth/oauth/${encodeURIComponent(provider)}/start`, {
+      auth: false,
+      query: { redirect_uri: redirectUri },
+    }),
+
+  async exchangeOAuthCode(code: string): Promise<AuthTokens> {
+    const deviceId = await getOrCreateDeviceId();
+    return apiRequest<AuthTokens>('/auth/oauth/exchange', {
+      method: 'POST',
+      auth: false,
+      body: {
+        code,
+        device_id: deviceId,
+        device_name: Device.modelName ?? 'Yuki App',
+        platform: getPlatformName(),
+      },
+    });
+  },
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiRequest<void>('/me/password', {
+      method: 'POST',
+      body: { current_password: currentPassword, new_password: newPassword },
+    }),
+
+  setupTotp: () => apiRequest<TOTPSetupResult>('/me/totp/setup', { method: 'POST' }),
+
+  enableTotp: (code: string) =>
+    apiRequest<{ recovery_codes: string[] }>('/me/totp/enable', {
+      method: 'POST',
+      body: { code },
+    }),
+
+  disableTotp: (password: string, code: string) =>
+    apiRequest<void>('/me/totp/disable', {
+      method: 'POST',
+      body: { password, code },
+    }),
+
+  listSessions: () => apiRequest<{ items: UserSessionItem[] }>('/me/sessions'),
+
+  revokeSession: (sessionId: string) =>
+    apiRequest<void>(`/me/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
+
+  revokeOtherSessions: () =>
+    apiRequest<void>('/me/sessions/revoke-others', { method: 'POST' }),
+
+  listOAuthIdentities: () => apiRequest<{ items: OAuthIdentity[] }>('/me/identities'),
+
+  startBindOAuth: (provider: string, redirectUri: string) =>
+    apiRequest<{ authorize_url: string }>(`/me/identities/${encodeURIComponent(provider)}/start`, {
+      query: { redirect_uri: redirectUri },
+    }),
+
+  unlinkOAuthIdentity: (provider: string) =>
+    apiRequest<void>(`/me/identities/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+
+  deleteAccount: (payload: { password?: string; totp_code?: string; confirmation: 'DELETE' }) =>
+    apiRequest<void>('/me', { method: 'DELETE', body: payload }),
 
   getLocalDbKey: () => apiRequest<{ local_db_key: string }>('/auth/local-key'),
 

@@ -11,8 +11,10 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/creditllm"
 	"github.com/AspirinMX/yuki/internal/adapter/elasticsearch"
 	"github.com/AspirinMX/yuki/internal/adapter/jsworker"
+	"github.com/AspirinMX/yuki/internal/adapter/mailer"
 	"github.com/AspirinMX/yuki/internal/adapter/mcp"
 	"github.com/AspirinMX/yuki/internal/adapter/newsnow"
+	"github.com/AspirinMX/yuki/internal/adapter/oauth"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
 	"github.com/AspirinMX/yuki/internal/adapter/push"
 	"github.com/AspirinMX/yuki/internal/adapter/redis"
@@ -154,11 +156,31 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	}
 	stopPolicyWatcher := startRiskPolicyWatcher(cfg, riskSvc, logger)
 
+	mailSender := mailer.NewSMTPMailer(mailer.Config{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		From:     cfg.SMTPFrom,
+	}, logger)
+	oauthClient := oauth.NewClient(oauth.Config{
+		CallbackBaseURL: cfg.OAuthCallbackBaseURL,
+		GitHub: oauth.ProviderConfig{
+			ClientID:     cfg.OAuthGitHubClientID,
+			ClientSecret: cfg.OAuthGitHubSecret,
+		},
+		LinuxDo: oauth.ProviderConfig{
+			ClientID:     cfg.OAuthLinuxDoClientID,
+			ClientSecret: cfg.OAuthLinuxDoSecret,
+		},
+	})
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:     cfg.JWTSecret,
 		EncryptionKey: cfg.EncryptionKey,
 		AccessTTL:     cfg.JWTAccessTTL,
 		RefreshTTL:    cfg.JWTRefreshTTL,
+		Mailer:        mailSender,
+		OAuth:         oauthClient,
 	})
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)

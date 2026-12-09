@@ -81,9 +81,47 @@ paths:
       responses: { "201": { description: Registered and issued auth tokens } }
   /api/v1/auth/login:
     post:
-      summary: Authenticate with email/username and password
-      description: Returns access/refresh tokens, user profile, and the user's 64-char hex local_db_key for client SQLCipher storage.
+      summary: Authenticate with email/username and password (returns mfa_required + mfa_token when TOTP is enabled)
+      description: Returns access/refresh tokens, user profile, and local_db_key; or mfa_required=true with mfa_token.
+      responses: { "200": { description: Authenticated or MFA challenge } }
+  /api/v1/auth/mfa/verify:
+    post:
+      summary: Complete TOTP or recovery-code MFA challenge and issue end-user tokens
       responses: { "200": { description: Authenticated } }
+  /api/v1/auth/password/forgot:
+    post:
+      summary: Send a 6-digit password reset code to the user's email (anti-enumeration 204)
+      responses: { "204": { description: Accepted } }
+  /api/v1/auth/password/reset:
+    post:
+      summary: Reset password using email + 6-digit code and revoke all user sessions
+      responses: { "204": { description: Password reset } }
+  /api/v1/auth/email/resend:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Resend 6-digit email verification code
+      responses: { "204": { description: Verification email dispatched } }
+  /api/v1/auth/email/verify:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Verify authenticated user's email with 6-digit code
+      responses: { "200": { description: Verified user profile } }
+  /api/v1/auth/oauth/providers:
+    get:
+      summary: List enabled OAuth2 providers (github, linuxdo)
+      responses: { "200": { description: Enabled providers } }
+  /api/v1/auth/oauth/{provider}/start:
+    get:
+      summary: Start GitHub or LinuxDo OAuth2 login flow
+      responses: { "200": { description: Authorization URL } }
+  /api/v1/auth/oauth/{provider}/callback:
+    get:
+      summary: OAuth2 provider callback exchanging authorization code for short-lived Yuki exchange code
+      responses: { "302": { description: Redirect to client callback URI } }
+  /api/v1/auth/oauth/exchange:
+    post:
+      summary: Exchange short-lived OAuth2 callback code for AuthTokens (or MFA challenge)
+      responses: { "200": { description: Authenticated or MFA challenge } }
   /api/v1/auth/refresh:
     post:
       summary: Rotate refresh token and issue a fresh token pair
@@ -135,6 +173,60 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Update profile, timezone/locale, onboarding interest cards, and proactive chat preferences
       responses: { "200": { description: Updated profile } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Permanently delete and anonymize the authenticated user's account
+      responses: { "204": { description: Account deleted } }
+  /api/v1/me/password:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Change authenticated user's password and revoke other device sessions
+      responses: { "204": { description: Password updated } }
+  /api/v1/me/totp/setup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Initialize TOTP 2FA secret and otpauth:// URI
+      responses: { "200": { description: TOTP secret and URI } }
+  /api/v1/me/totp/enable:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Verify 6-digit TOTP code to enable 2FA and receive one-time recovery codes
+      responses: { "200": { description: Enabled with recovery codes } }
+  /api/v1/me/totp/disable:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Disable TOTP 2FA after verifying password and TOTP/recovery code
+      responses: { "204": { description: Disabled } }
+  /api/v1/me/sessions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List active device sessions for the authenticated user
+      responses: { "200": { description: Session list } }
+  /api/v1/me/sessions/{session_id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke a specific device session remotely
+      responses: { "204": { description: Revoked } }
+  /api/v1/me/sessions/revoke-others:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke all device sessions except the current session
+      responses: { "204": { description: Revoked } }
+  /api/v1/me/identities:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List linked external OAuth2 identities (GitHub, LinuxDo)
+      responses: { "200": { description: OAuth identities } }
+  /api/v1/me/identities/{provider}/start:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Start linking GitHub or LinuxDo to the authenticated account
+      responses: { "200": { description: Authorization URL } }
+  /api/v1/me/identities/{provider}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Unlink an external OAuth2 identity (prevented if it is the sole login method)
+      responses: { "204": { description: Unlinked } }
   /api/v1/interests:
     get:
       security: [{ bearerAuth: [] }]
@@ -413,9 +505,13 @@ paths:
     post:
       summary: Authenticate an isolated administrator account (admins table)
       responses:
-        "200": { description: Authenticated administrator token pair }
+        "200": { description: Authenticated administrator token pair or MFA challenge }
         "401": { description: Invalid credentials }
         "403": { description: Suspended administrator account }
+  /api/v1/admin/auth/mfa/verify:
+    post:
+      summary: Complete administrator TOTP or recovery-code MFA challenge
+      responses: { "200": { description: Authenticated administrator token pair } }
   /api/v1/admin/auth/refresh:
     post:
       summary: Rotate an administrator refresh token against admin_sessions
@@ -433,6 +529,36 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Get authenticated administrator profile (admin)
       responses: { "200": { description: Administrator profile } }
+  /api/v1/admin/me/password:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Change authenticated administrator password and revoke other sessions
+      responses: { "204": { description: Password updated } }
+  /api/v1/admin/me/totp/setup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Initialize administrator TOTP 2FA setup
+      responses: { "200": { description: TOTP secret and URI } }
+  /api/v1/admin/me/totp/enable:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Enable administrator TOTP 2FA and return recovery codes
+      responses: { "200": { description: Recovery codes } }
+  /api/v1/admin/me/totp/disable:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Disable administrator TOTP 2FA
+      responses: { "204": { description: Disabled } }
+  /api/v1/admin/me/sessions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List active administrator console sessions
+      responses: { "200": { description: Admin sessions } }
+  /api/v1/admin/me/sessions/{session_id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke an administrator session
+      responses: { "204": { description: Revoked } }
   /api/v1/admin/admins:
     get:
       security: [{ bearerAuth: [] }]

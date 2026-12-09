@@ -58,13 +58,21 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	{
 		authGroup.POST("/register", ah.register)
 		authGroup.POST("/login", ah.login)
+		authGroup.POST("/mfa/verify", ah.verifyMFA)
 		authGroup.POST("/refresh", ah.refresh)
+		authGroup.POST("/password/forgot", ah.forgotPassword)
+		authGroup.POST("/password/reset", ah.resetPassword)
+		authGroup.GET("/oauth/providers", ah.listOAuthProviders)
+		authGroup.GET("/oauth/:provider/start", ah.startOAuth)
+		authGroup.GET("/oauth/:provider/callback", ah.oauthCallback)
+		authGroup.POST("/oauth/exchange", ah.exchangeOAuth)
 	}
 
 	// Public isolated administrator auth endpoints
 	adminAuthGroup := v1.Group("/admin/auth")
 	{
 		adminAuthGroup.POST("/login", ah.adminLogin)
+		adminAuthGroup.POST("/mfa/verify", ah.adminVerifyMFA)
 		adminAuthGroup.POST("/refresh", ah.adminRefresh)
 	}
 
@@ -87,8 +95,21 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.POST("/auth/logout", ah.logout)
 		authed.POST("/auth/ws-ticket", ah.issueWSTicket)
 		authed.GET("/auth/local-key", ah.getLocalDBKey)
+		authed.POST("/auth/email/resend", ah.resendVerificationEmail)
+		authed.POST("/auth/email/verify", ah.verifyEmail)
 		authed.GET("/me", ah.getMe)
 		authed.PATCH("/me", ah.updateMe)
+		authed.DELETE("/me", ah.deleteMe)
+		authed.POST("/me/password", ah.changePassword)
+		authed.POST("/me/totp/setup", ah.setupTOTP)
+		authed.POST("/me/totp/enable", ah.enableTOTP)
+		authed.POST("/me/totp/disable", ah.disableTOTP)
+		authed.GET("/me/sessions", ah.listSessions)
+		authed.DELETE("/me/sessions/:session_id", ah.revokeSession)
+		authed.POST("/me/sessions/revoke-others", ah.revokeOtherSessions)
+		authed.GET("/me/identities", ah.listOAuthIdentities)
+		authed.GET("/me/identities/:provider/start", ah.startBindOAuth)
+		authed.DELETE("/me/identities/:provider", ah.unlinkOAuthIdentity)
 		authed.GET("/interests", ah.listInterests)
 		authed.PUT("/devices/:device_id/push-token", ah.upsertPushToken)
 
@@ -186,6 +207,12 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	{
 		adminGroup.POST("/auth/logout", ah.adminLogout)
 		adminGroup.GET("/me", ah.adminGetMe)
+		adminGroup.POST("/me/password", ah.adminChangePassword)
+		adminGroup.POST("/me/totp/setup", ah.adminSetupTOTP)
+		adminGroup.POST("/me/totp/enable", ah.adminEnableTOTP)
+		adminGroup.POST("/me/totp/disable", ah.adminDisableTOTP)
+		adminGroup.GET("/me/sessions", ah.adminListSessions)
+		adminGroup.DELETE("/me/sessions/:session_id", ah.adminRevokeSession)
 		adminGroup.GET("/admins", ah.adminListAdmins)
 		adminGroup.POST("/admins", RequireSuperAdmin(), ah.adminCreateAdmin)
 		adminGroup.PATCH("/admins/:id", RequireSuperAdmin(), ah.adminUpdateAdmin)

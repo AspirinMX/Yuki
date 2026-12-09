@@ -28,13 +28,18 @@ type Config struct {
 	AccessTTL     time.Duration
 	RefreshTTL    time.Duration
 	WSTicketTTL   time.Duration
+	Mailer        EmailSender
+	OAuth         OAuthProvider
 }
 
-// Service implements open multi-user registration, authentication,
-// device/push token management, WS ticket issuance, and admin account governance.
+// Service implements open multi-user registration, authentication, TOTP 2FA,
+// OAuth2 login, email verification, password reset, device/session management,
+// WS ticket issuance, and isolated admin account governance.
 type Service struct {
 	repo    Repository
 	tickets TicketStore
+	mailer  EmailSender
+	oauth   OAuthProvider
 	cfg     Config
 }
 
@@ -52,6 +57,8 @@ func NewService(repo Repository, tickets TicketStore, cfg Config) *Service {
 	return &Service{
 		repo:    repo,
 		tickets: tickets,
+		mailer:  cfg.Mailer,
+		oauth:   cfg.OAuth,
 		cfg:     cfg,
 	}
 }
@@ -120,6 +127,8 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 	if err != nil {
 		return AuthTokens{}, err
 	}
+	// Dispatch initial email verification code best-effort.
+	_ = s.SendEmailVerification(ctx, created.ID)
 	return s.issueSessionTokens(ctx, created, in.DeviceID, in.DeviceName, in.Platform)
 }
 
@@ -129,12 +138,13 @@ type LoginInput struct {
 	Email      string `json:"email"`      // alias for identifier
 	Username   string `json:"username"`   // alias for identifier
 	Password   string `json:"password"`
+	TOTPCode   string `json:"totp_code,omitempty"`
 	DeviceID   string `json:"device_id"`
 	DeviceName string `json:"device_name"`
 	Platform   string `json:"platform"`
 }
 
-// Login verifies credentials and issues a new session token pair.
+// Login verifies credentials and issues a new session token pair (or MFA challenge when TOTP is enabled).
 func (s *Service) Login(ctx context.Context, in LoginInput) (AuthTokens, error) {
 	identifier := strings.TrimSpace(in.Identifier)
 	if identifier == "" {
@@ -157,9 +167,28 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (AuthTokens, error) 
 	if user.Status != StatusActive {
 		return AuthTokens{}, domain.ErrUserSuspended
 	}
+	if user.PasswordHash == "" {
+		return AuthTokens{}, domain.ErrUnauthorized
+	}
 	ok, err := crypto.VerifyPassword(in.Password, user.PasswordHash)
 	if err != nil || !ok {
 		return AuthTokens{}, domain.ErrUnauthorized
+	}
+	if user.TOTPEnabled {
+		if strings.TrimSpace(in.TOTPCode) == "" {
+			mfaToken, mfaErr := s.signMFAToken(user.ID, PrincipalUser)
+			if mfaErr != nil {
+				return AuthTokens{}, mfaErr
+			}
+			return AuthTokens{User: user, MFARequired: true, MFAToken: mfaToken}, nil
+		}
+		valid, nextRec, consumed := s.verifyTOTPOrRecovery(user.TOTPSecretEnc, user.RecoveryHashes, in.TOTPCode)
+		if !valid {
+			return AuthTokens{}, domain.ErrUnauthorized
+		}
+		if consumed {
+			_ = s.repo.UpdateUserTOTP(ctx, user.ID, user.TOTPSecretEnc, true, nextRec)
+		}
 	}
 	return s.issueSessionTokens(ctx, user, in.DeviceID, in.DeviceName, in.Platform)
 }
@@ -254,6 +283,7 @@ type AdminLoginInput struct {
 	Email      string `json:"email"`
 	Username   string `json:"username"`
 	Password   string `json:"password"`
+	TOTPCode   string `json:"totp_code,omitempty"`
 	DeviceID   string `json:"device_id"`
 	DeviceName string `json:"device_name"`
 	IPAddress  string `json:"-"`
@@ -294,6 +324,22 @@ func (s *Service) AdminLogin(ctx context.Context, in AdminLoginInput) (AdminAuth
 	ok, err := crypto.VerifyPassword(in.Password, admin.PasswordHash)
 	if err != nil || !ok {
 		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	if admin.TOTPEnabled {
+		if strings.TrimSpace(in.TOTPCode) == "" {
+			mfaToken, mfaErr := s.signMFAToken(admin.ID, PrincipalAdmin)
+			if mfaErr != nil {
+				return AdminAuthTokens{}, mfaErr
+			}
+			return AdminAuthTokens{Admin: admin, MFARequired: true, MFAToken: mfaToken}, nil
+		}
+		valid, nextRec, consumed := s.verifyTOTPOrRecovery(admin.TOTPSecretEnc, admin.RecoveryHashes, in.TOTPCode)
+		if !valid {
+			return AdminAuthTokens{}, domain.ErrUnauthorized
+		}
+		if consumed {
+			_ = s.repo.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, true, nextRec)
+		}
 	}
 	return s.issueAdminSessionTokens(ctx, admin, in.DeviceID, in.DeviceName, in.IPAddress, in.UserAgent)
 }

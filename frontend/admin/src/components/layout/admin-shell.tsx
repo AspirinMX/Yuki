@@ -41,6 +41,7 @@ import {
   IconUserGroup,
 } from '@arco-design/web-react/icon';
 import { clearUserDirectoryCache } from '@/hooks/use-user-directory';
+import { AdminSecurityDrawer } from '@/components/layout/admin-security-drawer';
 import { authApi } from '@/lib/api/admin';
 import { ApiError, registerUnauthorizedHandler } from '@/lib/api/client';
 import type { AdminAccount } from '@/lib/types/admin';
@@ -82,6 +83,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<AdminAccount | null>(null);
   const [checking, setChecking] = useState(true);
   const [forbidden, setForbidden] = useState(false);
@@ -302,11 +304,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
               droplist={
                 <Menu
                   onClickMenuItem={(key) => {
-                    if (key === 'logout') {
+                    if (key === 'security') {
+                      setSecurityOpen(true);
+                    } else if (key === 'logout') {
                       void handleLogout();
                     }
                   }}
                 >
+                  <Menu.Item key="security">
+                    <IconSafe style={{ marginRight: 8 }} />
+                    账号安全与会话
+                  </Menu.Item>
                   <Menu.Item key="logout">
                     <IconPoweroff style={{ marginRight: 8 }} />
                     退出登录
@@ -334,6 +342,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </Layout.Content>
         </Layout>
       </Layout>
+      <AdminSecurityDrawer
+        visible={securityOpen}
+        admin={currentUser}
+        onClose={() => setSecurityOpen(false)}
+        onAdminUpdated={(patch) =>
+          setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev))
+        }
+      />
     </AdminSessionContext.Provider>
   );
 }

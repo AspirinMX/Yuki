@@ -133,6 +133,7 @@ function RootNavigator() {
       <Stack.Screen name="assistant/[id]/memory" />
       <Stack.Screen name="schedule/editor" options={{ presentation: 'modal' }} />
       <Stack.Screen name="mcp/index" />
+      <Stack.Screen name="security/index" />
     </Stack>
   );
 }

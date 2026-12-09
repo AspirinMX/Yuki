@@ -23,11 +23,18 @@ import { disablePushNotifications } from '@/lib/notifications';
 import { closeUserChatDB } from '@/lib/storage/chat-db';
 import type { User, UserSettings } from '@/lib/types/api';
 
+export interface LoginResult {
+  mfaRequired?: boolean;
+  mfaToken?: string;
+}
+
 interface AuthContextValue {
   ready: boolean;
   user: User | null;
   localDbKey: string | null;
-  login: (identifier: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<LoginResult>;
+  completeMfaLogin: (mfaToken: string, code: string) => Promise<void>;
+  completeOAuthExchange: (code: string) => Promise<LoginResult>;
   register: (input: {
     email: string;
     username: string;
@@ -35,6 +42,12 @@ interface AuthContextValue {
     password: string;
   }) => Promise<void>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<User | null>;
+  deleteAccount: (payload: {
+    password?: string;
+    totp_code?: string;
+    confirmation: 'DELETE';
+  }) => Promise<void>;
   updateProfile: (payload: { display_name?: string; settings?: UserSettings }) => Promise<User>;
 }
 
@@ -49,6 +62,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
   }, [user?.id]);
+
+  const applyAuthenticatedSession = useCallback(async (tokens: {
+    access_token: string;
+    refresh_token: string;
+    expires_at: string;
+    user: User;
+    local_db_key?: string;
+  }) => {
+    await saveAuthSession(tokens);
+    let key = tokens.local_db_key ?? null;
+    if (!key) {
+      const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
+      if (keyRes?.local_db_key) {
+        key = keyRes.local_db_key;
+        await saveLocalDbKey(key);
+      }
+    }
+    setLocalDbKey(key);
+    setUser(tokens.user);
+  }, []);
 
   useEffect(() => {
     registerSessionExpiredHandler(() => {
@@ -104,20 +137,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (identifier: string, password: string) => {
-    const tokens = await yukiApi.login(identifier, password);
-    await saveAuthSession(tokens);
-    let key = tokens.local_db_key ?? null;
-    if (!key) {
-      const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
-      if (keyRes?.local_db_key) {
-        key = keyRes.local_db_key;
-        await saveLocalDbKey(key);
+  const login = useCallback(
+    async (identifier: string, password: string): Promise<LoginResult> => {
+      const tokens = await yukiApi.login(identifier, password);
+      if (tokens.mfa_required && tokens.mfa_token) {
+        return { mfaRequired: true, mfaToken: tokens.mfa_token };
       }
-    }
-    setLocalDbKey(key);
-    setUser(tokens.user);
-  }, []);
+      await applyAuthenticatedSession(tokens);
+      return {};
+    },
+    [applyAuthenticatedSession],
+  );
+
+  const completeMfaLogin = useCallback(
+    async (mfaToken: string, code: string) => {
+      const tokens = await yukiApi.verifyMfa(mfaToken, code);
+      await applyAuthenticatedSession(tokens);
+    },
+    [applyAuthenticatedSession],
+  );
+
+  const completeOAuthExchange = useCallback(
+    async (code: string): Promise<LoginResult> => {
+      const tokens = await yukiApi.exchangeOAuthCode(code);
+      if (tokens.mfa_required && tokens.mfa_token) {
+        return { mfaRequired: true, mfaToken: tokens.mfa_token };
+      }
+      await applyAuthenticatedSession(tokens);
+      return {};
+    },
+    [applyAuthenticatedSession],
+  );
 
   const register = useCallback(
     async (input: {
@@ -127,26 +177,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string;
     }) => {
       const tokens = await yukiApi.register(input);
-      await saveAuthSession(tokens);
-      let key = tokens.local_db_key ?? null;
-      if (!key) {
-        const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
-        if (keyRes?.local_db_key) {
-          key = keyRes.local_db_key;
-          await saveLocalDbKey(key);
-        }
-      }
-      setLocalDbKey(key);
-      setUser(tokens.user);
+      await applyAuthenticatedSession(tokens);
     },
-    [],
+    [applyAuthenticatedSession],
   );
 
   const logout = useCallback(async () => {
     await disablePushNotifications().catch(() => undefined);
     await yukiApi.logout().catch(() => undefined);
-    // Destroy tokens + local_db_key in SecureStore and close SQLite handle,
-    // intentionally keeping the encrypted .db file so re-logging in online unlocks history.
     await closeUserChatDB();
     await clearAuthSession();
     clearMediaUrlCache();
@@ -154,6 +192,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLocalDbKey(null);
     setUser(null);
   }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const fresh = await yukiApi.getMe();
+      setUser(fresh);
+      await saveCachedUser(fresh);
+      return fresh;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const deleteAccount = useCallback(
+    async (payload: { password?: string; totp_code?: string; confirmation: 'DELETE' }) => {
+      await disablePushNotifications().catch(() => undefined);
+      await yukiApi.deleteAccount(payload);
+      await closeUserChatDB();
+      await clearAuthSession();
+      clearMediaUrlCache();
+      clearAvatarUrlCache();
+      setLocalDbKey(null);
+      setUser(null);
+    },
+    [],
+  );
 
   const updateProfile = useCallback(
     async (payload: { display_name?: string; settings?: UserSettings }) => {
@@ -166,8 +229,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ready, user, localDbKey, login, register, logout, updateProfile }),
-    [ready, user, localDbKey, login, register, logout, updateProfile],
+    () => ({
+      ready,
+      user,
+      localDbKey,
+      login,
+      completeMfaLogin,
+      completeOAuthExchange,
+      register,
+      logout,
+      refreshUser,
+      deleteAccount,
+      updateProfile,
+    }),
+    [
+      ready,
+      user,
+      localDbKey,
+      login,
+      completeMfaLogin,
+      completeOAuthExchange,
+      register,
+      logout,
+      refreshUser,
+      deleteAccount,
+      updateProfile,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

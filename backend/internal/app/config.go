@@ -32,6 +32,18 @@ type Config struct {
 	BootstrapAdminUsername string
 	BootstrapAdminPassword string
 
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string
+
+	OAuthCallbackBaseURL string
+	OAuthGitHubClientID  string
+	OAuthGitHubSecret    string
+	OAuthLinuxDoClientID string
+	OAuthLinuxDoSecret   string
+
 	// PostgreSQL
 	DatabaseURL string
 
@@ -175,6 +187,18 @@ func LoadConfig() (Config, error) {
 		BootstrapAdminEmail:    envString("BOOTSTRAP_ADMIN_EMAIL", "admin@yuki.local"),
 		BootstrapAdminUsername: envString("BOOTSTRAP_ADMIN_USERNAME", "admin"),
 		BootstrapAdminPassword: envString("BOOTSTRAP_ADMIN_PASSWORD", "changeme123456"),
+
+		SMTPHost:     envString("SMTP_HOST", ""),
+		SMTPPort:     envInt("SMTP_PORT", 587),
+		SMTPUsername: envString("SMTP_USERNAME", ""),
+		SMTPPassword: envString("SMTP_PASSWORD", ""),
+		SMTPFrom:     envString("SMTP_FROM", "Yuki <no-reply@yuki.local>"),
+
+		OAuthCallbackBaseURL: envString("OAUTH_CALLBACK_BASE_URL", envString("DESKTOP_VIEWER_BASE_URL", "http://localhost:8080")),
+		OAuthGitHubClientID:  envString("OAUTH_GITHUB_CLIENT_ID", ""),
+		OAuthGitHubSecret:    envString("OAUTH_GITHUB_CLIENT_SECRET", ""),
+		OAuthLinuxDoClientID: envString("OAUTH_LINUXDO_CLIENT_ID", ""),
+		OAuthLinuxDoSecret:   envString("OAUTH_LINUXDO_CLIENT_SECRET", ""),
 
 		DatabaseURL: envString("DATABASE_URL", "postgres://yuki:yukipassword@localhost:5432/yuki?sslmode=disable"),
 

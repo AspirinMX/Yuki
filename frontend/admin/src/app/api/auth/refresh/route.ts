@@ -44,10 +44,16 @@ export async function POST() {
     }
 
     const tokens = (await upstream.json()) as AdminAuthTokens;
-    if (!tokens.access_token || !tokens.refresh_token || !tokens.admin) return sessionError(502);
+    if (!tokens.access_token || !tokens.refresh_token || !tokens.expires_at || !tokens.admin) {
+      return sessionError(502);
+    }
 
     const response = new NextResponse(null, { status: 204 });
-    setAuthCookies(response, tokens);
+    setAuthCookies(response, {
+      access_token: tokens.access_token,
+      refresh_token: tokens.refresh_token,
+      expires_at: tokens.expires_at,
+    });
     return response;
   } catch {
     return sessionError(502);

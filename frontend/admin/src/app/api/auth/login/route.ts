@@ -55,11 +55,21 @@ export async function POST(request: Request) {
   }
 
   const tokens = (await upstream.json()) as AdminAuthTokens;
-  if (!tokens.access_token || !tokens.admin) {
+  if (tokens.mfa_required && tokens.mfa_token) {
+    return NextResponse.json(
+      { mfa_required: true, mfa_token: tokens.mfa_token, user: tokens.admin },
+      { status: 200 },
+    );
+  }
+  if (!tokens.access_token || !tokens.refresh_token || !tokens.expires_at || !tokens.admin) {
     return NextResponse.json({ message: '管理员登录响应异常' }, { status: 502 });
   }
 
   const res = NextResponse.json({ user: tokens.admin }, { status: 200 });
-  setAuthCookies(res, tokens);
+  setAuthCookies(res, {
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token,
+    expires_at: tokens.expires_at,
+  });
   return res;
 }

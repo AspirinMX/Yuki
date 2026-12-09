@@ -23,9 +23,41 @@ export interface User {
   display_name: string;
   avatar_asset_id?: string | null;
   status: string;
+  has_password?: boolean;
+  email_verified?: boolean;
+  email_verified_at?: string | null;
+  totp_enabled?: boolean;
   settings?: UserSettings;
   created_at: string;
   updated_at: string;
+}
+
+export interface UserSessionItem {
+  id: string;
+  user_id: string;
+  device_id: string;
+  device_name: string;
+  platform: string;
+  expires_at: string;
+  last_seen_at: string;
+  created_at: string;
+  is_current?: boolean;
+}
+
+export interface OAuthIdentity {
+  id: string;
+  user_id: string;
+  provider: 'github' | 'linuxdo' | string;
+  provider_user_id: string;
+  provider_username: string;
+  provider_email?: string;
+  avatar_url?: string;
+  created_at: string;
+}
+
+export interface TOTPSetupResult {
+  secret: string;
+  otpauth_uri: string;
 }
 
 export interface CreditAccount {
@@ -45,6 +77,8 @@ export interface AuthTokens {
   expires_at: string;
   user: User;
   local_db_key?: string;
+  mfa_required?: boolean;
+  mfa_token?: string;
 }
 
 export interface ModelConfig {

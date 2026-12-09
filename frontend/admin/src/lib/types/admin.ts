@@ -41,8 +41,27 @@ export interface AdminAccount {
   display_name: string;
   role: AdminRole;
   status: UserStatus;
+  totp_enabled?: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdminSessionItem {
+  id: string;
+  admin_id: string;
+  device_id: string;
+  device_name: string;
+  ip_address?: string;
+  user_agent?: string;
+  expires_at: string;
+  last_seen_at: string;
+  created_at: string;
+  is_current?: boolean;
+}
+
+export interface TOTPSetupResult {
+  secret: string;
+  otpauth_uri: string;
 }
 
 export interface AuthTokens {
@@ -53,10 +72,12 @@ export interface AuthTokens {
 }
 
 export interface AdminAuthTokens {
-  access_token: string;
-  refresh_token: string;
-  expires_at: string;
+  access_token?: string;
+  refresh_token?: string;
+  expires_at?: string;
   admin: AdminAccount;
+  mfa_required?: boolean;
+  mfa_token?: string;
 }
 
 export interface AdminOverview {

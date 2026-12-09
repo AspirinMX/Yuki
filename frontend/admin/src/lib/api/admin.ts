@@ -4,6 +4,7 @@ import type {
   AdminDesktop,
   AdminOverview,
   AdminRole,
+  AdminSessionItem,
   AgentRun,
   AssistantTemplate,
   AssistantTemplateInput,
@@ -22,6 +23,7 @@ import type {
   SystemSettingsMap,
   TestProviderResult,
   ToolCallRecord,
+  TOTPSetupResult,
   UpdateModelPayload,
   UpdateProviderPayload,
   User,
@@ -30,7 +32,13 @@ import type {
 
 export const authApi = {
   login: (identifier: string, password: string) =>
-    changeSession<{ user: AdminAccount }>('/api/auth/login', { identifier, password }),
+    changeSession<{ user: AdminAccount; mfa_required?: boolean; mfa_token?: string }>(
+      '/api/auth/login',
+      { identifier, password },
+    ),
+
+  verifyMfa: (mfaToken: string, code: string) =>
+    changeSession<{ user: AdminAccount }>('/api/auth/mfa', { mfa_token: mfaToken, code }),
 
   logout: () =>
     changeSession<{ ok: boolean }>('/api/auth/logout'),
@@ -70,6 +78,31 @@ export const adminApi = {
     id: string,
     payload: { display_name?: string; role?: AdminRole; status?: UserStatus },
   ) => adminRequest<AdminAccount>(`/admin/admins/${id}`, { method: 'PATCH', body: payload }),
+
+  changeMyPassword: (currentPassword: string, newPassword: string) =>
+    adminRequest<void>('/admin/me/password', {
+      method: 'POST',
+      body: { current_password: currentPassword, new_password: newPassword },
+    }),
+
+  setupMyTotp: () => adminRequest<TOTPSetupResult>('/admin/me/totp/setup', { method: 'POST' }),
+
+  enableMyTotp: (code: string) =>
+    adminRequest<{ recovery_codes: string[] }>('/admin/me/totp/enable', {
+      method: 'POST',
+      body: { code },
+    }),
+
+  disableMyTotp: (password: string, code: string) =>
+    adminRequest<void>('/admin/me/totp/disable', {
+      method: 'POST',
+      body: { password, code },
+    }),
+
+  listMySessions: () => adminRequest<{ items: AdminSessionItem[] }>('/admin/me/sessions'),
+
+  revokeMySession: (sessionId: string) =>
+    adminRequest<void>(`/admin/me/sessions/${sessionId}`, { method: 'DELETE' }),
 
   listCreditAccounts: (params?: { q?: string; limit?: number; offset?: number }) =>
     adminRequest<{ items: CreditAccount[]; total: number }>('/admin/credits/accounts', {
