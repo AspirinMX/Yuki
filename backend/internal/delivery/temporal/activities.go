@@ -61,6 +61,16 @@ func (a *Activities) SweepDesktopsActivity(ctx context.Context) error {
 	if a.Desktop == nil || a.Credit == nil {
 		return nil
 	}
+	// E2B auto-pauses without a webhook. Reconcile open segments first so the
+	// billing sweep does not charge time after an auto-pause.
+	if segments, err := a.Credit.ListOpenSandboxSegments(ctx, 25); err == nil {
+		for _, seg := range segments {
+			inst, statusErr := a.Desktop.GetStatus(ctx, seg.UserID, seg.AssistantID)
+			if statusErr == nil && inst.Status == desktop.StatusPaused {
+				_ = a.Credit.CloseSandboxUsage(ctx, seg.SandboxID, time.Now().UTC())
+			}
+		}
+	}
 	_, _, err := a.Credit.SweepSandbox(ctx, 25, func(ctx context.Context, userID, assistantID uuid.UUID) error {
 		_, pauseErr := a.Desktop.Pause(ctx, userID, assistantID)
 		return pauseErr
