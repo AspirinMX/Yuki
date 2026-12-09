@@ -323,7 +323,8 @@ services:
     env_file: .env
     environment:
       JS_WORKER_ADDR: 0.0.0.0:8090
-    network_mode: bridge
+    networks:
+      - js-worker
     ports:
       - "127.0.0.1:8090:8090"
     restart: unless-stopped
@@ -350,6 +351,10 @@ services:
       yuki-api:
         condition: service_started
     restart: unless-stopped
+
+networks:
+  js-worker:
+    internal: true
 
 volumes:
   postgres-data:

@@ -104,7 +104,7 @@ LLM (OpenAI-compatible) and web search (Tavily) keys are optional in `.env`—yo
 docker compose --profile app up -d
 ```
 
-This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working and CubeSandbox stays reachable.
+This starts the shared services, pulls the prebuilt backend and Admin Console images from GHCR, and runs the one-shot migration. `yuki-migrate` seeds the initial admin and exits; the remaining services start after it completes. The Admin Console is served on `http://localhost:3000`. All application containers use host networking (Linux), so the `localhost` URLs in `.env` keep working.
 
 To build the images from source instead of pulling them:
 
