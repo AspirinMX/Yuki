@@ -187,7 +187,7 @@ func TestProviderEncryptionMaskingAndResolution(t *testing.T) {
 	require.Equal(t, "sk-••••9876", p1Updated.APIKeyHint)
 
 	// 3. Register Astra chat model & embedding model under p1; enforce Astra limits & 6-level effort.
-	tooBig := 300_000
+	tooBig := 1_100_000
 	_, err = svc.CreateModel(ctx, provider.CreateModelInput{
 		ProviderID:     p1.ID,
 		ModelID:        domain.DefaultModelName,
@@ -195,7 +195,7 @@ func TestProviderEncryptionMaskingAndResolution(t *testing.T) {
 		ModelType:      provider.ModelTypeChat,
 		MaxInputTokens: &tooBig,
 	})
-	require.Error(t, err, "gpt-6.2-astra must reject > 272k input tokens")
+	require.Error(t, err, "gpt-6.2-astra must reject > 1M input tokens")
 
 	_, err = svc.CreateModel(ctx, provider.CreateModelInput{
 		ProviderID:             p1.ID,

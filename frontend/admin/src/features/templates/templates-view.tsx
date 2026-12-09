@@ -64,7 +64,7 @@ const DEFAULT_FORM_VALUES: TemplateFormValues = {
   system_prompt: '',
   default_model_name: 'gpt-6.2-astra',
   reasoning_effort: 'medium',
-  max_input_tokens: 272000,
+  max_input_tokens: 1000000,
   max_output_tokens: 128000,
   compact_percent: 80,
   soft_step_warn: 500,
@@ -151,7 +151,7 @@ export function TemplatesView() {
       system_prompt: tpl.system_prompt ?? '',
       default_model_name: tpl.default_model_name || 'gpt-6.2-astra',
       reasoning_effort: mc?.reasoning_effort || 'medium',
-      max_input_tokens: mc?.max_input_tokens || 272000,
+      max_input_tokens: mc?.max_input_tokens || 1000000,
       max_output_tokens: mc?.max_output_tokens || 128000,
       compact_percent: Math.round((mc?.compact_ratio ?? 0.8) * 100),
       soft_step_warn: mc?.soft_step_warn || 500,
@@ -408,9 +408,9 @@ export function TemplatesView() {
               <Form.Item
                 label="最大输入长度"
                 field="max_input_tokens"
-                rules={[{ required: true, type: 'number', min: 1, max: 272000, message: '范围 1~272000' }]}
+                rules={[{ required: true, type: 'number', min: 1, max: 1000000, message: '范围 1~1,000,000' }]}
               >
-                <InputNumber min={1} max={272000} suffix="tokens" style={{ width: '100%' }} />
+                <InputNumber min={1} max={1000000} suffix="tokens" style={{ width: '100%' }} />
               </Form.Item>
             </Col>
             <Col span={8}>

@@ -312,7 +312,7 @@ export function ProvidersView() {
       model_id: '',
       display_name: '',
       model_type: 'chat',
-      max_input_tokens: 272000,
+      max_input_tokens: 1000000,
       max_output_tokens: 128000,
       embedding_dimensions: 512,
       supports_reasoning: true,

@@ -13,7 +13,7 @@ func TestLoadConfigDefaultsAndValidation(t *testing.T) {
 	cfg, err := app.LoadConfig()
 	require.NoError(t, err)
 	require.Equal(t, "gpt-6.2-astra", cfg.OpenAIDefaultModel)
-	require.Equal(t, 272_000, cfg.OpenAIMaxInputTokens)
+	require.Equal(t, 1_000_000, cfg.OpenAIMaxInputTokens)
 	require.Equal(t, 128_000, cfg.OpenAIMaxOutputTokens)
 	require.InDelta(t, 0.80, cfg.OpenAICompactRatio, 1e-9)
 	require.Equal(t, domain.ReasoningMedium, cfg.OpenAIReasoningEffort)

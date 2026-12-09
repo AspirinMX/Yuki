@@ -22,7 +22,7 @@ Preserve:
 Keep the summary structured, dense, and factual. Do not invent facts.`
 
 // ShouldCompact evaluates Platform Invariant #1:
-// trigger self-sent synchronous Compact at 80% of max input tokens (default 272,000 * 0.80 = 217,600).
+// trigger self-sent synchronous Compact at 80% of max input tokens (default 1,000,000 * 0.80 = 800,000).
 func ShouldCompact(estimatedTokens, maxInputTokens int, compactRatio float64) bool {
 	threshold := domain.CompactThresholdTokens(maxInputTokens, compactRatio)
 	return estimatedTokens >= threshold

@@ -198,7 +198,7 @@ type StepResult struct {
 // ExecuteStep runs all 6 steps of one Codex-style Agent Loop iteration:
 //  1. Assemble Context (L0 + encrypted reasoning verbatim + Base64 media hydration)
 //  2. Build & Inject <system-reminder> (time, due schedules, new user messages, working memory delta, 500-step warn)
-//  3. Check 80% Compact Threshold (217.6k default) and run self-sent synchronous Compact if needed
+//  3. Check 80% Compact Threshold (800k default) and run self-sent synchronous Compact if needed
 //  4. Request Upstream OpenAI Responses API (HTTP POST SSE, store=false, encrypted_content included)
 //  5. Stream Response & Concurrently Execute Tools (non-streaming atomic send_message; high-risk via Review Agent)
 //  6. Persist system_reminders, tool_calls, context_items, and usage stats atomically

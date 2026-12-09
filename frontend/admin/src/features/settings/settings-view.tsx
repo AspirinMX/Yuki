@@ -50,7 +50,7 @@ const DEFAULT_VALUES: SettingsFormValues = {
   compact_model: 'gpt-6.2-astra',
   compact_reasoning_effort: 'low',
   embedding_model: 'text-embedding-3-small',
-  max_input_tokens: 272000,
+  max_input_tokens: 1000000,
   max_output_tokens: 128000,
   compact_percent: 80,
   soft_step_warn: 500,
@@ -383,9 +383,9 @@ export function SettingsView() {
                   <Form.Item
                     label="单次最大输入长度"
                     field="max_input_tokens"
-                    rules={[{ required: true, type: 'number', min: 1, max: 272000, message: '范围 1 至 272,000' }]}
+                    rules={[{ required: true, type: 'number', min: 1, max: 1000000, message: '范围 1 至 1,000,000' }]}
                   >
-                    <InputNumber min={1} max={272000} suffix="tokens" style={{ width: '100%' }} />
+                    <InputNumber min={1} max={1000000} suffix="tokens" style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
                 <Col xs={24} md={8}>

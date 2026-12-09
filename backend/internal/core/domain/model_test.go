@@ -21,11 +21,11 @@ func TestReasoningEffortEnum(t *testing.T) {
 }
 
 func TestAstraModelLimitsAndCompactThreshold(t *testing.T) {
-	require.Equal(t, 272_000, domain.AstraMaxInputTokens)
+	require.Equal(t, 1_000_000, domain.AstraMaxInputTokens)
 	require.Equal(t, 128_000, domain.AstraMaxOutputTokens)
-	require.Equal(t, 217_600, domain.CompactThresholdTokens(domain.AstraMaxInputTokens, domain.DefaultCompactRatio))
+	require.Equal(t, 800_000, domain.CompactThresholdTokens(domain.AstraMaxInputTokens, domain.DefaultCompactRatio))
 
-	require.NoError(t, domain.ValidateModelLimits(272_000, 128_000, 0.80))
-	require.Error(t, domain.ValidateModelLimits(300_000, 128_000, 0.80))
-	require.Error(t, domain.ValidateModelLimits(272_000, 200_000, 0.80))
+	require.NoError(t, domain.ValidateModelLimits(1_000_000, 128_000, 0.80))
+	require.Error(t, domain.ValidateModelLimits(1_100_000, 128_000, 0.80))
+	require.Error(t, domain.ValidateModelLimits(1_000_000, 200_000, 0.80))
 }

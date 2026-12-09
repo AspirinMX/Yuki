@@ -35,7 +35,7 @@ export function translateApiError(status: number, payload?: BackendErrorPayload 
     return '思考深度不在允许的 6 档范围内';
   }
   if (raw.includes('max_input_tokens')) {
-    return '单次最大输入长度超出平台限制（最高 272,000）';
+    return '单次最大输入长度超出平台限制（最高 1,000,000）';
   }
   if (raw.includes('max_output_tokens')) {
     return '单次最大输出长度超出平台限制（最高 128,000）';

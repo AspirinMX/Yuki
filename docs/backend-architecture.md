@@ -25,7 +25,7 @@
 
 | # | 强约束项 | 明确规范 |
 | :--- | :--- | :--- |
-| **1** | **模型容量规格** | `gpt-6.2-astra` 最大输入 **272k tokens（272,000）**，最大输出 **128k tokens（128,000）**；默认 **80% Compact 阈值 = 217,600 tokens** |
+| **1** | **模型容量规格** | `gpt-6.2-astra` 最大输入 **1M tokens（1,000,000）**，最大输出 **128k tokens（128,000）**；默认 **80% Compact 阈值 = 800,000 tokens** |
 | **2** | **推理强度枚举** | OpenAI 全系列模型统一支持 6 档：`none` · `low` · `medium` · `high` · `xhigh` · `max` |
 | **3** | **多模态输入编码** | 从 RustFS 读取图片并生成视觉副本，以 **Base64 Data URI**（`data:image/jpeg;base64,...`）作为 `input_image` 送入上游。其他附件提供 `asset_id` 供沙箱导入原件 |
 | **4** | **禁止使用的上游特性** | **禁止调用** OpenAI 专有 `compact` 端点（Compact 由后端自主发普通 Responses 请求完成）；**禁止使用** 上游 WebSocket 模式（仅走标准 HTTP POST + SSE `stream: true`）；**禁止使用** `previous_response_id`（始终 `store: false` + 显式 `input` + `prompt_cache_key`） |
@@ -100,7 +100,7 @@ yuki/
     ├── pkg/                         # 零业务依赖通用基础包（id UUIDv7 / pagination / tokens / redact）
     └── internal/
         ├── app/                     # 【装配层】配置解析、校验与 API/Worker 依赖接线
-        │   ├── config.go            # 含 272k/128k、6 档推理强度枚举校验
+        │   ├── config.go            # 含 1M/128k、6 档推理强度枚举校验
         │   ├── wire_api.go
         │   └── wire_worker.go
         │
@@ -121,7 +121,7 @@ yuki/
         │       ├── loop.go          # 循环状态机、500 步软提醒与硬停兜底
         │       ├── context.go       # Step 1: 组装发给模型的上下文列表（含加密思维链全量回传 + Base64 水合）
         │       ├── reminder.go      # Step 2: <system-reminder> 构建与入库实体
-        │       ├── compact.go       # Step 3: 80%（217.6k）阈值检测 + 自研 Responses API Compact
+        │       ├── compact.go       # Step 3: 80%（800k）阈值检测 + 自研 Responses API Compact
         │       ├── runner.go        # Step 4-5: HTTP SSE 消费 + 并发流式工具执行
         │       ├── persist.go       # Step 6: 事务落库 system_reminders / tool_calls / context_items
         │       ├── reviewer.go      # Review Agent（高风险工具自动审核）
@@ -166,7 +166,7 @@ flowchart TD
     subgraph Loop["Codex-Style Agent Loop (单次循环)"]
         S1["1. 组装上下文 (core/agent/context.go)\n不可变 instructions + Epoch Summary + context_items\n(无条件回传加密思维链 + 媒体 Base64 水合)"]
         S2["2. 注入提示词 (Build system-reminder)\n时间 / 到期定时任务 / 新到用户消息 / working 增量变更 / 超 500 步提醒"]
-        S3{"3. 上下文 >= 272k * 80% (217.6k)?"}
+        S3{"3. 上下文 >= 1M * 80% (800k)?"}
         S3C["3a. 自研同步 Compact（live prompt 交接）\n发普通 Responses 请求生成新 Epoch Summary\n保留近期完整轮次 + 锚定工作记忆基线\n(≠ L3 summary；L3 由独立 worker 异步生成)"]
         S4["4. 请求上游 LLM\nPOST /v1/responses (HTTP SSE, store=false,\ninclude=reasoning.encrypted_content, prompt_cache_key)"]
         S5["5. 流式响应 & 流式并发执行工具\n上游走 SSE 保持状态灯与心跳; 收到完整 function_call 立即并发执行\n(send_message 非流式原子发完整气泡; 高风险先过 Review Agent)"]
@@ -195,7 +195,7 @@ flowchart TD
 2. **Step 2：注入提示词 `<system-reminder>` (`core/agent/reminder.go`)**
    - 按需汇总：当前时间与用户时区、到期定时任务、运行中新到用户消息、`memory/working` 未见增量变更（`rev > last_injected_working_rev` 且过滤本 Agent 上步自行写入防回声）、以及超过 **500 步**（可配置）时的策略切换/坦诚认输提醒。
 3. **Step 3：80% 阈值判定与自研同步 Compact (`core/agent/compact.go`)**
-   - 唯一容量硬约束：当估算输入 Token 达到 `272,000 * 0.80 = 217,600`（可配置）时，**不调用 OpenAI 专有 compact 端点**，自主发一次常规 `POST /v1/responses` 请求总结较早轮次（保留最近 `K` 轮完整交互及配对 `function_call`/`function_call_output`/`reasoning`），写入新 `context_checkpoints(epoch + 1)` 并锚定当前工作记忆基线，然后重新组装上下文。
+   - 唯一容量硬约束：当估算输入 Token 达到 `1,000,000 * 0.80 = 800,000`（可配置）时，**不调用 OpenAI 专有 compact 端点**，自主发一次常规 `POST /v1/responses` 请求总结较早轮次（保留最近 `K` 轮完整交互及配对 `function_call`/`function_call_output`/`reasoning`），写入新 `context_checkpoints(epoch + 1)` 并锚定当前工作记忆基线，然后重新组装上下文。
    - **Compact ≠ L3 Summary**：Compact 是同步的 live prompt 交接单，允许丢弃已完成过程细节（但保留约束、决策、完成态影响）；L3 Summary 是独立 worker 在 epoch 关闭后异步生成的「这个 epoch 干了什么」工作日志，必须从原始 `context_items` 读取（含可读的 `reasoning.summary`），不得从 compact summary 派生。
 4. **Step 4 & Step 5：请求上游 LLM + 流式响应与并发流式工具执行 (`core/agent/runner.go`)**
    - 严格通过 `adapter/openai` 发起 **HTTP POST + SSE**（`store: false`，禁用上游 WS 与 `previous_response_id`，`max_output_tokens <= 128000`，`reasoning.effort` 校验 6 档枚举：`none|low|medium|high|xhigh|max`，携带 `include: ["reasoning.encrypted_content"]` 与 `prompt_cache_key`）。
@@ -296,7 +296,7 @@ flowchart LR
 | 模型 | compact model | 独立 summary model（低 reasoning） |
 
 - 两者独立 prompt、独立表、独立触发；Summary Worker 不读 compact summary。
-- 大 epoch（如 272k tokens）用 map-reduce：先按 token 切段生成 partial work log，再合并成一条 epoch summary。
+- 大 epoch（如 1M tokens）用 map-reduce：先按 token 切段生成 partial work log，再合并成一条 epoch summary。
 - Summary 使用对话主语言；ES 按 `lang` 选择对应 analyzer。
 - 不引入 segment：epoch 是唯一记忆边界；`context_summary_chunks` 只是 summary 的切片，不是独立记忆单元。
 
@@ -367,7 +367,7 @@ CREATE TABLE assistants (
     system_prompt       TEXT NOT NULL,
     model_name          TEXT NOT NULL DEFAULT 'gpt-6.2-astra',
     model_config        JSONB NOT NULL DEFAULT '{
-        "max_input_tokens": 272000,
+        "max_input_tokens": 1000000,
         "max_output_tokens": 128000,
         "compact_ratio": 0.8,
         "reasoning_effort": "medium",
@@ -649,8 +649,8 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 | **认证与设备** | `POST /auth/register` · `/auth/login` · `/auth/refresh` · `/auth/logout` | 注册必填 `invite_code` 原子核销；JWT + Refresh 轮换 |
 | **WS 票据与推送** | `POST /auth/ws-ticket` · `PUT /devices/{device_id}/push-token` | 30 秒一次性 WS 握手票据；绑定 Expo Push Token |
 | **多端同步** | `GET /sync/bootstrap` · `GET /sync/delta` | 首屏全助手加载与按 `seq` 增量补齐 |
-| **助手管理** | `GET/POST /assistants` · `GET/PATCH/DELETE /assistants/{id}` · `GET /assistant-templates` | 助手配置（6 档 `reasoning_effort`、272k/80% 阈值、Tavily/MCP 开关） |
-| **上下文窗口** | `GET /assistants/{id}/context` · `POST .../context/compact` · `POST .../context/reset` | 查看当前 Token 占比（对照 217.6k 阈值）与 Cache 命中率 / 手动 Compact / 上下文分割线 |
+| **助手管理** | `GET/POST /assistants` · `GET/PATCH/DELETE /assistants/{id}` · `GET /assistant-templates` | 助手配置（6 档 `reasoning_effort`、1M/80% 阈值、Tavily/MCP 开关） |
+| **上下文窗口** | `GET /assistants/{id}/context` · `POST .../context/compact` · `POST .../context/reset` | 查看当前 Token 占比（对照 800k 阈值）与 Cache 命中率 / 手动 Compact / 上下文分割线 |
 | **消息时间线** | `GET/POST /assistants/{id}/messages` · `POST /assistants/{id}/read` | 双向游标分页；发送多模态消息（幂等）；上报已读水位 |
 | **运行与调试** | `GET /assistants/{id}/runs` · `GET /runs/{run_id}` · `GET /runs/{run_id}/trace` · `POST /runs/{run_id}/cancel` | 查看步数、完整 `tool_calls` 与 `system_reminders` 明细、审核记录；取消运行 |
 | **工作记忆** | `GET /assistants/{id}/working-memory` · `POST/PATCH/DELETE .../sections/{sid}` · `POST/PATCH/DELETE .../entries/{eid}` · `GET .../changelog` | 分段+条目树形读写与增量变更审计 |
@@ -668,7 +668,7 @@ V1 提供基于邀请码的多用户准入，计费账本不在 V1 范围内。
 | `GET / PATCH` | `/admin/users` · `/admin/users/{id}` | 用户查询、启停封禁、角色管理 |
 | `GET / POST / PATCH / DELETE` | `/admin/assistant-templates` | 预置助手模板管理 |
 | `GET` | `/admin/runs` · `/admin/runs/{id}/trace` · `/admin/tool-calls` | 运行诊断（含超步数/硬停筛选）、工具调用与审核 Agent 审计、`system_reminders` 检视 |
-| `GET / PATCH` | `/admin/settings` | 全局配置（模型、6 档推理强度、272k/128k 与 80% 压缩比例、500+50 步数策略、Review/Curator 模型） |
+| `GET / PATCH` | `/admin/settings` | 全局配置（模型、6 档推理强度、1M/128k 与 80% 压缩比例、500+50 步数策略、Review/Curator 模型） |
 
 ### 6.3 客户端 WebSocket 协议（`GET /api/v1/ws?ticket=...`）
 

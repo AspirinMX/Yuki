@@ -6,13 +6,13 @@ const (
 	// DefaultModelName is the default OpenAI Responses API model for Yuki.
 	DefaultModelName = "gpt-6.2-astra"
 
-	// AstraMaxInputTokens is the hard input token ceiling for gpt-6.2-astra (272k).
-	AstraMaxInputTokens = 272_000
+	// AstraMaxInputTokens is the hard input token ceiling for gpt-6.2-astra (1M).
+	AstraMaxInputTokens = 1_000_000
 
 	// AstraMaxOutputTokens is the hard output token ceiling for gpt-6.2-astra (128k).
 	AstraMaxOutputTokens = 128_000
 
-	// DefaultCompactRatio triggers self-sent synchronous Compact at 80% of max input (217,600 tokens).
+	// DefaultCompactRatio triggers self-sent synchronous Compact at 80% of max input (800,000 tokens).
 	DefaultCompactRatio = 0.80
 
 	// DefaultSoftStepWarn injects a <system-reminder> warning after 500 consecutive loop steps.
