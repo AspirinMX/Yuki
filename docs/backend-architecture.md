@@ -88,7 +88,8 @@ yuki/
 │   │   └── ws-events.yaml           # Client WebSocket 事件协议
 │   ├── admin/frontend-guidelines.md # 管理后台设计规范
 │   ├── app/design-and-guidelines.md # 客户端产品与设计规范
-│   └── sandbox-setup.md             # 沙箱与服务器部署说明
+│   ├── e2b-sandbox-rearchitecture.md # E2B 桌面沙箱重构计划
+│   └── sandbox-setup.md             # 旧 CubeSandbox 部署说明（已废弃）
 └── backend/
     ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/

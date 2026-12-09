@@ -1,5 +1,7 @@
 # 沙箱与服务器部署说明
 
+> **已废弃**：CubeSandbox 将被 E2B 取代。新的架构与迁移计划见 [e2b-sandbox-rearchitecture.md](e2b-sandbox-rearchitecture.md)。本文仅作 CubeSandbox 拆除前的历史部署参考。
+
 本文记录从一台全新的 Ubuntu 云主机开始，部署 Yuki、CubeSandbox、Yuki 沙箱模板、Nginx 反向代理和防火墙的完整流程，以及实际踩过的问题。
 
 > [!NOTE]
