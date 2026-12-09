@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
-import type { Assistant, Message } from '@/lib/types/api';
+import type { Assistant, Message, MessagePart } from '@/lib/types/api';
+import type { OutboxRecord } from '@/lib/chat-outbox';
 
 const LEGACY_CACHE_PREFIX = 'yuki_chat_cache_v1:';
 const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
@@ -11,6 +12,7 @@ export const DEFAULT_LOCAL_PAGE_SIZE = 40;
 export interface HydratedChatDB {
   assistants: Assistant[];
   messagesByAssistant: Record<string, Message[]>;
+  outbox: OutboxRecord[];
 }
 
 let activeDb: SQLite.SQLiteDatabase | null = null;
@@ -105,6 +107,19 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       key TEXT PRIMARY KEY NOT NULL,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS outbox_messages (
+      client_msg_id TEXT PRIMARY KEY NOT NULL,
+      assistant_id TEXT NOT NULL,
+      content_text TEXT NOT NULL,
+      parts_json TEXT NOT NULL,
+      reply_to_seq INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending',
+      retryable INTEGER NOT NULL DEFAULT 1,
+      error_text TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_outbox_created
+      ON outbox_messages (created_at ASC);
   `);
 }
 
@@ -202,7 +217,7 @@ export function hydrateChatDB(
     try {
       const db = await ensureOpenInternal(userId, hexKey);
       if (!db) {
-        return { assistants: [], messagesByAssistant: {} };
+        return { assistants: [], messagesByAssistant: {}, outbox: [] };
       }
 
       const assistantRows = await db.getAllAsync<{ payload_json: string }>(
@@ -243,9 +258,46 @@ export function hydrateChatDB(
         }
       }
 
-      return { assistants, messagesByAssistant };
+      const outboxRows = await db.getAllAsync<{
+        client_msg_id: string;
+        assistant_id: string;
+        content_text: string;
+        parts_json: string;
+        reply_to_seq: number | null;
+        status: string;
+        retryable: number;
+        error_text: string | null;
+        created_at: string;
+      }>(
+        'SELECT client_msg_id, assistant_id, content_text, parts_json, reply_to_seq, status, retryable, error_text, created_at FROM outbox_messages ORDER BY created_at ASC',
+      );
+      const outbox: OutboxRecord[] = [];
+      for (const row of outboxRows) {
+        let parts: MessagePart[] = [];
+        try {
+          const parsedParts = JSON.parse(row.parts_json);
+          if (Array.isArray(parsedParts)) {
+            parts = parsedParts as MessagePart[];
+          }
+        } catch {
+          parts = [];
+        }
+        outbox.push({
+          client_msg_id: row.client_msg_id,
+          assistant_id: row.assistant_id,
+          content_text: row.content_text,
+          parts,
+          reply_to_seq: row.reply_to_seq,
+          status: row.status === 'failed' ? 'failed' : 'pending',
+          retryable: row.retryable !== 0,
+          error_text: row.error_text,
+          created_at: row.created_at,
+        });
+      }
+
+      return { assistants, messagesByAssistant, outbox };
     } catch {
-      return { assistants: [], messagesByAssistant: {} };
+      return { assistants: [], messagesByAssistant: {}, outbox: [] };
     }
   });
 }
@@ -263,6 +315,7 @@ export function saveAssistantsToDB(userId: string, assistants: Assistant[]): Pro
           if (!nextIds.has(row.id)) {
             await db.runAsync('DELETE FROM assistants WHERE id = ?', [row.id]);
             await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [row.id]);
+            await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [row.id]);
           }
         }
         for (const item of clean) {
@@ -368,10 +421,68 @@ export function deleteAssistantFromDB(userId: string, assistantId: string): Prom
     try {
       await db.withTransactionAsync(async () => {
         await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [assistantId]);
+        await db.runAsync('DELETE FROM outbox_messages WHERE assistant_id = ?', [assistantId]);
         await db.runAsync('DELETE FROM assistants WHERE id = ?', [assistantId]);
       });
     } catch {
       // ignore delete failures
+    }
+  });
+}
+
+export function saveOutboxMessageToDB(userId: string, record: OutboxRecord): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !record.client_msg_id) return;
+    try {
+      await activeDb.runAsync(
+        `INSERT OR REPLACE INTO outbox_messages
+          (client_msg_id, assistant_id, content_text, parts_json, reply_to_seq, status, retryable, error_text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.client_msg_id,
+          record.assistant_id,
+          record.content_text,
+          JSON.stringify(record.parts ?? []),
+          record.reply_to_seq ?? null,
+          record.status,
+          record.retryable ? 1 : 0,
+          record.error_text ?? null,
+          record.created_at,
+        ],
+      );
+    } catch {
+      // ignore outbox write failures
+    }
+  });
+}
+
+export function updateOutboxStatusInDB(
+  userId: string,
+  clientMsgId: string,
+  status: 'pending' | 'failed',
+  retryable: boolean,
+  errorText?: string | null,
+): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !clientMsgId) return;
+    try {
+      await activeDb.runAsync(
+        'UPDATE outbox_messages SET status = ?, retryable = ?, error_text = ? WHERE client_msg_id = ?',
+        [status, retryable ? 1 : 0, errorText ?? null, clientMsgId],
+      );
+    } catch {
+      // ignore outbox update failures
+    }
+  });
+}
+
+export function deleteOutboxMessageFromDB(userId: string, clientMsgId: string): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !clientMsgId) return;
+    try {
+      await activeDb.runAsync('DELETE FROM outbox_messages WHERE client_msg_id = ?', [clientMsgId]);
+    } catch {
+      // ignore outbox delete failures
     }
   });
 }

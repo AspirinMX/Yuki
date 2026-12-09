@@ -15,6 +15,12 @@ import { showAppToast } from '@/components/glass/toast-host';
 import { translate as t } from '@/lib/i18n';
 import { chatSyncCursor, syncChatDeltaPages } from '@/lib/chat-delta-sync';
 import {
+  isRetryableSendError,
+  outboxRecordToOptimisticMessage,
+  selectAutoRetryCandidates,
+  type OutboxRecord,
+} from '@/lib/chat-outbox';
+import {
   resetPushTokenSyncState,
   setActiveNotificationChatId,
 } from '@/lib/notifications';
@@ -22,9 +28,12 @@ import {
   closeUserChatDB,
   DEFAULT_LOCAL_PAGE_SIZE,
   deleteAssistantFromDB,
+  deleteOutboxMessageFromDB,
   hydrateChatDB,
   loadMessagesPageFromDB,
   saveAssistantsToDB,
+  saveOutboxMessageToDB,
+  updateOutboxStatusInDB,
   upsertMessagesToDB,
 } from '@/lib/storage/chat-db';
 import type {
@@ -111,12 +120,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const removedAssistantIds = useRef(new Set<string>());
   const wsRef = useRef<YukiWsClient | null>(null);
+  const wsStateRef = useRef<WsConnectionState>('disconnected');
   const activeChatRef = useRef<string | null>(null);
   const userIdRef = useRef<string | null>(null);
   const localDbKeyRef = useRef<string | null>(null);
   const serverBootstrappedRef = useRef(false);
   const assistantsRef = useRef<Assistant[]>([]);
   const messagesRef = useRef<Record<string, Message[]>>({});
+  const outboxRef = useRef<OutboxRecord[]>([]);
+  const flushingOutboxRef = useRef(false);
   const assistantsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const msgSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -182,9 +194,136 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     setActiveNotificationChatId(assistantId);
   }, []);
 
+  const upsertOutboxLocal = useCallback((record: OutboxRecord) => {
+    const idx = outboxRef.current.findIndex((r) => r.client_msg_id === record.client_msg_id);
+    if (idx >= 0) {
+      outboxRef.current = outboxRef.current.map((r, i) => (i === idx ? record : r));
+    } else {
+      outboxRef.current = [...outboxRef.current, record];
+    }
+    const uid = userIdRef.current;
+    if (uid) {
+      void saveOutboxMessageToDB(uid, record);
+    }
+  }, []);
+
+  const updateOutboxLocal = useCallback(
+    (clientMsgId: string, status: 'pending' | 'failed', retryable: boolean, errorText?: string | null) => {
+      outboxRef.current = outboxRef.current.map((r) =>
+        r.client_msg_id === clientMsgId
+          ? { ...r, status, retryable, error_text: errorText ?? null }
+          : r,
+      );
+      const uid = userIdRef.current;
+      if (uid) {
+        void updateOutboxStatusInDB(uid, clientMsgId, status, retryable, errorText);
+      }
+    },
+    [],
+  );
+
+  const removeOutboxLocal = useCallback((clientMsgId: string) => {
+    if (!clientMsgId) return;
+    const existed = outboxRef.current.some((r) => r.client_msg_id === clientMsgId);
+    if (existed) {
+      outboxRef.current = outboxRef.current.filter((r) => r.client_msg_id !== clientMsgId);
+    }
+    const uid = userIdRef.current;
+    if (uid) {
+      void deleteOutboxMessageFromDB(uid, clientMsgId);
+    }
+  }, []);
+
+  const flushOutbox = useCallback(async () => {
+    if (flushingOutboxRef.current) return;
+    const uid = userIdRef.current;
+    if (!uid) return;
+    const candidates = selectAutoRetryCandidates(outboxRef.current).filter(
+      (rec) => !removedAssistantIds.current.has(rec.assistant_id),
+    );
+    if (candidates.length === 0) return;
+
+    flushingOutboxRef.current = true;
+    try {
+      for (const rec of candidates) {
+        if (userIdRef.current !== uid) break;
+        if (removedAssistantIds.current.has(rec.assistant_id)) {
+          removeOutboxLocal(rec.client_msg_id);
+          continue;
+        }
+        const alreadyConfirmed = (messagesRef.current[rec.assistant_id] ?? []).some(
+          (m) => m.client_msg_id === rec.client_msg_id && !m._optimistic && m.seq > 0,
+        );
+        if (alreadyConfirmed) {
+          removeOutboxLocal(rec.client_msg_id);
+          continue;
+        }
+
+        updateOutboxLocal(rec.client_msg_id, 'pending', true, null);
+        setMessagesByAssistant((prev) => ({
+          ...prev,
+          [rec.assistant_id]: (prev[rec.assistant_id] ?? []).map((m) =>
+            m.client_msg_id === rec.client_msg_id ? { ...m, _failed: false } : m,
+          ),
+        }));
+
+        try {
+          const persisted = await yukiApi.sendMessage(rec.assistant_id, {
+            client_msg_id: rec.client_msg_id,
+            content_text: rec.content_text,
+            parts: rec.parts,
+            reply_to_seq: rec.reply_to_seq ?? undefined,
+          });
+          if (userIdRef.current !== uid) break;
+          removeOutboxLocal(rec.client_msg_id);
+          setMessagesByAssistant((prev) => {
+            const merged = mergeMessages(prev[rec.assistant_id] ?? [], [persisted]);
+            schedulePersistMessages(rec.assistant_id, merged);
+            return {
+              ...prev,
+              [rec.assistant_id]: merged,
+            };
+          });
+          setAssistants((prev) => {
+            const sorted = sortAssistants(
+              prev.map((a) =>
+                a.id === rec.assistant_id
+                  ? {
+                      ...a,
+                      last_seq: Math.max(a.last_seq, persisted.seq),
+                      last_message: persisted,
+                      last_message_at: persisted.created_at,
+                    }
+                  : a,
+              ),
+            );
+            schedulePersistAssistants(sorted);
+            return sorted;
+          });
+        } catch (err) {
+          const retryable = isRetryableSendError(err);
+          const errMsg = err instanceof ApiError ? err.message : null;
+          updateOutboxLocal(rec.client_msg_id, 'failed', retryable, errMsg);
+          setMessagesByAssistant((prev) => ({
+            ...prev,
+            [rec.assistant_id]: (prev[rec.assistant_id] ?? []).map((m) =>
+              m.client_msg_id === rec.client_msg_id ? { ...m, _failed: true } : m,
+            ),
+          }));
+          if (retryable) {
+            break;
+          }
+        }
+      }
+    } finally {
+      flushingOutboxRef.current = false;
+    }
+  }, [removeOutboxLocal, schedulePersistAssistants, schedulePersistMessages, updateOutboxLocal]);
+
   const removeAssistantLocal = useCallback(
     (assistantId: string) => {
       removedAssistantIds.current.add(assistantId);
+      outboxRef.current = outboxRef.current.filter((r) => r.assistant_id !== assistantId);
       const pendingTimer = msgSaveTimersRef.current.get(assistantId);
       if (pendingTimer) {
         clearTimeout(pendingTimer);
@@ -286,6 +425,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             const next = { ...prev };
             for (const d of deltas) {
               if (d.messages?.length && !removedAssistantIds.current.has(d.assistant_id)) {
+                for (const m of d.messages) {
+                  if (m.client_msg_id) {
+                    removeOutboxLocal(m.client_msg_id);
+                  }
+                }
                 const merged = mergeMessages(next[d.assistant_id] ?? [], d.messages);
                 next[d.assistant_id] = merged;
                 schedulePersistMessages(d.assistant_id, merged);
@@ -341,7 +485,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         // ignore background delta errors
       }
     },
-    [schedulePersistAssistants, schedulePersistMessages],
+    [removeOutboxLocal, schedulePersistAssistants, schedulePersistMessages],
   );
 
   const handleWsEvent = useCallback(
@@ -357,6 +501,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (evt.type === 'message.created' && aid) {
         const msg = data as unknown as Message;
         if (!msg || !msg.id) return;
+        if (msg.client_msg_id) {
+          removeOutboxLocal(msg.client_msg_id);
+        }
 
         setMessagesByAssistant((prev) => {
           const merged = mergeMessages(prev[aid] ?? [], [msg]);
@@ -485,7 +632,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [removeAssistantLocal, schedulePersistAssistants, schedulePersistMessages],
+    [removeAssistantLocal, removeOutboxLocal, schedulePersistAssistants, schedulePersistMessages],
   );
 
   const userId = user?.id ?? null;
@@ -518,7 +665,39 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
 
         const cachedMsgIds = Object.keys(cached.messagesByAssistant);
-        if (cachedMsgIds.length > 0) {
+        const confirmedClientIds = new Set<string>();
+        for (const aid of cachedMsgIds) {
+          for (const msg of cached.messagesByAssistant[aid] ?? []) {
+            if (msg.client_msg_id && msg.seq > 0) {
+              confirmedClientIds.add(msg.client_msg_id);
+            }
+          }
+        }
+        for (const list of Object.values(messagesRef.current)) {
+          for (const msg of list) {
+            if (msg.client_msg_id && !msg._optimistic && msg.seq > 0) {
+              confirmedClientIds.add(msg.client_msg_id);
+            }
+          }
+        }
+
+        const pendingOutbox: OutboxRecord[] = [];
+        for (const rec of cached.outbox ?? []) {
+          if (removedAssistantIds.current.has(rec.assistant_id) || confirmedClientIds.has(rec.client_msg_id)) {
+            void deleteOutboxMessageFromDB(uid, rec.client_msg_id);
+            continue;
+          }
+          pendingOutbox.push(rec);
+        }
+        if (pendingOutbox.length > 0) {
+          const existingIds = new Set(outboxRef.current.map((r) => r.client_msg_id));
+          outboxRef.current = [
+            ...outboxRef.current,
+            ...pendingOutbox.filter((r) => !existingIds.has(r.client_msg_id)),
+          ];
+        }
+
+        if (cachedMsgIds.length > 0 || pendingOutbox.length > 0) {
           setMessagesByAssistant((prev) => {
             const next = { ...prev };
             for (const aid of cachedMsgIds) {
@@ -530,8 +709,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                 next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
               }
             }
+            for (const rec of pendingOutbox) {
+              const optimisticMsg = outboxRecordToOptimisticMessage(rec, uid);
+              next[rec.assistant_id] = mergeMessages(next[rec.assistant_id] ?? [], [optimisticMsg]);
+            }
             return next;
           });
+        }
+
+        if (pendingOutbox.length > 0 && wsStateRef.current === 'connected') {
+          void flushOutbox();
         }
 
         // If bootstrap already arrived, delta-sync any gap between local SQLite and server last_seq.
@@ -551,7 +738,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [userId, localDbKey, syncMissedDeltas]);
+  }, [userId, localDbKey, syncMissedDeltas, flushOutbox]);
 
   useEffect(() => {
     if (!userId) {
@@ -598,6 +785,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const ws = new YukiWsClient({
       onEvent: handleWsEvent,
       onStateChange: (state) => {
+        wsStateRef.current = state;
         if (state === 'reconnecting' && !reconnectSnapshot) {
           reconnectSnapshot = {
             assistants: assistantsRef.current,
@@ -613,6 +801,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         const snapshot = reconnectSnapshot;
         reconnectSnapshot = undefined;
         void syncMissedDeltas(isActive, snapshot?.assistants.length ? snapshot.assistants : undefined, snapshot?.messages);
+        void flushOutbox();
       },
     });
     wsRef.current = ws;
@@ -623,12 +812,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         ws.ensureAlive();
         void refreshBootstrap().catch(() => undefined);
         void syncMissedDeltas(isActive);
+        void flushOutbox();
       }
     });
 
     return () => {
       active = false;
       serverBootstrappedRef.current = false;
+      outboxRef.current = [];
+      wsStateRef.current = 'disconnected';
       clearPendingPersistTimers();
       appSub.remove();
       ws.stop();
@@ -638,7 +830,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setActiveRuns({});
       setWsState('disconnected');
     };
-  }, [userId, handleWsEvent, refreshBootstrap, syncMissedDeltas, clearPendingPersistTimers]);
+  }, [userId, handleWsEvent, refreshBootstrap, syncMissedDeltas, clearPendingPersistTimers, flushOutbox]);
 
   const loadMessages = useCallback(
     async (assistantId: string, beforeSeq?: number) => {
@@ -700,6 +892,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const clientMsgId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
       const nowIso = new Date().toISOString();
 
+      const resolvedParts: MessagePart[] = parts && parts.length > 0 ? parts : [{ type: 'text', text }];
       const optimistic: Message = {
         id: clientMsgId,
         user_id: userIdRef.current ?? '',
@@ -709,12 +902,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         role: 'user',
         sender_type: 'user',
         content_text: text,
-        parts: parts && parts.length > 0 ? parts : [{ type: 'text', text }],
+        parts: resolvedParts,
         reply_to_seq: replyToSeq ?? null,
         created_at: nowIso,
         updated_at: nowIso,
         _optimistic: true,
       };
+
+      upsertOutboxLocal({
+        client_msg_id: clientMsgId,
+        assistant_id: assistantId,
+        content_text: text,
+        parts: resolvedParts,
+        reply_to_seq: replyToSeq ?? null,
+        status: 'pending',
+        retryable: true,
+        error_text: null,
+        created_at: nowIso,
+      });
 
       setMessagesByAssistant((prev) => ({
         ...prev,
@@ -728,6 +933,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           parts,
           reply_to_seq: replyToSeq,
         });
+        removeOutboxLocal(clientMsgId);
         setMessagesByAssistant((prev) => {
           const merged = mergeMessages(prev[assistantId] ?? [], [persisted]);
           schedulePersistMessages(assistantId, merged);
@@ -754,6 +960,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         });
         return persisted;
       } catch (err) {
+        const retryable = isRetryableSendError(err);
+        const errMsg = err instanceof ApiError ? err.message : null;
+        updateOutboxLocal(clientMsgId, 'failed', retryable, errMsg);
         setMessagesByAssistant((prev) => ({
           ...prev,
           [assistantId]: (prev[assistantId] ?? []).map((m) =>
@@ -763,7 +972,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [schedulePersistAssistants, schedulePersistMessages],
+    [removeOutboxLocal, schedulePersistAssistants, schedulePersistMessages, updateOutboxLocal, upsertOutboxLocal],
   );
 
   const retryMessage = useCallback(
@@ -771,6 +980,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const failed = (messagesRef.current[assistantId] ?? []).find((m) => m.id === optimisticId);
       if (!failed || !failed.client_msg_id) return;
 
+      updateOutboxLocal(failed.client_msg_id, 'pending', true, null);
       setMessagesByAssistant((prev) => ({
         ...prev,
         [assistantId]: (prev[assistantId] ?? []).map((m) =>
@@ -785,6 +995,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           parts: failed.parts,
           reply_to_seq: failed.reply_to_seq ?? undefined,
         });
+        removeOutboxLocal(failed.client_msg_id);
         setMessagesByAssistant((prev) => {
           const merged = mergeMessages(prev[assistantId] ?? [], [persisted]);
           schedulePersistMessages(assistantId, merged);
@@ -810,6 +1021,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           return sorted;
         });
       } catch (err) {
+        const retryable = isRetryableSendError(err);
+        const errMsg = err instanceof ApiError ? err.message : null;
+        updateOutboxLocal(failed.client_msg_id, 'failed', retryable, errMsg);
         setMessagesByAssistant((prev) => ({
           ...prev,
           [assistantId]: (prev[assistantId] ?? []).map((m) =>
@@ -819,19 +1033,28 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         showAppToast(err instanceof ApiError ? err.message : t('chat.sendFailedTip'), 'error');
       }
     },
-    [schedulePersistAssistants, schedulePersistMessages],
+    [removeOutboxLocal, schedulePersistAssistants, schedulePersistMessages, updateOutboxLocal],
   );
 
-  const discardFailedMessage = useCallback((assistantId: string, optimisticId: string) => {
-    setMessagesByAssistant((prev) => {
-      const list = prev[assistantId];
-      if (!list) return prev;
-      return {
-        ...prev,
-        [assistantId]: list.filter((m) => m.id !== optimisticId),
-      };
-    });
-  }, []);
+  const discardFailedMessage = useCallback(
+    (assistantId: string, optimisticId: string) => {
+      const target = (messagesRef.current[assistantId] ?? []).find((m) => m.id === optimisticId);
+      if (target?.client_msg_id) {
+        removeOutboxLocal(target.client_msg_id);
+      } else {
+        removeOutboxLocal(optimisticId);
+      }
+      setMessagesByAssistant((prev) => {
+        const list = prev[assistantId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [assistantId]: list.filter((m) => m.id !== optimisticId),
+        };
+      });
+    },
+    [removeOutboxLocal],
+  );
 
   const markRead = useCallback(
     (assistantId: string, seq: number) => {
