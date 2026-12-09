@@ -52,10 +52,13 @@ type AdminSandbox struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
-// Viewer is the short-lived browser URL for one desktop.
+// Viewer carries short-lived native RFB and control WebSocket credentials for one desktop.
 type Viewer struct {
-	URL       string    `json:"url"`
-	ExpiresAt time.Time `json:"expires_at"`
+	RFBWSURL            string    `json:"rfb_ws_url"`
+	ControlWSURL        string    `json:"control_ws_url"`
+	VNCPassword         string    `json:"vnc_password"`
+	ExpiresAt           time.Time `json:"expires_at"`
+	RuntimeRemainingSec int       `json:"runtime_remaining_sec"`
 }
 
 // ViewerTicket is the persisted one-time viewer grant.

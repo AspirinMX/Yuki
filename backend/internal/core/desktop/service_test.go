@@ -209,11 +209,16 @@ func TestDesktopCreateStartPauseResumeDestroy(t *testing.T) {
 
 	viewer, err := svc.Start(ctx, userID, assistantID)
 	require.NoError(t, err)
-	require.Contains(t, viewer.URL, "/api/v1/desktop/")
+	require.True(t, strings.HasPrefix(viewer.RFBWSURL, "wss://desk.example.test/api/v1/desktop/"))
+	require.True(t, strings.HasSuffix(viewer.RFBWSURL, "/ws/rfb"))
+	require.True(t, strings.HasSuffix(viewer.ControlWSURL, "/ws/control"))
+	require.NotEmpty(t, viewer.VNCPassword)
+	require.NotContains(t, viewer.RFBWSURL, viewer.VNCPassword)
+	require.Greater(t, viewer.RuntimeRemainingSec, 0)
 	require.Equal(t, 1, provider.created)
 	require.Equal(t, 1, provider.initRuns)
 
-	u, err := url.Parse(viewer.URL)
+	u, err := url.Parse(viewer.RFBWSURL)
 	require.NoError(t, err)
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 	require.GreaterOrEqual(t, len(parts), 4)

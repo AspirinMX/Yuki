@@ -5,13 +5,11 @@ FROM ubuntu:24.04
 ARG DEBIAN_FRONTEND=noninteractive
 ENV LANG=zh_CN.UTF-8 \
     LANGUAGE=zh_CN:zh \
-    LC_ALL=zh_CN.UTF-8 \
-    GTK_IM_MODULE=fcitx \
-    QT_IM_MODULE=fcitx \
-    XMODIFIERS=@im=fcitx
+    LC_ALL=zh_CN.UTF-8
 
-# Desktop, input method, remote access and the small set of tools Yuki needs.
-# Keep this list lean: the sandbox has a 10 GB total disk.
+# Desktop, TigerVNC (Xvnc), X11 input/clipboard tools, and the lean set of apps
+# Yuki needs inside the 10 GB E2B sandbox. Legacy Xvfb/x11vnc/noVNC/websockify
+# and fcitx5 are replaced by TigerVNC + yuki-desktopd.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
@@ -21,10 +19,11 @@ RUN apt-get update \
         xz-utils \
         locales \
         dbus-x11 \
-        xvfb \
+        tigervnc-standalone-server \
         x11-utils \
         x11-xserver-utils \
         xauth \
+        xclip \
         xdotool \
         scrot \
         xfce4 \
@@ -43,13 +42,6 @@ RUN apt-get update \
         fonts-noto-color-emoji \
         fonts-liberation \
         fonts-dejavu-core \
-        fcitx5 \
-        fcitx5-chinese-addons \
-        fcitx5-frontend-gtk3 \
-        fcitx5-frontend-qt5 \
-        x11vnc \
-        novnc \
-        websockify \
         python3 \
         python3-websocket \
         git \
@@ -73,37 +65,12 @@ RUN curl -fsSL -o /tmp/google-chrome.deb \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY start-desktop.sh init-desktop.sh cdp.py /opt/yuki/
-RUN chmod 0755 /opt/yuki/start-desktop.sh /opt/yuki/init-desktop.sh /opt/yuki/cdp.py \
-    && mkdir -p /home/user/.config/autostart /home/user/.config/fcitx5 /home/user/.vnc \
-    && printf '%s\n' \
-        '[Desktop Entry]' \
-        'Type=Application' \
-        'Name=Fcitx 5' \
-        'Comment=Start the input method' \
-        'Exec=fcitx5 -d' \
-        'Terminal=false' \
-        'X-GNOME-Autostart-enabled=true' \
-        > /home/user/.config/autostart/fcitx5.desktop \
-    && printf '%s\n' \
-        '[Groups/0]' \
-        'Name=Default' \
-        'Default Layout=us' \
-        'DefaultIM=keyboard-us' \
-        '' \
-        '[Groups/0/Items/0]' \
-        'Name=keyboard-us' \
-        'Layout=' \
-        '' \
-        '[Groups/0/Items/1]' \
-        'Name=pinyin' \
-        'Layout=' \
-        '' \
-        '[GroupOrder]' \
-        '0=Default' \
-        > /home/user/.config/fcitx5/profile \
+COPY yuki-desktopd start-desktop.sh init-desktop.sh cdp.py /opt/yuki/
+RUN chmod 0755 /opt/yuki/yuki-desktopd /opt/yuki/start-desktop.sh /opt/yuki/init-desktop.sh /opt/yuki/cdp.py \
+    && mkdir -p /home/user/.config /home/user/.vnc \
     && chown -R user:user /home/user/.config /home/user/.vnc
 
-# E2B starts this command when the template is snapshotted. It must keep
-# running; x11vnc and Chrome are started later by init-desktop.sh.
+# E2B starts this command when the template is snapshotted. It launches Xvnc,
+# XFCE, and yuki-desktopd (:6080); Chrome and per-sandbox VNC password are
+# configured by init-desktop.sh on sandbox start/resume.
 CMD ["/opt/yuki/start-desktop.sh"]

@@ -231,7 +231,7 @@ func LoadConfig() (Config, error) {
 
 		DesktopMaxRuntime:        envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
 		DesktopPublicURL:         strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
-		DesktopTemplateID:        envString("E2B_TEMPLATE_ID", "yuki-desktop-v1"),
+		DesktopTemplateID:        envString("E2B_TEMPLATE_ID", "yuki-desktop-v2"),
 		E2BAPIURL:                envString("E2B_API_URL", "https://api.e2b.app"),
 		E2BSandboxURL:            envString("E2B_SANDBOX_URL", "https://sandbox.e2b.app"),
 		E2BAPIKey:                envString("E2B_API_KEY", ""),

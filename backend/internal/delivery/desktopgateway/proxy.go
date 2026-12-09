@@ -1,5 +1,6 @@
-// Package desktopgateway proxies noVNC HTTP and WebSocket traffic from a
-// short-lived Yuki ticket to E2B, injecting the E2B traffic token server-side.
+// Package desktopgateway proxies native RFB (/ws/rfb) and control (/ws/control)
+// WebSocket traffic from a short-lived Yuki ticket to E2B yuki-desktopd (:6080),
+// injecting the E2B traffic token server-side.
 package desktopgateway
 
 import (
@@ -20,7 +21,7 @@ type Resolver interface {
 	Host(externalID string, port int) string
 }
 
-// Proxy serves the ticket-authenticated noVNC gateway.
+// Proxy serves the ticket-authenticated native desktop gateway.
 type Proxy struct {
 	svc    Resolver
 	logger *slog.Logger
@@ -51,19 +52,20 @@ func (p *Proxy) Handle(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
+	path := c.Param("path")
+	switch path {
+	case "/ws/rfb", "/ws/control", "/healthz":
+	default:
+		c.Status(http.StatusNotFound)
+		return
+	}
 	target, err := p.svc.ResolveViewer(c.Request.Context(), token)
 	if err != nil {
 		c.Status(http.StatusForbidden)
 		return
 	}
-	path := c.Param("path")
-	if path == "" {
-		path = "/vnc.html"
-	}
-	host := p.svc.Host(target.ExternalID, 6080)
 	c.Request = c.Request.WithContext(desktop.WithProxyTarget(c.Request.Context(), target))
 	c.Request.URL.Path = path
-	_ = host
 	p.rp.ServeHTTP(c.Writer, c.Request)
 }
 

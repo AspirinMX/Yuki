@@ -10,6 +10,7 @@
 # ===== Go Backend =====
 backend/bin/
 bin/
+sandbox/e2b/yuki-desktopd
 *.exe
 *.exe~
 *.dll

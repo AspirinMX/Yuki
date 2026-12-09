@@ -5,26 +5,31 @@ export DISPLAY="${DISPLAY:-:0}"
 export LANG=zh_CN.UTF-8
 export LANGUAGE=zh_CN:zh
 export LC_ALL=zh_CN.UTF-8
-export GTK_IM_MODULE=fcitx
-export QT_IM_MODULE=fcitx
-export XMODIFIERS=@im=fcitx
 
 VNC_PASSWORD="${VNC_PASSWORD:-yukitest}"
-# RFB passwords are limited to 8 bytes.
+# RFB VncAuth passwords are limited to 8 bytes.
 VNC_PASSWORD="${VNC_PASSWORD:0:8}"
 mkdir -p "$HOME/.vnc"
 
-x11vnc -storepasswd "$VNC_PASSWORD" "$HOME/.vnc/passwd" >/dev/null 2>&1
-chmod 0600 "$HOME/.vnc/passwd"
+# TigerVNC Xvnc reads -PasswordFile on each new client handshake, so replacing
+# the file atomically applies the per-sandbox password without restarting Xvnc.
+printf '%s\n' "$VNC_PASSWORD" | vncpasswd -f > "$HOME/.vnc/passwd.tmp"
+chmod 0600 "$HOME/.vnc/passwd.tmp"
+mv -f "$HOME/.vnc/passwd.tmp" "$HOME/.vnc/passwd"
 
-if ! pgrep -u "$(id -u)" -f '[x]11vnc' >/dev/null 2>&1; then
-    x11vnc -display "$DISPLAY" -localhost -rfbauth "$HOME/.vnc/passwd" \
-        -forever -shared -noxdamage -repeat -bg \
-        -o "$HOME/.vnc/x11vnc.log"
+# Ensure yuki-desktopd is running after resume.
+if ! pgrep -u "$(id -u)" -f '[y]uki-desktopd' >/dev/null 2>&1; then
+    nohup env LISTEN_ADDR=":6080" VNC_ADDR="127.0.0.1:5900" DISPLAY="$DISPLAY" \
+        /opt/yuki/yuki-desktopd >/tmp/desktopd.log 2>&1 &
 fi
 
 for _ in $(seq 1 100); do
     (exec 3<>/dev/tcp/127.0.0.1/5900) 2>/dev/null && break
+    sleep 0.2
+done
+
+for _ in $(seq 1 100); do
+    curl -fsS --max-time 1 http://127.0.0.1:6080/healthz >/dev/null 2>&1 && break
     sleep 0.2
 done
 

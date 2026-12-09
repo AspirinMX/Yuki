@@ -84,7 +84,9 @@ func TestIntegrationE2BDesktopLifecycle(t *testing.T) {
 
 	viewer, err := svc.Start(ctx, userID, assistantID)
 	require.NoError(t, err)
-	require.NotEmpty(t, viewer.URL)
+	require.NotEmpty(t, viewer.RFBWSURL)
+	require.NotEmpty(t, viewer.ControlWSURL)
+	require.NotEmpty(t, viewer.VNCPassword)
 	inst, err := svc.GetStatus(ctx, userID, assistantID)
 	require.NoError(t, err)
 	require.Equal(t, desktop.StatusRunning, inst.Status)

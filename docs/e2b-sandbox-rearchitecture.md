@@ -12,7 +12,7 @@
 4. 不挂载 RustFS FUSE。用户文件、Chrome profile 和 cookie 全部先写沙箱本地盘。
 5. 显式 pause 和 destroy 都执行备份；备份上传到 RustFS 时加密。15 分钟超时触发的自动 pause 只保留 E2B 快照，不执行 restic。运行中的沙箱磁盘不做应用层加密。
 6. 加密使用 per-user DEK；DEK 由 master key 包裹后存 PostgreSQL；master key 放进程环境或受控 secret。
-7. VNC 使用 x11vnc + noVNC + Yuki Gateway；用户浏览器通过 HTTPS/WSS 观看和操作，不直接暴露 E2B 端口。
+7. VNC 使用 TigerVNC (`Xvnc`) + Go 单二进制 `yuki-desktopd` (`:6080`) + Yuki Gateway；移动端原生 RFB 客户端通过 WSS (`/ws/rfb` 与 `/ws/control`) 观看和操作，不依赖 WebView/noVNC，且不直接暴露 E2B 端口。
 8. Xray 保留，但不再做 CubeSandbox TPROXY；改为 E2B BYOP SOCKS5 出网代理，继续提供动态封禁和出网审计。
 9. JS Worker 保留现有 Rust + deno_core 实现，运行位置改为宿主机 gVisor（runsc），不进入 E2B。
 10. 仓库中不再保留旧 sandbox 域和 guest agent；沙箱相关只保留一个 E2B 镜像构建脚本目录。
@@ -39,17 +39,15 @@
 
 ## 3. 总体架构
 
-    用户浏览器
-      │ HTTPS + WSS
+    Yuki App 原生 RFB 客户端（非 WebView）
+      │ WSS (/ws/rfb + /ws/control)
       ▼
     desktop.example.com / Yuki Gateway
       │ 注入 e2b-traffic-access-token
       ▼
-    E2B sandbox :6080 noVNC
+    E2B sandbox :6080 yuki-desktopd (Go)
       ▼
-    x11vnc 127.0.0.1:5900
-      ▼
-    Xvfb :0 -> XFCE -> Chrome
+    TigerVNC Xvnc :0 (127.0.0.1:5900) -> XFCE -> Chrome
 
     Yuki API -- E2B REST API（create / pause / resume / kill）
     Yuki API -- E2B commands/files/pty（shell、文件、备份）
@@ -87,18 +85,18 @@
 - 常用软件：
   - Thunar、xfce4-terminal、Mousepad、Evince、Ristretto、File Roller、Galculator、xfce4-screenshooter；
   - LibreOffice Writer/Calc/Impress；
-  - git、curl、wget、python3、xdotool、scrot；
-  - fcitx5 + fcitx5-chinese-addons、Noto CJK/emoji 字体、zh_CN.UTF-8；
-  - x11vnc、noVNC、websockify、supervisor、tini。
+  - git、curl、wget、python3、python3-websocket、xclip、xdotool、scrot；
+  - Noto CJK/emoji 字体、zh_CN.UTF-8（中文输入经 `/ws/control` 剪切板+粘贴直注，无需沙箱内 fcitx5）；
+  - `tigervnc-standalone-server` (`Xvnc`) 与 Go 静态二进制 `/opt/yuki/yuki-desktopd`。
 - 不安装 Docker、GIMP、VLC 等非必需大件；镜像目标不超过 5GB。
 
 ### 4.2 仓库只保留镜像脚本
 
     sandbox/e2b/
-      Dockerfile          # 镜像定义
-      start-desktop.sh    # Xvfb/XFCE/noVNC/Chrome 启动
-      init-desktop.sh     # 创建后注入 VNC 密码、启动 x11vnc
-      build.sh            # docker build/push + e2b template build
+      Dockerfile          # 镜像定义（TigerVNC Xvnc + yuki-desktopd）
+      start-desktop.sh    # Xvnc / XFCE / yuki-desktopd (:6080) 启动
+      init-desktop.sh     # 原子写入每沙箱 VNC 密码、健康检查并启动 Chrome
+      build.sh            # 静态编译 backend/cmd/desktopd 并构建 E2B 模板 yuki-desktop-v2
 
 不再保留：
 
@@ -113,17 +111,16 @@
 
 模板构建时（E2B 快照）：
 
-1. Xvfb :0 -screen 0 1440x900x24
-2. startxfce4
-3. websockify（或 novnc_proxy）监听 6080，转发到 localhost:5900
-4. 不启动 x11vnc；此时没有 per-sandbox 密码。
+1. `Xvnc :0 -geometry 1440x900 -depth 24 -localhost -rfbport 5900 -SecurityTypes VncAuth -AcceptSetDesktopSize=1`
+2. `startxfce4`
+3. `/opt/yuki/yuki-desktopd` 监听 `:6080`，提供 `/ws/rfb`、`/ws/control` 与 `/healthz`。
 
-沙箱创建后（Yuki 调 E2B commands.run）：
+沙箱创建/恢复后（Yuki 调 E2B commands.run）：
 
-1. 写入 VNC_PASSWORD 到临时文件，x11vnc -storepasswd。
-2. 启动 x11vnc -localhost -rfbauth ... -forever -shared。
-3. 启动 Chrome（headed，非 --headless）。
-4. 标记桌面 ready；Yuki 才返回 viewer URL。
+1. 通过 `vncpasswd -f` 原子覆盖 `$HOME/.vnc/passwd`（`Xvnc` 在每次新连接握手时读取密码文件，无需重启 Xvnc）。
+2. 校验 `127.0.0.1:5900` 与 `http://127.0.0.1:6080/healthz`。
+3. 启动 Chrome（headed，非 --headless，绑定 `127.0.0.1:9222` CDP）。
+4. 标记桌面 ready；Yuki 通过 HTTPS JSON 返回 `rfb_ws_url`、`control_ws_url`、`vnc_password` 与剩余运行时间。
 
 不使用常驻 guest agent；生命周期、VNC 初始化、备份都由 E2B commands 触发。
 
@@ -271,22 +268,22 @@
 
 ### 7.1 链路
 
-    用户浏览器
-      │ HTTPS/WSS
+    Yuki App 原生 RFB 客户端
+      │ WSS (/ws/rfb + /ws/control)
       ▼
-    Yuki Gateway（ticket 鉴权）
+    Yuki Gateway（ticket 鉴权，仅放行 /ws/rfb、/ws/control、/healthz）
       │ WSS + e2b-traffic-access-token
       ▼
-    E2B sandbox :6080 noVNC
+    E2B sandbox :6080 yuki-desktopd
       ▼
-    x11vnc 127.0.0.1:5900
+    TigerVNC Xvnc 127.0.0.1:5900
 
 ### 7.2 规则
 
 - E2B allowPublicTraffic=false；Gateway 注入 e2b-traffic-access-token，token 不出现在前端。
-- x11vnc 只绑 127.0.0.1；5900 永不对外。
-- noVNC 页面由 Yuki 托管；WebSocket 走 Gateway。
-- VNC 密码由 create 后注入，通过 noVNC credentials 传递，不拼 URL。
+- Xvnc 只绑 127.0.0.1；5900 永不对外。
+- 不暴露 noVNC 静态 HTML/JS；Gateway 仅代理 `/ws/rfb`、`/ws/control`、`/healthz`。
+- VNC 密码通过鉴权后的 HTTPS JSON 响应体下发，永不拼入 URL query string。
 - ticket 绑定 user/assistant/sandbox，短 TTL；pause 撤销，resume 重发。
 - 公网只开 443；Yuki 在 NAT 后时用 Cloudflare Tunnel/frp 暴露 443。
 - VNC 不经过 Xray。

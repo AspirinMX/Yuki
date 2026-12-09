@@ -360,16 +360,24 @@ func (s *Service) IssueViewer(ctx context.Context, userID, assistantID uuid.UUID
 		}); err != nil {
 			return err
 		}
-		q := url.Values{}
-		q.Set("autoconnect", "1")
-		q.Set("resize", "scale")
-		q.Set("password", password)
-		// noVNC defaults to a root-relative /websockify. Point it back through
-		// the ticket-scoped gateway so the browser never talks to E2B directly.
-		q.Set("path", "api/v1/desktop/"+url.PathEscape(token)+"/websockify")
+		remaining := int(s.cfg.MaxRuntime.Seconds())
+		if inst.LastStartedAt != nil {
+			rem := int(s.cfg.MaxRuntime.Seconds() - s.now().UTC().Sub(*inst.LastStartedAt).Seconds())
+			if rem < 0 {
+				rem = 0
+			}
+			if rem < remaining {
+				remaining = rem
+			}
+		}
+		wsBase := viewerWSBaseURL(s.cfg.ViewerBaseURL)
+		ticketPath := "/api/v1/desktop/" + url.PathEscape(token)
 		viewer = Viewer{
-			URL:       s.cfg.ViewerBaseURL + "/api/v1/desktop/" + url.PathEscape(token) + "/vnc.html?" + q.Encode(),
-			ExpiresAt: expires,
+			RFBWSURL:            wsBase + ticketPath + "/ws/rfb",
+			ControlWSURL:        wsBase + ticketPath + "/ws/control",
+			VNCPassword:         password,
+			ExpiresAt:           expires,
+			RuntimeRemainingSec: remaining,
 		}
 		return nil
 	})
@@ -377,6 +385,18 @@ func (s *Service) IssueViewer(ctx context.Context, userID, assistantID uuid.UUID
 		return Viewer{}, err
 	}
 	return viewer, nil
+}
+
+func viewerWSBaseURL(httpBase string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(httpBase), "/")
+	switch {
+	case strings.HasPrefix(trimmed, "https://"):
+		return "wss://" + strings.TrimPrefix(trimmed, "https://")
+	case strings.HasPrefix(trimmed, "http://"):
+		return "ws://" + strings.TrimPrefix(trimmed, "http://")
+	default:
+		return trimmed
+	}
 }
 
 // ResolveViewer validates a ticket and returns the proxy target.

@@ -572,8 +572,26 @@ paths:
   /api/v1/assistants/{id}/desktop/start:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Create or resume the desktop and return a short-lived noVNC viewer URL
-      responses: { "200": { description: Desktop and viewer ticket } }
+      summary: Create or resume the desktop and return short-lived native RFB and control WebSocket credentials
+      responses:
+        "200":
+          description: Desktop sandbox state and native viewer connection credentials
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [desktop, viewer]
+                properties:
+                  desktop: { type: object }
+                  viewer:
+                    type: object
+                    required: [rfb_ws_url, control_ws_url, vnc_password, expires_at, runtime_remaining_sec]
+                    properties:
+                      rfb_ws_url: { type: string, format: uri }
+                      control_ws_url: { type: string, format: uri }
+                      vnc_password: { type: string }
+                      expires_at: { type: string, format: date-time }
+                      runtime_remaining_sec: { type: integer, minimum: 0 }
   /api/v1/assistants/{id}/desktop/pause:
     post:
       security: [{ bearerAuth: [] }]
@@ -586,8 +604,12 @@ paths:
       responses: { "200": { description: Destroyed } }
   /api/v1/desktop/{ticket}/{path}:
     get:
-      summary: Ticket-authenticated noVNC HTTP and WebSocket gateway
-      responses: { "200": { description: Proxied noVNC response } }
+      summary: Ticket-authenticated native desktop gateway (/ws/rfb, /ws/control, /healthz)
+      responses:
+        "101": { description: Switching Protocols (RFB binary or control JSON WebSocket) }
+        "200": { description: Proxied healthz response }
+        "403": { description: Invalid or expired viewer ticket }
+        "404": { description: Disallowed gateway path }
   /api/v1/admin/desktops:
     get:
       security: [{ bearerAuth: [] }]
