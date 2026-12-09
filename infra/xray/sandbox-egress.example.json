@@ -19,21 +19,35 @@
   "inbounds": [
     {
       "tag": "sandbox-socks-in",
-      "listen": "127.0.0.1",
-      "port": 12345,
-      "protocol": "tunnel",
+      "listen": "0.0.0.0",
+      "port": 1080,
+      "protocol": "socks",
       "settings": {
-        "allowedNetwork": "tcp,udp",
-        "followRedirect": true
+        "auth": "password",
+        "accounts": [
+          {
+            "user": "REPLACE_WITH_USER_ID",
+            "pass": "REPLACE_WITH_SOCKS_PASSWORD"
+          }
+        ],
+        "udp": false
       },
       "sniffing": {
         "enabled": true,
-        "destOverride": ["http", "tls", "quic"],
+        "destOverride": ["http", "tls"],
         "routeOnly": true
       },
       "streamSettings": {
-        "sockopt": {
-          "tproxy": "tproxy"
+        "network": "tcp",
+        "security": "tls",
+        "tlsSettings": {
+          "serverName": "xray.example.com",
+          "certificates": [
+            {
+              "certificateFile": "/etc/xray/fullchain.pem",
+              "keyFile": "/etc/xray/privkey.pem"
+            }
+          ]
         }
       }
     }

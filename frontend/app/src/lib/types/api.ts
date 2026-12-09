@@ -105,6 +105,31 @@ export interface Assistant {
   updated_at: string;
 }
 
+export interface DesktopSandbox {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  external_id?: string;
+  template_id: string;
+  status: 'cold' | 'creating' | 'initializing' | 'running' | 'pausing' | 'paused' | 'resuming' | 'destroying' | 'destroyed' | 'failed';
+  error_message?: string;
+  last_started_at?: string | null;
+  paused_at?: string | null;
+  last_backup_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesktopViewer {
+  url: string;
+  expires_at: string;
+}
+
+export interface DesktopStartResult {
+  desktop: DesktopSandbox;
+  viewer: DesktopViewer;
+}
+
 export interface AssistantTemplate {
   id: string;
   name: string;

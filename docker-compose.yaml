@@ -320,10 +320,13 @@ services:
     image: ${YUKI_IMAGE_PREFIX:-ghcr.io/aspirinmx}/yuki-js-worker:${YUKI_IMAGE_TAG:-latest}
     container_name: yuki-js-worker
     profiles: ["js"]
+    runtime: runsc
     env_file: .env
     environment:
-      JS_WORKER_ADDR: 127.0.0.1:8090
-    network_mode: host
+      JS_WORKER_ADDR: 0.0.0.0:8090
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:8090:8090"
     restart: unless-stopped
     read_only: true
     tmpfs:

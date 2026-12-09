@@ -1,7 +1,9 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Switch,
@@ -46,6 +48,7 @@ export default function AssistantDetailScreen() {
   const [savingMcp, setSavingMcp] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [openingDesktop, setOpeningDesktop] = useState(false);
 
   const assistant = assistants.find((a) => a.id === assistantId);
 
@@ -124,6 +127,19 @@ export default function AssistantDetailScreen() {
       router.replace('/(tabs)');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleOpenDesktop = async () => {
+    if (!assistantId || openingDesktop) return;
+    setOpeningDesktop(true);
+    try {
+      const result = await yukiApi.startDesktop(assistantId);
+      await WebBrowser.openBrowserAsync(result.viewer.url);
+    } catch {
+      Alert.alert(t('assistant.desktop'), t('assistant.desktopFailed'));
+    } finally {
+      setOpeningDesktop(false);
     }
   };
 
@@ -332,6 +348,30 @@ export default function AssistantDetailScreen() {
             </View>
           </View>
 
+          {/* 桌面入口：在系统浏览器中打开 noVNC viewer */}
+          <BentoCard padding={CARD_PAD} onPress={() => void handleOpenDesktop()} contentStyle={styles.desktopTile}>
+            <View style={styles.switchHeader}>
+              <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
+                <AppIcon name="desktop" size={20} color={palette.accent} />
+              </View>
+              <View style={styles.desktopText}>
+                <Text style={[styles.tileTitleStrong, { color: palette.text }]}>
+                  {t('assistant.desktop')}
+                </Text>
+                {openingDesktop ? (
+                  <Text style={[styles.desktopHint, { color: palette.textSecondary }]}>
+                    {t('assistant.desktopOpening')}
+                  </Text>
+                ) : null}
+              </View>
+              {openingDesktop ? (
+                <ActivityIndicator size="small" color={palette.accent} />
+              ) : (
+                <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
+              )}
+            </View>
+          </BentoCard>
+
           {/* 底部危险动作卡 */}
           <BentoCard padding={0} radius={Radii.card}>
             <JellyPressable onPress={() => setDeleteOpen(true)}>
@@ -527,6 +567,17 @@ const styles = StyleSheet.create({
   tileTitleStrong: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  desktopTile: {
+    justifyContent: 'center',
+  },
+  desktopText: {
+    flex: 1,
+    gap: 2,
+  },
+  desktopHint: {
+    fontSize: 12.5,
+    fontWeight: '500',
   },
   switchHeader: {
     flexDirection: 'row',

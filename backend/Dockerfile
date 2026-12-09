@@ -38,7 +38,7 @@ RUN export PATH="/usr/sbin:/sbin:$PATH" \
 FROM runtime-base AS runtime-media
 RUN export PATH="/usr/sbin:/sbin:$PATH" \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libvips-tools \
+    && apt-get install -y --no-install-recommends libvips-tools restic \
     && rm -rf /var/lib/apt/lists/*
 
 FROM runtime-media AS runtime-api

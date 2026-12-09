@@ -8,6 +8,8 @@ import { uploadMedia } from '@/lib/api/media-upload';
 import type {
   Assistant,
   AssistantDelta,
+  DesktopSandbox,
+  DesktopStartResult,
   AssistantSchedule,
   AssistantTemplate,
   AuthTokens,
@@ -132,6 +134,19 @@ export const yukiApi = {
   ) => apiRequest<Assistant>(`/assistants/${id}`, { method: 'PATCH', body: payload }),
 
   deleteAssistant: (id: string) => apiRequest<void>(`/assistants/${id}`, { method: 'DELETE' }),
+
+  getDesktop: (assistantId: string) =>
+    apiRequest<DesktopSandbox>(`/assistants/${assistantId}/desktop`),
+
+  startDesktop: (assistantId: string) =>
+    apiRequest<DesktopStartResult>(`/assistants/${assistantId}/desktop/start`, {
+      method: 'POST',
+    }),
+
+  pauseDesktop: (assistantId: string) =>
+    apiRequest<DesktopSandbox>(`/assistants/${assistantId}/desktop/pause`, {
+      method: 'POST',
+    }),
 
   listMessages: (id: string, params?: { before_seq?: number; after_seq?: number; limit?: number }) =>
     apiRequest<{ items: Message[] }>(`/assistants/${id}/messages`, { query: params }),

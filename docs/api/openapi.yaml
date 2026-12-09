@@ -546,23 +546,30 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Soft-delete an L2 episodic memory and hide it from search
       responses: { "204": { description: Deleted } }
-  /api/v1/assistants/{id}/sandbox:
+  /api/v1/assistants/{id}/desktop:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Inspect per-assistant CubeSandbox lifecycle status (cold/running/paused)
-      responses: { "200": { description: Sandbox instance status } }
-  /api/v1/assistants/{id}/sandbox/pause:
+      summary: Inspect the assistant's E2B desktop lifecycle status
+      responses: { "200": { description: Desktop sandbox status } }
+  /api/v1/assistants/{id}/desktop/start:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Pause and snapshot a running assistant sandbox to free CPU/RAM
-      responses:
-        "200": { description: Current sandbox instance after the pause or idle-state reconciliation }
-        "409": { description: A guest request is still using this sandbox }
-  /api/v1/assistants/{id}/sandbox/reset:
+      summary: Create or resume the desktop and return a short-lived noVNC viewer URL
+      responses: { "200": { description: Desktop and viewer ticket } }
+  /api/v1/assistants/{id}/desktop/pause:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Retire the existing sandbox and start from a clean workspace on next use
-      responses: { "200": { description: Reset sandbox instance } }
+      summary: Back up the desktop and pause the E2B sandbox
+      responses: { "200": { description: Paused desktop instance } }
+  /api/v1/assistants/{id}/desktop/destroy:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Back up and permanently destroy the desktop
+      responses: { "200": { description: Destroyed } }
+  /api/v1/desktop/{ticket}/{path}:
+    get:
+      summary: Ticket-authenticated noVNC HTTP and WebSocket gateway
+      responses: { "200": { description: Proxied noVNC response } }
   # ===== Admin audit queries and risk policy dispatch =====
   /api/v1/admin/audit-logs:
     get:

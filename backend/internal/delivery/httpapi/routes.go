@@ -8,6 +8,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/credit"
+	"github.com/AspirinMX/yuki/internal/core/desktop"
 	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/internal/core/memory/core"
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
@@ -18,20 +19,22 @@ import (
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
 type RoutesDeps struct {
-	Accounts   *account.Service
-	Chat       *chat.Service
-	Credit     *credit.Service
-	Agent      *agent.Engine
-	CoreMemory *core.Service
-	Episodic   *episodic.Service
-	Sandbox    *sandbox.Service
-	Audit      *audit.Service
-	Risk       *risk.Service
-	Providers  *provider.Service
-	Media      *media.Service
-	MCP        *agent.MCPService
-	Dispatcher chat.LoopDispatcher
-	WSHandler  gin.HandlerFunc
+	Accounts       *account.Service
+	Chat           *chat.Service
+	Credit         *credit.Service
+	Agent          *agent.Engine
+	CoreMemory     *core.Service
+	Episodic       *episodic.Service
+	Sandbox        *sandbox.Service
+	Desktop        *desktop.Service
+	Audit          *audit.Service
+	Risk           *risk.Service
+	Providers      *provider.Service
+	Media          *media.Service
+	MCP            *agent.MCPService
+	Dispatcher     chat.LoopDispatcher
+	WSHandler      gin.HandlerFunc
+	DesktopGateway gin.HandlerFunc
 }
 
 // RegisterV1Routes mounts all User and Admin /api/v1 endpoints onto the Gin engine.
@@ -45,6 +48,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic}
 	sbxh := &sandboxHandler{svc: deps.Sandbox}
+	dh := &desktopHandler{svc: deps.Desktop}
 	mh := &mediaHandler{svc: deps.Media}
 	tmh := &toolsMCPHandler{engine: deps.Agent, mcp: deps.MCP}
 	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent, audit: deps.Audit}
@@ -62,6 +66,13 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	// Client WebSocket (authenticated via one-time Redis ticket query param)
 	if deps.WSHandler != nil {
 		v1.GET("/ws", deps.WSHandler)
+	}
+
+	// Public ticket-authenticated noVNC gateway. The ticket is short-lived and
+	// scoped to one running desktop; the E2B traffic token never reaches the browser.
+	if deps.DesktopGateway != nil {
+		v1.GET("/desktop/:ticket", deps.DesktopGateway)
+		v1.GET("/desktop/:ticket/*path", deps.DesktopGateway)
 	}
 
 	// Authenticated User routes
@@ -125,7 +136,15 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 			activeAssistant.DELETE("/episodic-memories/:memory_id", memh.deleteEpisodic)
 		}
 
-		// Per-assistant sandbox management
+		// Per-assistant desktop management
+		if deps.Desktop != nil {
+			activeAssistant.GET("/desktop", dh.getStatus)
+			activeAssistant.POST("/desktop/start", dh.start)
+			activeAssistant.POST("/desktop/pause", dh.pause)
+			activeAssistant.POST("/desktop/destroy", dh.destroy)
+		}
+
+		// Legacy sandbox management (removed with the CubeSandbox cutover).
 		if deps.Sandbox != nil {
 			activeAssistant.GET("/sandbox", sbxh.getStatus)
 			activeAssistant.POST("/sandbox/pause", sbxh.pause)

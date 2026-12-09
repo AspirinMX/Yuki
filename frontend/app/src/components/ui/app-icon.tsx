@@ -55,6 +55,7 @@ export type AppIconName =
   | 'game'
   | 'film'
   | 'planet'
+  | 'desktop'
   | 'cafe';
 
 const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
@@ -107,6 +108,7 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   game: { ion: 'game-controller-outline', sf: 'gamecontroller' },
   film: { ion: 'film-outline', sf: 'film' },
   planet: { ion: 'planet-outline', sf: 'globe.asia.australia' },
+  desktop: { ion: 'desktop-outline', sf: 'display' },
   cafe: { ion: 'cafe-outline', sf: 'cup.and.saucer' },
 };
 

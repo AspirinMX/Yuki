@@ -1,6 +1,8 @@
 package app
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strconv"
@@ -98,7 +100,20 @@ type Config struct {
 	SandboxIdleTimeout    time.Duration
 
 	// E2B desktop sandbox
-	DesktopMaxRuntime time.Duration
+	DesktopMaxRuntime     time.Duration
+	DesktopPublicURL      string
+	DesktopTemplateID     string
+	E2BAPIURL             string
+	E2BSandboxURL         string
+	E2BAPIKey             string
+	E2BDomain             string
+	E2BEgressProxyAddr    string
+	E2BEgressProxyUser    string
+	E2BEgressProxyPass    string
+	YukiMasterKey         string
+	ResticBinary          string
+	DesktopBackupPrefix   string
+	DesktopBackupCacheDir string
 
 	// Optional external Xray gRPC API for stats and dynamic blacklist synchronization.
 	XrayAPIAddr string
@@ -226,6 +241,19 @@ func LoadConfig() (Config, error) {
 		SandboxDaemonPort:     envInt("SANDBOX_DAEMON_PORT", 49990),
 		SandboxIdleTimeout:    envDuration("SANDBOX_IDLE_TIMEOUT", 15*time.Minute),
 		DesktopMaxRuntime:     envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
+		DesktopPublicURL:      strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
+		DesktopTemplateID:     envString("E2B_TEMPLATE_ID", "yuki-desktop-v1"),
+		E2BAPIURL:             envString("E2B_API_URL", "https://api.e2b.app"),
+		E2BSandboxURL:         envString("E2B_SANDBOX_URL", "https://sandbox.e2b.app"),
+		E2BAPIKey:             envString("E2B_API_KEY", ""),
+		E2BDomain:             envString("E2B_DOMAIN", "e2b.app"),
+		E2BEgressProxyAddr:    envString("E2B_EGRESS_PROXY_ADDR", ""),
+		E2BEgressProxyUser:    envString("E2B_EGRESS_PROXY_USER", ""),
+		E2BEgressProxyPass:    envRaw("E2B_EGRESS_PROXY_PASS", ""),
+		YukiMasterKey:         envRaw("YUKI_MASTER_KEY", ""),
+		ResticBinary:          envString("RESTIC_BIN", "restic"),
+		DesktopBackupPrefix:   envString("DESKTOP_BACKUP_PREFIX", "desktop-backups"),
+		DesktopBackupCacheDir: envString("DESKTOP_BACKUP_CACHE_DIR", "/tmp/yuki-restic-cache"),
 		XrayAPIAddr:           envString("XRAY_API_ADDR", ""),
 		JSWorkerGRPCAddr:      strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
 		JSWorkerToken:         envRaw("JS_WORKER_TOKEN", ""),
@@ -329,6 +357,19 @@ func (c Config) Validate() error {
 	}
 	if c.DesktopMaxRuntime < time.Minute || c.DesktopMaxRuntime > time.Hour {
 		return fmt.Errorf("DESKTOP_MAX_RUNTIME must be between 1m and 1h, got %s", c.DesktopMaxRuntime)
+	}
+	if c.E2BAPIKey != "" {
+		if strings.TrimSpace(c.DesktopTemplateID) == "" {
+			return fmt.Errorf("E2B_TEMPLATE_ID is required when E2B_API_KEY is set")
+		}
+		master := strings.TrimSpace(c.YukiMasterKey)
+		decoded, b64Err := base64.StdEncoding.DecodeString(master)
+		if b64Err != nil || len(decoded) != 32 {
+			decoded, hexErr := hex.DecodeString(master)
+			if hexErr != nil || len(decoded) != 32 {
+				return fmt.Errorf("YUKI_MASTER_KEY must be 32-byte base64 or hex when E2B_API_KEY is set")
+			}
+		}
 	}
 	switch c.AgentPTCMode {
 	case "", agent.PTCOff, agent.PTCMixed:
