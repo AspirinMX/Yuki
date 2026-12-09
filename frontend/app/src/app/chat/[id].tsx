@@ -1,18 +1,29 @@
 import * as Clipboard from 'expo-clipboard';
+import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   Modal,
-  Pressable,
+  Platform,
+  ScrollView,
   StyleSheet,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassComposer } from '@/components/chat/glass-composer';
 import { MessageBubble } from '@/components/chat/message-bubble';
@@ -35,8 +46,9 @@ import {
 import { hapticSuccess } from '@/lib/haptics';
 import type { Assistant, Message, MessagePart } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
+import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { Radii, Typography } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
 
 const QUICK_STARTERS = [
@@ -44,6 +56,183 @@ const QUICK_STARTERS = [
   'chat.suggestNews',
   'chat.suggestReminder',
 ] as const;
+
+function ZoomableLightbox({
+  uri,
+  onClose,
+  onNotify,
+}: {
+  uri: string | null;
+  onClose: () => void;
+  onNotify: (msg: string) => void;
+}) {
+  const { t } = useAppTranslation();
+  const insets = useSafeAreaInsets();
+  const [imgLoading, setImgLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const savedTx = useSharedValue(0);
+  const savedTy = useSharedValue(0);
+
+  const [prevUri, setPrevUri] = useState(uri);
+  if (prevUri !== uri) {
+    setPrevUri(uri);
+    setImgLoading(Boolean(uri));
+  }
+
+  useEffect(() => {
+    scale.set(1);
+    savedScale.set(1);
+    tx.set(0);
+    ty.set(0);
+    savedTx.set(0);
+    savedTy.set(0);
+  }, [uri, scale, savedScale, tx, ty, savedTx, savedTy]);
+
+  const pinch = useMemo(
+    () =>
+      Gesture.Pinch()
+        .onUpdate((e) => {
+          scale.set(Math.max(1, Math.min(4, savedScale.get() * e.scale)));
+        })
+        .onEnd(() => {
+          const cur = scale.get();
+          if (cur <= 1.05) {
+            scale.set(withSpring(1, SPRING_JELLY_PRESS));
+            savedScale.set(1);
+            tx.set(withSpring(0, SPRING_JELLY_PRESS));
+            ty.set(withSpring(0, SPRING_JELLY_PRESS));
+            savedTx.set(0);
+            savedTy.set(0);
+          } else {
+            savedScale.set(cur);
+          }
+        }),
+    [scale, savedScale, tx, ty, savedTx, savedTy],
+  );
+
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .onUpdate((e) => {
+          if (savedScale.get() <= 1.05) return;
+          tx.set(savedTx.get() + e.translationX);
+          ty.set(savedTy.get() + e.translationY);
+        })
+        .onEnd(() => {
+          if (savedScale.get() <= 1.05) return;
+          savedTx.set(tx.get());
+          savedTy.set(ty.get());
+        }),
+    [savedScale, savedTx, savedTy, tx, ty],
+  );
+
+  const doubleTap = useMemo(
+    () =>
+      Gesture.Tap()
+        .numberOfTaps(2)
+        .onEnd(() => {
+          if (savedScale.get() > 1.1) {
+            scale.set(withSpring(1, SPRING_JELLY_PRESS));
+            savedScale.set(1);
+            tx.set(withSpring(0, SPRING_JELLY_PRESS));
+            ty.set(withSpring(0, SPRING_JELLY_PRESS));
+            savedTx.set(0);
+            savedTy.set(0);
+          } else {
+            scale.set(withSpring(2.2, SPRING_JELLY_PRESS));
+            savedScale.set(2.2);
+          }
+        }),
+    [scale, savedScale, tx, ty, savedTx, savedTy],
+  );
+
+  const gesture = useMemo(
+    () => Gesture.Simultaneous(pinch, pan, doubleTap),
+    [pinch, pan, doubleTap],
+  );
+
+  const imgAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
+  }));
+
+  const handleSaveOrShare = async () => {
+    if (!uri || saving) return;
+    setSaving(true);
+    try {
+      if (Platform.OS === 'web') {
+        await Linking.openURL(uri);
+        return;
+      }
+      const dir = new Directory(Paths.cache, 'yuki-lightbox');
+      if (!dir.exists) dir.create({ intermediates: true, idempotent: true });
+      const target = new ExpoFile(dir, `yuki-image-${Date.now()}.jpg`);
+      if (target.exists) target.delete();
+      const downloaded = await ExpoFile.downloadFileAsync(uri, target, { idempotent: true });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(downloaded.uri);
+      } else {
+        onNotify(t('chat.imageSaved'));
+      }
+    } catch {
+      onNotify(t('chat.saveImageFailed'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      visible={uri !== null}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <GestureHandlerRootView style={styles.lightboxBackdrop}>
+        <View style={[styles.lightboxHeader, { paddingTop: insets.top + 10 }]}>
+          <JellyPressable compact onPress={onClose}>
+            <View style={styles.lightboxBtn}>
+              <AppIcon name="close" size={20} color="#FFFFFF" />
+            </View>
+          </JellyPressable>
+          <JellyPressable compact onPress={() => void handleSaveOrShare()} disabled={saving}>
+            <View style={styles.lightboxBtn}>
+              {saving ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <AppIcon name="share" size={19} color="#FFFFFF" />
+              )}
+            </View>
+          </JellyPressable>
+        </View>
+
+        <GestureDetector gesture={gesture}>
+          <Animated.View style={[styles.lightboxStage, imgAnimStyle]}>
+            {uri ? (
+              <Image
+                source={{ uri }}
+                style={styles.lightboxImage}
+                contentFit="contain"
+                onLoadEnd={() => setImgLoading(false)}
+                onError={() => setImgLoading(false)}
+              />
+            ) : null}
+          </Animated.View>
+        </GestureDetector>
+
+        {imgLoading ? (
+          <View style={styles.lightboxSpinner} pointerEvents="none">
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          </View>
+        ) : null}
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}
 
 export default function ChatScreen() {
   const { t, locale } = useAppTranslation();
@@ -71,6 +260,7 @@ export default function ChatScreen() {
     loadMessages,
     sendMessage,
     retryMessage,
+    discardFailedMessage,
     markRead,
     cancelActiveRun,
     upsertAssistantLocal,
@@ -87,10 +277,15 @@ export default function ChatScreen() {
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
   const [actionTarget, setActionTarget] = useState<Message | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
+  const [newlyArrivedIds, setNewlyArrivedIds] = useState<Set<string>>(() => new Set());
 
   const listRef = useRef<FlatList<Message>>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasAssistantInStoreRef = useRef(false);
+  const showScrollBottomRef = useRef(false);
+  const seenMaxSeqRef = useRef(0);
+  const hydratedInitialRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToastText(msg);
@@ -124,6 +319,45 @@ export default function ChatScreen() {
 
   // 倒序用于 inverted FlatList（天然贴底，新消息零跳动）
   const invertedMessages = useMemo(() => [...messages].reverse(), [messages]);
+
+  const [prevAssistantId, setPrevAssistantId] = useState(assistantId);
+  if (prevAssistantId !== assistantId) {
+    setPrevAssistantId(assistantId);
+    setUnreadWhileScrolled(0);
+    setNewlyArrivedIds(new Set());
+  }
+
+  useEffect(() => {
+    seenMaxSeqRef.current = 0;
+    hydratedInitialRef.current = false;
+  }, [assistantId]);
+
+  useEffect(() => {
+    if (loadingInitial) return;
+    const confirmedMax = messages.reduce((acc, m) => (m.seq > 0 ? Math.max(acc, m.seq) : acc), 0);
+    if (!hydratedInitialRef.current) {
+      hydratedInitialRef.current = true;
+      seenMaxSeqRef.current = confirmedMax;
+      return;
+    }
+    if (confirmedMax > seenMaxSeqRef.current) {
+      const fresh = messages.filter((m) => m.seq > seenMaxSeqRef.current);
+      seenMaxSeqRef.current = confirmedMax;
+      if (fresh.length > 0) {
+        setNewlyArrivedIds((prev) => {
+          const next = new Set(prev);
+          for (const m of fresh) next.add(m.id);
+          return next;
+        });
+        if (showScrollBottomRef.current) {
+          const peerCount = fresh.filter((m) => m.role !== 'user').length;
+          if (peerCount > 0) {
+            setUnreadWhileScrolled((c) => c + peerCount);
+          }
+        }
+      }
+    }
+  }, [loadingInitial, messages]);
 
   useEffect(() => {
     if (!assistantId) return;
@@ -217,22 +451,47 @@ export default function ChatScreen() {
   const handleScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offsetY = e.nativeEvent.contentOffset.y;
     setShowScrollBottom((prev) => {
-      if (!prev && offsetY > 240) return true;
-      if (prev && offsetY < 140) return false;
+      if (!prev && offsetY > 240) {
+        showScrollBottomRef.current = true;
+        return true;
+      }
+      if (prev && offsetY < 140) {
+        showScrollBottomRef.current = false;
+        setUnreadWhileScrolled(0);
+        return false;
+      }
       return prev;
     });
   }, []);
 
   const scrollToLatest = () => {
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    showScrollBottomRef.current = false;
     setShowScrollBottom(false);
+    setUnreadWhileScrolled(0);
   };
+
+  const handleJumpToQuote = useCallback(
+    (seq: number) => {
+      const idx = invertedMessages.findIndex((m) => m.seq > 0 && Math.floor(m.seq) === Math.floor(seq));
+      if (idx >= 0) {
+        listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.5 });
+      }
+    },
+    [invertedMessages],
+  );
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
   const liveLabel = formatAssistantLiveStatus(assistant?.status, activeRun?.toolName, t);
   const islandVisible = Boolean(liveLabel) || wsState === 'reconnecting';
   const islandText = liveLabel || t('chat.reconnecting');
   const islandTone = liveLabel ? 'accent' : 'warning';
+  const headerSubtitle =
+    wsState === 'reconnecting'
+      ? t('chat.reconnecting')
+      : wsState === 'disconnected'
+        ? t('chat.offline')
+        : t('chat.online');
 
   const topHeaderHeight = insets.top + 68;
 
@@ -285,10 +544,17 @@ export default function ChatScreen() {
                   numberOfLines={1}
                   style={[
                     styles.navSub,
-                    { color: liveLabel ? palette.accent : palette.textSecondary },
+                    {
+                      color:
+                        wsState === 'connected'
+                          ? palette.textSecondary
+                          : wsState === 'reconnecting'
+                            ? palette.warning
+                            : palette.textTertiary,
+                    },
                   ]}
                 >
-                  {liveLabel || t('chat.online')}
+                  {headerSubtitle}
                 </Text>
               </View>
             </LiquidGlassSurface>
@@ -349,14 +615,23 @@ export default function ChatScreen() {
             pointerEvents="box-none"
           >
             <JellyPressable compact onPress={scrollToLatest}>
-              <LiquidGlassSurface
-                variant="island"
-                radius={Radii.pill}
-                floating
-                contentStyle={styles.scrollBottomCircle}
-              >
-                <AppIcon name="chevron-down" size={20} color={palette.text} />
-              </LiquidGlassSurface>
+              <View>
+                <LiquidGlassSurface
+                  variant="island"
+                  radius={Radii.pill}
+                  floating
+                  contentStyle={styles.scrollBottomCircle}
+                >
+                  <AppIcon name="chevron-down" size={20} color={palette.text} />
+                </LiquidGlassSurface>
+                {unreadWhileScrolled > 0 ? (
+                  <View style={[styles.scrollBadge, { backgroundColor: palette.accent }]}>
+                    <Text style={styles.scrollBadgeText}>
+                      {unreadWhileScrolled > 99 ? '99+' : String(unreadWhileScrolled)}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </JellyPressable>
           </Animated.View>
         ) : null}
@@ -389,8 +664,9 @@ export default function ChatScreen() {
             <ActivityIndicator size="small" color={palette.accent} />
           </View>
         ) : messages.length === 0 ? (
-          <View
-            style={[
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[
               styles.welcomeWrap,
               { paddingTop: topHeaderHeight + 24, paddingBottom: insets.bottom + 110 },
             ]}
@@ -422,7 +698,7 @@ export default function ChatScreen() {
                 </JellyPressable>
               ))}
             </View>
-          </View>
+          </ScrollView>
         ) : (
           <FlatList
             ref={listRef}
@@ -433,6 +709,7 @@ export default function ChatScreen() {
             keyboardShouldPersistTaps="handled"
             onScroll={handleScroll}
             scrollEventThrottle={16}
+            onScrollToIndexFailed={() => undefined}
             onEndReached={() => void handleLoadOlder()}
             onEndReachedThreshold={0.25}
             contentContainerStyle={{
@@ -476,10 +753,13 @@ export default function ChatScreen() {
                   prevSameSender={prevSameSender}
                   nextSameSender={nextSameSender}
                   timestampLabel={timestampLabel}
+                  animateEnter={Boolean(item._optimistic || newlyArrivedIds.has(item.id))}
                   onPreviewImage={(url) => setPreviewUrl(url)}
                   onRetry={
                     assistantId ? (optId) => void retryMessage(assistantId, optId) : undefined
                   }
+                  onQuickReply={(msg) => setReplyTarget(msg)}
+                  onJumpToQuote={handleJumpToQuote}
                   onOpenActions={(msg) => setActionTarget(msg)}
                   onNotify={showToast}
                 />
@@ -522,40 +802,44 @@ export default function ChatScreen() {
             ) : null}
 
             {actionTarget._failed && assistantId ? (
-              <JellyPressable
-                onPress={() => {
-                  const optId = actionTarget.id;
-                  setActionTarget(null);
-                  void retryMessage(assistantId, optId);
-                }}
-              >
-                <View style={styles.sheetRow}>
-                  <AppIcon name="refresh" size={19} color={palette.danger} />
-                  <Text style={[styles.sheetRowText, { color: palette.danger }]}>{t('chat.resend')}</Text>
-                </View>
-              </JellyPressable>
+              <>
+                <JellyPressable
+                  onPress={() => {
+                    const optId = actionTarget.id;
+                    setActionTarget(null);
+                    void retryMessage(assistantId, optId);
+                  }}
+                >
+                  <View style={styles.sheetRow}>
+                    <AppIcon name="refresh" size={19} color={palette.accent} />
+                    <Text style={[styles.sheetRowText, { color: palette.accent }]}>{t('chat.resend')}</Text>
+                  </View>
+                </JellyPressable>
+                <JellyPressable
+                  onPress={() => {
+                    const optId = actionTarget.id;
+                    setActionTarget(null);
+                    discardFailedMessage(assistantId, optId);
+                  }}
+                >
+                  <View style={styles.sheetRow}>
+                    <AppIcon name="trash" size={19} color={palette.danger} />
+                    <Text style={[styles.sheetRowText, { color: palette.danger }]}>
+                      {t('chat.discardFailed')}
+                    </Text>
+                  </View>
+                </JellyPressable>
+              </>
             ) : null}
           </View>
         ) : null}
       </GlassModal>
 
-      <Modal
-        visible={previewUrl !== null}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setPreviewUrl(null)}
-      >
-        <Pressable style={styles.lightboxBackdrop} onPress={() => setPreviewUrl(null)}>
-          {previewUrl ? (
-            <Image
-              source={{ uri: previewUrl }}
-              style={styles.lightboxImage}
-              contentFit="contain"
-            />
-          ) : null}
-        </Pressable>
-      </Modal>
+      <ZoomableLightbox
+        uri={previewUrl}
+        onClose={() => setPreviewUrl(null)}
+        onNotify={showToast}
+      />
     </GlassStage>
   );
 }
@@ -572,7 +856,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   welcomeWrap: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
@@ -684,6 +968,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  scrollBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+    ...Typography.tabular,
+  },
   sheetList: {
     paddingVertical: 2,
     gap: 2,
@@ -701,13 +1002,39 @@ const styles = StyleSheet.create({
   },
   lightboxBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.9)',
+    backgroundColor: 'rgba(0,0,0,0.94)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
+  },
+  lightboxHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 16,
+    right: 16,
+    zIndex: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  lightboxBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightboxStage: {
+    width: '100%',
+    height: '82%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   lightboxImage: {
     width: '100%',
-    height: '82%',
+    height: '100%',
+  },
+  lightboxSpinner: {
+    position: 'absolute',
   },
 });

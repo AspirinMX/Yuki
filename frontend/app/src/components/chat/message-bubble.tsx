@@ -2,17 +2,28 @@ import { Directory, File as ExpoFile, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { MarkdownText, PlainLinkText } from '@/components/chat/markdown-text';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text } from '@/components/ui/app-text';
 import { yukiApi } from '@/lib/api/yuki';
 import { formatMessagePreview } from '@/lib/formatters/chat';
-import { hapticReject } from '@/lib/haptics';
+import { hapticReject, hapticSegment } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
+import { SPRING_JELLY_PRESS } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
@@ -31,6 +42,11 @@ interface CachedMediaUrl {
 
 const mediaUrlCache = new Map<string, CachedMediaUrl>();
 const mediaUrlInflight = new Map<string, Promise<CachedMediaUrl>>();
+
+export function clearMediaUrlCache(): void {
+  mediaUrlCache.clear();
+  mediaUrlInflight.clear();
+}
 
 function getCachedMediaUrl(assetId: string): CachedMediaUrl | null {
   const cached = mediaUrlCache.get(assetId);
@@ -388,8 +404,11 @@ interface MessageBubbleProps {
   prevSameSender: boolean;
   nextSameSender: boolean;
   timestampLabel?: string;
+  animateEnter?: boolean;
   onPreviewImage: (url: string) => void;
   onRetry?: (id: string) => void;
+  onQuickReply?: (message: Message) => void;
+  onJumpToQuote?: (seq: number) => void;
   onOpenActions?: (message: Message) => void;
   onNotify?: (msg: string) => void;
 }
@@ -401,14 +420,75 @@ export const MessageBubble = memo(function MessageBubble({
   prevSameSender,
   nextSameSender,
   timestampLabel,
+  animateEnter = false,
   onPreviewImage,
   onRetry,
+  onQuickReply,
+  onJumpToQuote,
   onOpenActions,
   onNotify,
 }: MessageBubbleProps) {
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
   const reducedMotion = useReducedMotion();
+  const swipeX = useSharedValue(0);
+  const swipeArmed = useSharedValue(false);
+
+  const triggerQuickReply = useCallback(() => {
+    if (!message._optimistic && onQuickReply) {
+      onQuickReply(message);
+    }
+  }, [message, onQuickReply]);
+
+  const fireSwipeTick = useCallback(() => {
+    hapticSegment();
+  }, []);
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(Boolean(onQuickReply && !message._optimistic))
+        .activeOffsetX([14, 999])
+        .failOffsetY([-12, 12])
+        .onUpdate((e) => {
+          const clamped = Math.max(0, Math.min(56, e.translationX * 0.65));
+          swipeX.set(clamped);
+          if (clamped >= 36 && !swipeArmed.get()) {
+            swipeArmed.set(true);
+            scheduleOnRN(fireSwipeTick);
+          } else if (clamped < 30 && swipeArmed.get()) {
+            swipeArmed.set(false);
+          }
+        })
+        .onEnd(() => {
+          const shouldReply = swipeArmed.get();
+          swipeArmed.set(false);
+          swipeX.set(
+            reducedMotion ? withTiming(0, { duration: 110 }) : withSpring(0, SPRING_JELLY_PRESS),
+          );
+          if (shouldReply) {
+            scheduleOnRN(triggerQuickReply);
+          }
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            swipeArmed.set(false);
+            swipeX.set(
+              reducedMotion ? withTiming(0, { duration: 110 }) : withSpring(0, SPRING_JELLY_PRESS),
+            );
+          }
+        }),
+    [fireSwipeTick, message._optimistic, onQuickReply, reducedMotion, swipeArmed, swipeX, triggerQuickReply],
+  );
+
+  const swipeRowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeX.value }],
+  }));
+
+  const swipeIconStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, swipeX.value / 34),
+    transform: [{ scale: 0.7 + Math.min(0.3, (swipeX.value / 36) * 0.3) }],
+  }));
 
   // 无限单流聊天：静默隐藏历史上下文边界项，仅展示真实系统提示文本
   if (message.parts?.some((p) => p.type === 'context_boundary')) {
@@ -436,7 +516,11 @@ export const MessageBubble = memo(function MessageBubble({
   const hasImages = imageParts.length > 0;
   const hasStatus = Boolean(message._failed || message._optimistic);
   const hasTextOrFiles =
-    Boolean(textBody) || fileParts.length > 0 || Boolean(replyToMessage) || hasStatus;
+    Boolean(textBody) ||
+    fileParts.length > 0 ||
+    Boolean(replyToMessage) ||
+    Boolean(message.reply_to_seq) ||
+    hasStatus;
 
   const cornerRadii = isMine
     ? {
@@ -464,8 +548,14 @@ export const MessageBubble = memo(function MessageBubble({
 
       {hasTextOrFiles ? (
         <View style={hasImages ? styles.mediaTextPad : styles.textContent}>
-          {replyToMessage ? (
-            <View
+          {replyToMessage || message.reply_to_seq ? (
+            <Pressable
+              disabled={!replyToMessage || !onJumpToQuote}
+              onPress={() => {
+                if (replyToMessage && onJumpToQuote) {
+                  onJumpToQuote(replyToMessage.seq);
+                }
+              }}
               style={[
                 styles.replyQuoteBox,
                 {
@@ -482,26 +572,40 @@ export const MessageBubble = memo(function MessageBubble({
                 ]}
               />
               <View style={styles.replyQuoteMeta}>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.replyQuoteAuthor,
-                    { color: isMine ? '#FFFFFF' : palette.accent },
-                  ]}
-                >
-                  {replyToMessage.role === 'user' ? t('chat.me') : (assistantName ?? t('chat.assistant'))}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.replyQuoteText,
-                    { color: isMine ? 'rgba(255,255,255,0.82)' : palette.textSecondary },
-                  ]}
-                >
-                  {formatMessagePreview(replyToMessage, t)}
-                </Text>
+                {replyToMessage ? (
+                  <>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.replyQuoteAuthor,
+                        { color: isMine ? '#FFFFFF' : palette.accent },
+                      ]}
+                    >
+                      {replyToMessage.role === 'user' ? t('chat.me') : (assistantName ?? t('chat.assistant'))}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.replyQuoteText,
+                        { color: isMine ? 'rgba(255,255,255,0.82)' : palette.textSecondary },
+                      ]}
+                    >
+                      {formatMessagePreview(replyToMessage, t)}
+                    </Text>
+                  </>
+                ) : (
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.replyQuoteText,
+                      { color: isMine ? 'rgba(255,255,255,0.75)' : palette.textTertiary },
+                    ]}
+                  >
+                    {t('chat.quotedUnavailable')}
+                  </Text>
+                )}
               </View>
-            </View>
+            </Pressable>
           ) : null}
 
           {fileParts.map((part, idx) => (
@@ -549,9 +653,11 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <Animated.View
       entering={
-        reducedMotion
-          ? FadeIn.duration(140)
-          : FadeInDown.springify().damping(14).stiffness(280).mass(0.7)
+        !animateEnter
+          ? undefined
+          : reducedMotion
+            ? FadeIn.duration(140)
+            : FadeInDown.springify().damping(14).stiffness(280).mass(0.7)
       }
       style={[
         styles.row,
@@ -567,62 +673,85 @@ export const MessageBubble = memo(function MessageBubble({
         </View>
       ) : null}
 
-      <View style={[styles.bubbleCol, isMine ? styles.alignEnd : styles.alignStart]}>
-        <View style={styles.bubbleLine}>
-          {isMine && message._failed && onRetry ? (
-            <JellyPressable compact onPress={() => onRetry(message.id)} style={styles.retryBtn}>
-              <AppIcon name="refresh" size={18} color={palette.danger} />
-            </JellyPressable>
-          ) : null}
-
-          <JellyPressable
-            onLongPress={onOpenActions ? () => onOpenActions(message) : undefined}
-            haptic="light"
-          >
-            <View
+      <GestureDetector gesture={swipeGesture}>
+        <View style={styles.swipeWrap}>
+          {onQuickReply && !message._optimistic ? (
+            <Animated.View
+              pointerEvents="none"
               style={[
-                hasImages ? styles.bubbleBoxMedia : styles.bubbleBox,
-                cornerRadii,
-                {
-                  backgroundColor: isMine ? palette.bubbleMineBg : palette.bubblePeerBg,
-                },
+                styles.swipeReplyBadge,
+                { backgroundColor: palette.fillSubtle },
+                swipeIconStyle,
               ]}
             >
-              {innerContent}
-            </View>
-          </JellyPressable>
-        </View>
+              <AppIcon name="reply" size={15} color={palette.accent} />
+            </Animated.View>
+          ) : null}
 
-        {webSources.length > 0 ? (
-          <View style={styles.sourcesWrap}>
-            {webSources.slice(0, 4).map((src, idx) => (
+          <Animated.View
+            style={[
+              styles.bubbleCol,
+              isMine ? styles.alignEnd : styles.alignStart,
+              swipeRowStyle,
+            ]}
+          >
+            <View style={styles.bubbleLine}>
+              {isMine && message._failed && onRetry ? (
+                <JellyPressable compact onPress={() => onRetry(message.id)} style={styles.retryBtn}>
+                  <AppIcon name="refresh" size={18} color={palette.danger} />
+                </JellyPressable>
+              ) : null}
+
               <JellyPressable
-                key={`${src.url}-${idx}`}
-                onPress={() => {
-                  if (src.url) {
-                    WebBrowser.openBrowserAsync(src.url).catch(() => undefined);
-                  }
-                }}
+                onLongPress={onOpenActions ? () => onOpenActions(message) : undefined}
+                haptic="light"
               >
                 <View
                   style={[
-                    styles.sourceChip,
-                    { backgroundColor: palette.cardSurface },
+                    hasImages ? styles.bubbleBoxMedia : styles.bubbleBox,
+                    cornerRadii,
+                    {
+                      backgroundColor: isMine ? palette.bubbleMineBg : palette.bubblePeerBg,
+                    },
                   ]}
                 >
-                  <AppIcon name="link" size={12} color={palette.accent} />
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.sourceText, { color: palette.textSecondary }]}
-                  >
-                    {src.title || src.url}
-                  </Text>
+                  {innerContent}
                 </View>
               </JellyPressable>
-            ))}
-          </View>
-        ) : null}
-      </View>
+            </View>
+
+            {webSources.length > 0 ? (
+              <View style={styles.sourcesWrap}>
+                {webSources.slice(0, 4).map((src, idx) => (
+                  <JellyPressable
+                    key={`${src.url}-${idx}`}
+                    onPress={() => {
+                      if (src.url) {
+                        WebBrowser.openBrowserAsync(src.url).catch(() => undefined);
+                      }
+                    }}
+                  >
+                    <View
+                      style={[
+                        styles.sourceChip,
+                        { backgroundColor: palette.cardSurface },
+                      ]}
+                    >
+                      <AppIcon name="link" size={12} color={palette.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.sourceText, { color: palette.textSecondary }]}
+                      >
+                        {src.title || src.url}
+                      </Text>
+                    </View>
+                  </JellyPressable>
+                ))}
+              </View>
+            ) : null}
+          </Animated.View>
+        </View>
+      </GestureDetector>
     </Animated.View>
   );
 });
@@ -641,6 +770,19 @@ const styles = StyleSheet.create({
   bubbleCol: {
     maxWidth: '82%',
     gap: 6,
+  },
+  swipeWrap: {
+    width: '100%',
+    justifyContent: 'center',
+  },
+  swipeReplyBadge: {
+    position: 'absolute',
+    left: 2,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   alignEnd: {
     alignItems: 'flex-end',

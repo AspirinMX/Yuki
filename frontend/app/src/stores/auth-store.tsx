@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { clearMediaUrlCache } from '@/components/chat/message-bubble';
 import {
   clearAuthSession,
   loadStoredSession,
@@ -16,6 +17,7 @@ import {
   saveCachedUser,
 } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
+import { disablePushNotifications } from '@/lib/notifications';
 import { clearUserChatCache } from '@/lib/storage/chat-cache';
 import type { User, UserSettings } from '@/lib/types/api';
 
@@ -47,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     registerSessionExpiredHandler(() => {
       const uid = userIdRef.current;
+      clearMediaUrlCache();
       if (uid) {
         void clearUserChatCache(uid);
       }
@@ -107,8 +110,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const uid = userIdRef.current;
+    await disablePushNotifications().catch(() => undefined);
     await yukiApi.logout().catch(() => undefined);
     await clearAuthSession();
+    clearMediaUrlCache();
     if (uid) {
       await clearUserChatCache(uid);
     }

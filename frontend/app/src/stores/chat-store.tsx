@@ -55,6 +55,7 @@ interface ChatContextValue {
     replyToSeq?: number,
   ) => Promise<Message>;
   retryMessage: (assistantId: string, optimisticId: string) => Promise<void>;
+  discardFailedMessage: (assistantId: string, optimisticId: string) => void;
   markRead: (assistantId: string, seq: number) => void;
   cancelActiveRun: (assistantId: string) => Promise<void>;
   upsertAssistantLocal: (assistant: Assistant) => void;
@@ -75,7 +76,15 @@ function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
     byKey.set(key, msg);
   }
   return Array.from(byKey.values()).sort((a, b) => {
-    if (a.seq !== b.seq) return a.seq - b.seq;
+    const aConfirmed = !a._optimistic && a.seq > 0;
+    const bConfirmed = !b._optimistic && b.seq > 0;
+    if (aConfirmed && bConfirmed) {
+      if (a.seq !== b.seq) return a.seq - b.seq;
+      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    }
+    if (aConfirmed !== bConfirmed) {
+      return aConfirmed ? -1 : 1;
+    }
     return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
   });
 }
@@ -205,8 +214,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
       );
       const activeIds = new Set(sorted.map((assistant) => assistant.id));
-      for (const assistant of assistantsRef.current) {
-        if (!activeIds.has(assistant.id)) removeAssistantLocal(assistant.id);
+      const staleIds = assistantsRef.current
+        .filter((assistant) => !activeIds.has(assistant.id))
+        .map((assistant) => assistant.id);
+      if (staleIds.length > 0) {
+        setActiveRuns((prev) => {
+          const next = { ...prev };
+          let changed = false;
+          for (const sid of staleIds) {
+            if (next[sid]) {
+              delete next[sid];
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
       }
       setAssistants((prev) => {
         const existing = new Map(prev.map((assistant) => [assistant.id, assistant]));
@@ -228,7 +250,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } finally {
       if (userIdRef.current === uid) setBootstrapping(false);
     }
-  }, [removeAssistantLocal, schedulePersistAssistants]);
+  }, [schedulePersistAssistants]);
 
   const syncMissedDeltas = useCallback(
     async (
@@ -264,6 +286,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           });
 
           const byAssistant = new Map(deltas.map((delta) => [delta.assistant_id, delta]));
+          const ackTargets: { id: string; seq: number }[] = [];
           setAssistants((prev) => {
             if (!isActive()) return prev;
             const sorted = sortAssistants(
@@ -274,13 +297,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
                 const latestMsg = pageLast && pageLast.seq >= (a.last_message?.seq ?? 0)
                   ? pageLast
                   : a.last_message;
+                const nextLastSeq = Math.max(a.last_seq, hit.last_seq);
+                const isActiveOpen = activeChatRef.current === a.id;
+                if (isActiveOpen && nextLastSeq > a.last_read_seq) {
+                  ackTargets.push({ id: a.id, seq: nextLastSeq });
+                }
+                const nextReadSeq = isActiveOpen
+                  ? Math.max(a.last_read_seq, nextLastSeq)
+                  : Math.max(a.last_read_seq, hit.last_read_seq);
+                const nextUnread = isActiveOpen
+                  ? 0
+                  : hit.last_seq >= a.last_seq && hit.last_read_seq >= a.last_read_seq
+                    ? hit.unread_count
+                    : a.unread_count;
                 return {
                   ...a,
-                  last_seq: Math.max(a.last_seq, hit.last_seq),
-                  last_read_seq: Math.max(a.last_read_seq, hit.last_read_seq),
-                  unread_count: hit.last_seq >= a.last_seq && hit.last_read_seq >= a.last_read_seq
-                    ? hit.unread_count
-                    : a.unread_count,
+                  last_seq: nextLastSeq,
+                  last_read_seq: nextReadSeq,
+                  unread_count: nextUnread,
                   last_message: latestMsg,
                   last_message_at: latestMsg?.created_at ?? a.last_message_at,
                 };
@@ -289,6 +323,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
             schedulePersistAssistants(sorted);
             return sorted;
           });
+          for (const target of ackTargets) {
+            wsRef.current?.sendAckRead(target.id, target.seq);
+            yukiApi.markRead(target.id, target.seq).catch(() => undefined);
+          }
         }, isActive);
       } catch {
         // ignore background delta errors
@@ -581,15 +619,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const sendMessage = useCallback(
     async (assistantId: string, text: string, parts?: MessagePart[], replyToSeq?: number) => {
       const clientMsgId = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
-      const currentMsgs = messagesByAssistant[assistantId] ?? [];
-      const maxSeq = currentMsgs.reduce((acc, m) => Math.max(acc, m.seq), 0);
       const nowIso = new Date().toISOString();
 
       const optimistic: Message = {
         id: clientMsgId,
-        user_id: user?.id ?? '',
+        user_id: userIdRef.current ?? '',
         assistant_id: assistantId,
-        seq: maxSeq + 0.5,
+        seq: 0,
         client_msg_id: clientMsgId,
         role: 'user',
         sender_type: 'user',
@@ -648,12 +684,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    [messagesByAssistant, user?.id, schedulePersistAssistants, schedulePersistMessages],
+    [schedulePersistAssistants, schedulePersistMessages],
   );
 
   const retryMessage = useCallback(
     async (assistantId: string, optimisticId: string) => {
-      const failed = (messagesByAssistant[assistantId] ?? []).find((m) => m.id === optimisticId);
+      const failed = (messagesRef.current[assistantId] ?? []).find((m) => m.id === optimisticId);
       if (!failed || !failed.client_msg_id) return;
 
       setMessagesByAssistant((prev) => ({
@@ -704,8 +740,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         showAppToast(err instanceof ApiError ? err.message : t('chat.sendFailedTip'), 'error');
       }
     },
-    [messagesByAssistant, schedulePersistAssistants, schedulePersistMessages],
+    [schedulePersistAssistants, schedulePersistMessages],
   );
+
+  const discardFailedMessage = useCallback((assistantId: string, optimisticId: string) => {
+    setMessagesByAssistant((prev) => {
+      const list = prev[assistantId];
+      if (!list) return prev;
+      return {
+        ...prev,
+        [assistantId]: list.filter((m) => m.id !== optimisticId),
+      };
+    });
+  }, []);
 
   const markRead = useCallback(
     (assistantId: string, seq: number) => {
@@ -767,6 +814,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       loadMessages,
       sendMessage,
       retryMessage,
+      discardFailedMessage,
       markRead,
       cancelActiveRun,
       upsertAssistantLocal,
@@ -784,6 +832,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       loadMessages,
       sendMessage,
       retryMessage,
+      discardFailedMessage,
       markRead,
       cancelActiveRun,
       upsertAssistantLocal,

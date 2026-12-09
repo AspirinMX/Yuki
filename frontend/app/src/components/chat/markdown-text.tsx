@@ -29,6 +29,12 @@ type MarkdownBlock =
       ordered: boolean;
       items: { marker: string; indent: number; text: string }[];
     }
+  | {
+      type: 'table';
+      headers: string[];
+      alignments: ('left' | 'center' | 'right')[];
+      rows: string[][];
+    }
   | { type: 'paragraph'; text: string };
 
 type InlineToken =
@@ -46,6 +52,30 @@ const RULE_RE = /^\s*(?:[-*_]\s*){3,}$/;
 const QUOTE_RE = /^\s*>\s?(.*)$/;
 const UNORDERED_RE = /^(\s*)[-*+]\s+(.+)$/;
 const ORDERED_RE = /^(\s*)(\d+)\.\s+(.+)$/;
+const TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function parseTableAlignments(line: string): ('left' | 'center' | 'right')[] {
+  return splitTableRow(line).map((cell) => {
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    if (left && right) return 'center';
+    if (right) return 'right';
+    return 'left';
+  });
+}
+
+function isTableStart(lines: string[], idx: number): boolean {
+  if (idx + 1 >= lines.length) return false;
+  const header = lines[idx];
+  const sep = lines[idx + 1];
+  if (!header.includes('|') || !TABLE_SEP_RE.test(sep)) return false;
+  return splitTableRow(header).length >= 2;
+}
 
 function isSpecialLine(line: string): boolean {
   return (
@@ -158,10 +188,29 @@ function parseMarkdownBlocks(raw: string): MarkdownBlock[] {
       continue;
     }
 
+    // GFM Markdown table
+    if (isTableStart(lines, i)) {
+      const headers = splitTableRow(lines[i]);
+      const alignments = parseTableAlignments(lines[i + 1]);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|') && !isSpecialLine(lines[i])) {
+        rows.push(splitTableRow(lines[i]));
+        i += 1;
+      }
+      blocks.push({ type: 'table', headers, alignments, rows });
+      continue;
+    }
+
     // Regular paragraph (group adjacent plain lines)
     const paraLines: string[] = [line];
     i += 1;
-    while (i < lines.length && lines[i].trim() !== '' && !isSpecialLine(lines[i])) {
+    while (
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !isSpecialLine(lines[i]) &&
+      !isTableStart(lines, i)
+    ) {
       paraLines.push(lines[i]);
       i += 1;
     }
@@ -655,6 +704,81 @@ export const MarkdownText = memo(function MarkdownText({
                 <View style={[styles.rulePill, { backgroundColor: palette.fillSubtle }]} />
               </View>
             );
+          case 'table': {
+            const colCount = Math.max(
+              block.headers.length,
+              ...block.rows.map((r) => r.length),
+            );
+            const tableBg = palette.mode === 'dark' ? '#101013' : palette.canvasBase;
+            const headerBg =
+              palette.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(118,118,128,0.12)';
+            const stripeBg =
+              palette.mode === 'dark' ? 'rgba(255,255,255,0.03)' : 'rgba(118,118,128,0.05)';
+            return (
+              <View key={key} style={[styles.tableCard, { backgroundColor: tableBg }]}>
+                <ScrollView
+                  horizontal
+                  nestedScrollEnabled
+                  showsHorizontalScrollIndicator={false}
+                >
+                  <View>
+                    <View style={[styles.tableRow, { backgroundColor: headerBg }]}>
+                      {Array.from({ length: colCount }).map((_, cIdx) => {
+                        const align = block.alignments[cIdx] ?? 'left';
+                        return (
+                          <View key={`${key}-h-${cIdx}`} style={styles.tableCell}>
+                            <Text
+                              style={[
+                                styles.tableHeaderText,
+                                { color: textColor, textAlign: align },
+                              ]}
+                            >
+                              {renderInlineTokens(
+                                parseInlineTokens(block.headers[cIdx] ?? ''),
+                                palette,
+                                palette.accent,
+                                `${key}-h-${cIdx}`,
+                              )}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                    {block.rows.map((row, rIdx) => (
+                      <View
+                        key={`${key}-r-${rIdx}`}
+                        style={[
+                          styles.tableRow,
+                          rIdx % 2 === 1 ? { backgroundColor: stripeBg } : null,
+                        ]}
+                      >
+                        {Array.from({ length: colCount }).map((__, cIdx) => {
+                          const align = block.alignments[cIdx] ?? 'left';
+                          return (
+                            <View key={`${key}-r-${rIdx}-c-${cIdx}`} style={styles.tableCell}>
+                              <Text
+                                style={[
+                                  styles.tableCellText,
+                                  { color: textColor, textAlign: align },
+                                ]}
+                              >
+                                {renderInlineTokens(
+                                  parseInlineTokens(row[cIdx] ?? ''),
+                                  palette,
+                                  palette.accent,
+                                  `${key}-r-${rIdx}-c-${cIdx}`,
+                                )}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            );
+          }
           case 'paragraph':
             return (
               <Text key={key} style={[styles.bodyText, { color: textColor }]}>
@@ -797,6 +921,30 @@ const styles = StyleSheet.create({
   quoteBar: {
     width: 3,
     borderRadius: 2,
+  },
+  tableCard: {
+    borderRadius: CODE_BLOCK_RADIUS,
+    overflow: 'hidden',
+    marginVertical: 2,
+  },
+  tableRow: {
+    flexDirection: 'row',
+  },
+  tableCell: {
+    minWidth: 96,
+    maxWidth: 200,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    justifyContent: 'center',
+  },
+  tableHeaderText: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  tableCellText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   quoteText: {
     flexGrow: 1,

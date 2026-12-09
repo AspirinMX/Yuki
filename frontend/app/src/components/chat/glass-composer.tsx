@@ -76,6 +76,8 @@ export function GlassComposer({
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeUploads, setActiveUploads] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const uploadControllersRef = useRef<Set<AbortController>>(new Set());
   const uploading = activeUploads > 0;
   const [sending, setSending] = useState(false);
   const inputRef = useRef<AppTextInputHandle>(null);
@@ -86,7 +88,24 @@ export function GlassComposer({
     }
   }, [replyTarget]);
 
+  useEffect(() => {
+    const controllers = uploadControllersRef.current;
+    return () => {
+      for (const ctrl of controllers) {
+        ctrl.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
+
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !uploading && !sending;
+
+  const cancelUploads = () => {
+    for (const ctrl of uploadControllersRef.current) {
+      ctrl.abort();
+    }
+    uploadControllersRef.current.clear();
+  };
 
   const uploadFile = async (
     uri: string,
@@ -95,9 +114,18 @@ export function GlassComposer({
     kind: 'image' | 'file',
     webFile?: File,
   ) => {
+    const controller = new AbortController();
+    uploadControllersRef.current.add(controller);
     setActiveUploads((count) => count + 1);
+    setUploadProgress(0.05);
     try {
-      const asset = await yukiApi.uploadMedia({ uri, name, mimeType, webFile });
+      const asset = await yukiApi.uploadMedia(
+        { uri, name, mimeType, webFile },
+        {
+          signal: controller.signal,
+          onProgress: (frac) => setUploadProgress(frac),
+        },
+      );
       setAttachments((prev) => [
         ...prev,
         {
@@ -109,10 +137,19 @@ export function GlassComposer({
         },
       ]);
     } catch (err) {
-      hapticReject();
-      onError?.(err instanceof ApiError ? err.message : t('chat.attachmentFailed'));
+      if (err instanceof ApiError && err.code === 'upload_cancelled') {
+        onError?.(t('chat.uploadCancelled'));
+      } else {
+        hapticReject();
+        onError?.(err instanceof ApiError ? err.message : t('chat.attachmentFailed'));
+      }
     } finally {
-      setActiveUploads((count) => count - 1);
+      uploadControllersRef.current.delete(controller);
+      setActiveUploads((count) => {
+        const next = Math.max(0, count - 1);
+        if (next === 0) setUploadProgress(0);
+        return next;
+      });
     }
   };
 
@@ -125,7 +162,7 @@ export function GlassComposer({
           onError?.(t('chat.cameraPermission'));
           return;
         }
-        const res = await ImagePicker.launchCameraAsync({ quality: 1 });
+        const res = await ImagePicker.launchCameraAsync({ quality: 0.85 });
         if (res.canceled || !res.assets?.[0]) return;
         const asset = res.assets[0];
         await uploadFile(
@@ -138,18 +175,21 @@ export function GlassComposer({
       } else {
         const res = await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 1,
+          quality: 0.85,
+          allowsMultipleSelection: true,
+          selectionLimit: 6,
           preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
         });
-        if (res.canceled || !res.assets?.[0]) return;
-        const asset = res.assets[0];
-        await uploadFile(
-          asset.uri,
-          asset.fileName || `image-${Date.now()}.jpg`,
-          asset.mimeType || 'image/jpeg',
-          'image',
-          asset.file,
-        );
+        if (res.canceled || !res.assets?.length) return;
+        for (const asset of res.assets) {
+          await uploadFile(
+            asset.uri,
+            asset.fileName || `image-${Date.now()}.jpg`,
+            asset.mimeType || 'image/jpeg',
+            'image',
+            asset.file,
+          );
+        }
       }
     } catch {
       onError?.(t('chat.imagePickFailed'));
@@ -298,6 +338,36 @@ export function GlassComposer({
             </JellyPressable>
           </LiquidGlassSurface>
         </Animated.View>
+      ) : null}
+
+      {uploading ? (
+        <LiquidGlassSurface
+          variant="chip"
+          radius={Radii.island}
+          floating
+          contentStyle={styles.uploadBanner}
+        >
+          <ActivityIndicator size="small" color={palette.accent} />
+          <View style={styles.uploadMeta}>
+            <Text style={[styles.uploadLabel, { color: palette.text }]}>
+              {t('chat.uploading', { percent: Math.round(uploadProgress * 100) })}
+            </Text>
+            <View style={[styles.uploadTrack, { backgroundColor: palette.fillSubtle }]}>
+              <View
+                style={[
+                  styles.uploadFill,
+                  {
+                    backgroundColor: palette.accent,
+                    width: `${Math.max(6, Math.round(uploadProgress * 100))}%`,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+          <JellyPressable compact onPress={cancelUploads}>
+            <AppIcon name="close" size={16} color={palette.textSecondary} />
+          </JellyPressable>
+        </LiquidGlassSurface>
       ) : null}
 
       {attachments.length > 0 ? (
@@ -482,6 +552,30 @@ const styles = StyleSheet.create({
   attachName: {
     fontSize: 12,
     maxWidth: 110,
+  },
+  uploadBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  uploadMeta: {
+    flex: 1,
+    gap: 5,
+  },
+  uploadLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  uploadTrack: {
+    height: 4,
+    borderRadius: 2,
+    overflow: 'hidden',
+  },
+  uploadFill: {
+    height: '100%',
+    borderRadius: 2,
   },
   composerRow: {
     flexDirection: 'row',
