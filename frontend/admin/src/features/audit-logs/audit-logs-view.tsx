@@ -49,6 +49,13 @@ const OUTCOME_OPTIONS = [
   { value: 'failure', label: '失败' },
 ];
 
+function toSafeIso(value?: string): string | undefined {
+  if (!value) return undefined;
+  const normalized = value.includes('T') ? value : value.replace(' ', 'T');
+  const d = new Date(normalized);
+  return Number.isNaN(d.getTime()) ? undefined : d.toISOString();
+}
+
 export function AuditLogsView() {
   const { resolveUser } = useUserDirectory();
   const [items, setItems] = useState<AuditEvent[]>([]);
@@ -66,8 +73,8 @@ export function AuditLogsView() {
 
   useEffect(() => {
     let active = true;
-    const from = dateRange?.[0] ? new Date(dateRange[0]).toISOString() : undefined;
-    const to = dateRange?.[1] ? new Date(dateRange[1]).toISOString() : undefined;
+    const from = toSafeIso(dateRange?.[0]);
+    const to = toSafeIso(dateRange?.[1]);
     adminApi
       .listAuditLogs({
         actor_id: actorId || undefined,

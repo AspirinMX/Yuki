@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -39,6 +40,7 @@ import {
   IconUser,
   IconUserGroup,
 } from '@arco-design/web-react/icon';
+import { clearUserDirectoryCache } from '@/hooks/use-user-directory';
 import { authApi } from '@/lib/api/admin';
 import { ApiError, registerUnauthorizedHandler } from '@/lib/api/client';
 import type { User } from '@/lib/types/admin';
@@ -84,11 +86,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [checking, setChecking] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [checkAttempt, setCheckAttempt] = useState(0);
+  const pathnameRef = useRef(pathname);
+
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
 
   const redirectToLogin = useCallback(() => {
-    const next = pathname && pathname !== '/' ? `?next=${encodeURIComponent(pathname)}` : '';
+    const curPath = pathnameRef.current;
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    const full = `${curPath || '/'}${search}`;
+    const next = full && full !== '/' ? `?next=${encodeURIComponent(full)}` : '';
     router.replace(`/login${next}`);
-  }, [pathname, router]);
+  }, [router]);
 
   useEffect(() => {
     registerUnauthorizedHandler(redirectToLogin);
@@ -131,6 +141,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   const handleLogout = async () => {
     await authApi.logout().catch(() => undefined);
+    clearUserDirectoryCache();
     Message.success('已退出登录');
     router.replace('/login');
   };
@@ -190,6 +201,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <Layout.Sider
           collapsed={collapsed}
           collapsible
+          breakpoint="lg"
+          onCollapse={(val) => setCollapsed(val)}
           trigger={null}
           width={220}
           collapsedWidth={64}

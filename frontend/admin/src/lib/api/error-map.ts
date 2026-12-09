@@ -10,6 +10,10 @@ const CODE_MESSAGES: Record<string, string> = {
   not_found: '目标记录不存在或已被删除',
   conflict: '数据存在冲突，请刷新后重试',
   internal_error: '服务暂时不可用，请稍后重试',
+  insufficient_credits: '可用额度不足，无法完成操作',
+  credit_account_frozen: '该用户额度账户已冻结，请先恢复或补充额度',
+  invalid_credit_delta: '额度调整数量无效，请输入非零整数',
+  credit_price_missing: '尚未配置对应的计费定价项，请检查计费配置',
 };
 
 export function translateApiError(status: number, payload?: BackendErrorPayload | null): string {
@@ -60,18 +64,14 @@ export function translateApiError(status: number, payload?: BackendErrorPayload 
   if (raw.includes('max_uses')) {
     return '最大使用次数必须为正整数';
   }
-  if (raw.includes('count must be <= 100')) {
-    return '单次最多批量生成 100 个邀请码';
+  if (payload?.code && CODE_MESSAGES[payload.code]) {
+    return CODE_MESSAGES[payload.code];
   }
   if (raw.includes('not configured')) {
     return '当前服务模块尚未启用，请联系平台运维检查部署配置';
   }
   if (raw.includes('duplicate') || raw.includes('already exists') || raw.includes('unique')) {
     return '已存在相同记录，请更换名称或编号后重试';
-  }
-
-  if (payload?.code && CODE_MESSAGES[payload.code]) {
-    return CODE_MESSAGES[payload.code];
   }
 
   if (status === 401) return CODE_MESSAGES.unauthorized;

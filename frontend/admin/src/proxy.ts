@@ -24,8 +24,9 @@ export function proxy(request: NextRequest) {
 
   if (!hasSessionCookie) {
     const loginUrl = new URL('/login', request.url);
-    if (pathname !== '/') {
-      loginUrl.searchParams.set('next', pathname);
+    const fullTarget = `${pathname}${request.nextUrl.search}`;
+    if (fullTarget !== '/') {
+      loginUrl.searchParams.set('next', fullTarget);
     }
     return NextResponse.redirect(loginUrl);
   }

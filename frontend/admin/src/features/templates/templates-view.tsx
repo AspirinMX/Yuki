@@ -142,6 +142,7 @@ export function TemplatesView() {
 
   const openEditDrawer = (tpl: AssistantTemplate) => {
     setEditing(tpl);
+    form.resetFields();
     const mc = tpl.default_model_config;
     const tc = tpl.default_tool_config;
     form.setFieldsValue({
@@ -149,7 +150,7 @@ export function TemplatesView() {
       avatar_url: tpl.avatar_url ?? '',
       bio: tpl.bio ?? '',
       system_prompt: tpl.system_prompt ?? '',
-      default_model_name: tpl.default_model_name || 'gpt-6.2-astra',
+      default_model_name: tpl.default_model_name || chatModelOptions[0]?.value || 'gpt-6.2-astra',
       reasoning_effort: mc?.reasoning_effort || 'medium',
       max_input_tokens: mc?.max_input_tokens || 1000000,
       max_output_tokens: mc?.max_output_tokens || 128000,
@@ -165,7 +166,12 @@ export function TemplatesView() {
   };
 
   const handleSave = async () => {
-    const values = await form.validate();
+    let values: TemplateFormValues;
+    try {
+      values = await form.validate();
+    } catch {
+      return;
+    }
     const payload: AssistantTemplateInput = {
       name: values.name.trim(),
       avatar_url: values.avatar_url?.trim() ?? '',
@@ -221,6 +227,7 @@ export function TemplatesView() {
           triggerReload();
         } catch (err) {
           Message.error(err instanceof ApiError ? err.message : '删除失败');
+          throw err;
         }
       },
     });
@@ -396,7 +403,7 @@ export function TemplatesView() {
               <Form.Item
                 label="默认思考深度"
                 field="reasoning_effort"
-                rules={[{ required: true }]}
+                rules={[{ required: true, message: '请选择默认思考深度' }]}
               >
                 <Select options={REASONING_EFFORT_OPTIONS} />
               </Form.Item>
@@ -438,7 +445,7 @@ export function TemplatesView() {
               <Form.Item
                 label="步数提醒阈值"
                 field="soft_step_warn"
-                rules={[{ required: true, type: 'number', min: 1 }]}
+                rules={[{ required: true, type: 'number', min: 1, message: '请输入大于 0 的整数' }]}
               >
                 <InputNumber min={1} suffix="步" style={{ width: '100%' }} />
               </Form.Item>
@@ -447,7 +454,7 @@ export function TemplatesView() {
               <Form.Item
                 label="超步宽限上限"
                 field="hard_step_grace"
-                rules={[{ required: true, type: 'number', min: 1 }]}
+                rules={[{ required: true, type: 'number', min: 1, message: '请输入大于 0 的整数' }]}
               >
                 <InputNumber min={1} suffix="步" style={{ width: '100%' }} />
               </Form.Item>
@@ -456,7 +463,7 @@ export function TemplatesView() {
               <Form.Item
                 label="消息合并窗口"
                 field="coalesce_ms"
-                rules={[{ required: true, type: 'number', min: 0 }]}
+                rules={[{ required: true, type: 'number', min: 0, message: '不能小于 0 毫秒' }]}
               >
                 <InputNumber min={0} suffix="毫秒" style={{ width: '100%' }} />
               </Form.Item>

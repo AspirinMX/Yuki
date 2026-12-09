@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Button,
   Card,
@@ -37,10 +38,12 @@ const DECISION_FILTER_OPTIONS = [
 ];
 
 export function ToolCallsView() {
+  const searchParams = useSearchParams();
+  const initialDecision = searchParams.get('review_decision') ?? '';
   const { resolveUser } = useUserDirectory();
   const [items, setItems] = useState<ToolCallRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [decisionFilter, setDecisionFilter] = useState('');
+  const [decisionFilter, setDecisionFilter] = useState(initialDecision);
   const [page, setPage] = useState(1);
   const [reloadTick, setReloadTick] = useState(0);
   const [activeRecord, setActiveRecord] = useState<ToolCallRecord | null>(null);

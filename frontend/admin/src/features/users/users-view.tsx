@@ -84,6 +84,7 @@ export function UsersView() {
           triggerReload();
         } catch (err) {
           Message.error(err instanceof ApiError ? err.message : '更新失败');
+          throw err;
         }
       },
     });
@@ -130,7 +131,7 @@ export function UsersView() {
       title: '注册时间',
       dataIndex: 'created_at',
       width: 180,
-      render: (val: string) => formatDateTime(val),
+      render: (val: string) => <span className="tabular-nums">{formatDateTime(val)}</span>,
     },
     {
       title: '操作',
@@ -215,7 +216,6 @@ export function UsersView() {
               setKeyword('');
             }}
           />
-          <span className="text-xs text-[var(--color-text-3)]">共 {total} 位用户</span>
         </div>
 
         <Table

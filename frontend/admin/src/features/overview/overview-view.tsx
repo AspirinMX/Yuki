@@ -8,11 +8,13 @@ import {
   Grid,
   Message,
   Progress,
+  Result,
   Skeleton,
   Statistic,
 } from '@arco-design/web-react';
 import {
   IconCloud,
+  IconDesktop,
   IconFile,
   IconIdcard,
   IconRefresh,
@@ -37,6 +39,7 @@ const QUICK_ENTRIES = [
   { href: '/templates', title: '助手模板', icon: <IconRobot /> },
   { href: '/runs', title: '运行记录', icon: <IconThunderbolt /> },
   { href: '/tool-calls', title: '工具审核', icon: <IconTool /> },
+  { href: '/desktops', title: '桌面实例', icon: <IconDesktop /> },
   { href: '/risk-policies', title: '风控策略', icon: <IconSafe /> },
   { href: '/audit-logs', title: '安全审计', icon: <IconFile /> },
   { href: '/providers', title: '模型与服务商', icon: <IconCloud /> },
@@ -47,6 +50,7 @@ export function OverviewView() {
   const router = useRouter();
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
@@ -54,10 +58,14 @@ export function OverviewView() {
     adminApi
       .getOverview()
       .then((res) => {
-        if (active) setData(res);
+        if (active) {
+          setData(res);
+          setLoadError(false);
+        }
       })
       .catch((err) => {
         if (active) {
+          setLoadError(true);
           Message.error(err instanceof ApiError ? err.message : '加载概览数据失败');
         }
       })
@@ -71,6 +79,7 @@ export function OverviewView() {
 
   const handleRefresh = useCallback(() => {
     setLoading(true);
+    setLoadError(false);
     setReloadTick((n) => n + 1);
   }, []);
 
@@ -85,12 +94,26 @@ export function OverviewView() {
         </Button>
       </div>
 
+      {loadError && !data ? (
+        <Card>
+          <Result
+            status="error"
+            title="概览数据加载失败"
+            extra={
+              <Button type="primary" onClick={handleRefresh}>
+                重新加载
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <>
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>
           <Card hoverable onClick={() => router.push('/users')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
-              <Statistic title="注册用户" value={data?.total_users ?? 0} suffix="人" groupSeparator />
-              <div className="mt-2 text-xs text-[var(--color-text-3)]">
+              <Statistic title="注册用户" value={data?.total_users ?? 0} suffix="人" groupSeparator styleValue={{ fontVariantNumeric: 'tabular-nums' }} />
+              <div className="mt-2 text-xs text-[var(--color-text-3)] tabular-nums">
                 活跃账号 {data?.active_users ?? 0} 人
               </div>
             </Skeleton>
@@ -103,10 +126,11 @@ export function OverviewView() {
               <Statistic
                 title="平台额度"
                 value={data?.total_credits ?? 0}
-                suffix="credits"
+                suffix="点"
                 groupSeparator
+                styleValue={{ fontVariantNumeric: 'tabular-nums' }}
               />
-              <div className="mt-2 text-xs text-[var(--color-text-3)]">
+              <div className="mt-2 text-xs text-[var(--color-text-3)] tabular-nums">
                 冻结账户 {data?.frozen_credit_accounts ?? 0} 个
               </div>
             </Skeleton>
@@ -114,29 +138,28 @@ export function OverviewView() {
         </Col>
 
         <Col xs={24} sm={12} lg={6}>
-          <Card hoverable onClick={() => router.push('/templates')} style={{ cursor: 'pointer' }}>
+          <Card>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
                 title="用户助手总数"
                 value={data?.total_assistants ?? 0}
                 suffix="个"
                 groupSeparator
+                styleValue={{ fontVariantNumeric: 'tabular-nums' }}
               />
-              <div className="mt-2 text-xs text-[var(--color-text-3)]">覆盖全部正常账号</div>
             </Skeleton>
           </Card>
         </Col>
 
         <Col xs={24} sm={12} lg={6}>
-          <Card hoverable onClick={() => router.push('/runs')} style={{ cursor: 'pointer' }}>
+          <Card hoverable onClick={() => router.push('/runs?status=running')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
                 title="进行中任务"
                 value={data?.running_loops ?? 0}
                 suffix="项"
-                styleValue={{ color: 'rgb(var(--arcoblue-6))' }}
+                styleValue={{ color: 'rgb(var(--arcoblue-6))', fontVariantNumeric: 'tabular-nums' }}
               />
-              <div className="mt-2 text-xs text-[var(--color-text-3)]">实时运行状态</div>
             </Skeleton>
           </Card>
         </Col>
@@ -148,7 +171,7 @@ export function OverviewView() {
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <div className="mb-2 flex items-baseline justify-between">
                 <span className="text-sm text-[var(--color-text-2)]">提示词缓存命中率</span>
-                <span className="text-xl font-semibold text-[var(--color-text-1)]">
+                <span className="text-xl font-semibold text-[var(--color-text-1)] tabular-nums">
                   {formatPercent(data?.avg_cache_hit_ratio)}
                 </span>
               </div>
@@ -158,7 +181,7 @@ export function OverviewView() {
         </Col>
 
         <Col xs={24} sm={12} lg={8}>
-          <Card hoverable onClick={() => router.push('/tool-calls')} style={{ cursor: 'pointer' }}>
+          <Card hoverable onClick={() => router.push('/tool-calls?review_decision=deny')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
                 title="工具审核拦截"
@@ -169,6 +192,7 @@ export function OverviewView() {
                     (data?.reviewed_denied_tools ?? 0) > 0
                       ? 'rgb(var(--orange-6))'
                       : 'var(--color-text-1)',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               />
             </Skeleton>
@@ -176,7 +200,7 @@ export function OverviewView() {
         </Col>
 
         <Col xs={24} sm={12} lg={8}>
-          <Card hoverable onClick={() => router.push('/runs')} style={{ cursor: 'pointer' }}>
+          <Card hoverable onClick={() => router.push('/runs?status=force_stopped')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
                 title="超步强停次数"
@@ -187,12 +211,15 @@ export function OverviewView() {
                     (data?.force_stopped_runs ?? 0) > 0
                       ? 'rgb(var(--red-6))'
                       : 'var(--color-text-1)',
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               />
             </Skeleton>
           </Card>
         </Col>
       </Row>
+        </>
+      )}
 
       <Card title="快捷入口" style={{ marginTop: 16 }}>
         <Row gutter={[12, 12]}>

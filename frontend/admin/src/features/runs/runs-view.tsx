@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
+  Alert,
   Button,
   Card,
   Descriptions,
@@ -43,22 +45,34 @@ const STATUS_FILTER_OPTIONS = [
   { value: 'running', label: '运行中' },
   { value: 'completed', label: '已完成' },
   { value: 'force_stopped', label: '超步强停' },
+  { value: 'insufficient_credits', label: '额度不足' },
   { value: 'failed', label: '执行失败' },
   { value: 'cancelled', label: '已取消' },
 ];
 
 export function RunsView() {
+  const searchParams = useSearchParams();
+  const initialStatus = searchParams.get('status') ?? '';
   const { resolveUser } = useUserDirectory();
   const [items, setItems] = useState<AgentRun[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [minStepsDraft, setMinStepsDraft] = useState<number | undefined>(undefined);
   const [minSteps, setMinSteps] = useState<number | undefined>(undefined);
+  const minStepsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const traceSeqRef = useRef(0);
   const [page, setPage] = useState(1);
   const [reloadTick, setReloadTick] = useState(0);
 
   const [traceVisible, setTraceVisible] = useState(false);
   const [traceLoading, setTraceLoading] = useState(false);
   const [traceData, setTraceData] = useState<RunTrace | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (minStepsTimerRef.current) clearTimeout(minStepsTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -91,16 +105,23 @@ export function RunsView() {
   }, []);
 
   const openTrace = async (run: AgentRun) => {
+    const seq = ++traceSeqRef.current;
     setTraceVisible(true);
     setTraceLoading(true);
     setTraceData(null);
     try {
       const res = await adminApi.getRunTrace(run.id);
-      setTraceData(res);
+      if (seq === traceSeqRef.current) {
+        setTraceData(res);
+      }
     } catch (err) {
-      Message.error(err instanceof ApiError ? err.message : '加载运行追踪失败');
+      if (seq === traceSeqRef.current) {
+        Message.error(err instanceof ApiError ? err.message : '加载运行追踪失败');
+      }
     } finally {
-      setTraceLoading(false);
+      if (seq === traceSeqRef.current) {
+        setTraceLoading(false);
+      }
     }
   };
 
@@ -254,12 +275,17 @@ export function RunsView() {
               min={0}
               placeholder="最小步数"
               suffix="步"
-              value={minSteps}
+              value={minStepsDraft}
               style={{ width: 160 }}
               onChange={(val) => {
-                setLoading(true);
-                setPage(1);
-                setMinSteps(typeof val === 'number' ? val : undefined);
+                const next = typeof val === 'number' ? val : undefined;
+                setMinStepsDraft(next);
+                if (minStepsTimerRef.current) clearTimeout(minStepsTimerRef.current);
+                minStepsTimerRef.current = setTimeout(() => {
+                  setLoading(true);
+                  setPage(1);
+                  setMinSteps(next);
+                }, 350);
               }}
             />
           </Space>
@@ -361,7 +387,19 @@ export function RunsView() {
                           <pre className="admin-mono-pre">{record.output_content}</pre>
                         </div>
                       ) : null}
-                      <DiagnosticSection
+                          {run.status === 'failed' || run.status === 'insufficient_credits' ? (
+                  <Alert
+                    type="error"
+                    className="mb-4"
+                    content={
+                      run.status === 'insufficient_credits'
+                        ? '该次运行因用户可用额度不足而中止。'
+                        : '该次运行执行失败，可展开底部「技术诊断信息」查看详细异常。'
+                    }
+                  />
+                ) : null}
+
+            <DiagnosticSection
                         title="工具调用技术详情"
                         items={[
                           { label: '原始工具名', value: record.tool_name },
@@ -406,6 +444,18 @@ export function RunsView() {
                 )}
               </Tabs.TabPane>
             </Tabs>
+
+                {run.status === 'failed' || run.status === 'insufficient_credits' ? (
+                  <Alert
+                    type="error"
+                    className="mb-4"
+                    content={
+                      run.status === 'insufficient_credits'
+                        ? '该次运行因用户可用额度不足而中止。'
+                        : '该次运行执行失败，可展开底部「技术诊断信息」查看详细异常。'
+                    }
+                  />
+                ) : null}
 
             <DiagnosticSection
               items={[

@@ -208,20 +208,22 @@
 
 ## 六、信息架构与 API 对齐清单
 
-管理后台导航控制在 **9 个业务入口**，与后端 `/api/v1/admin/*` 接口一一对应：
+管理后台导航控制在 **11 个业务入口**，与后端 `/api/v1/admin/*` 接口一一对应：
 
 | 侧栏分组 | 菜单名称 | 路由 | 对应后端接口 | 核心视图形态 |
 | :--- | :--- | :--- | :--- | :--- |
 | — | 登录 | `/login` | `POST /api/v1/auth/login` | 居中极简登录卡片；校验 `user.role === 'admin'` |
-| 概览 | 运营总览 | `/` | `GET /api/v1/admin/overview` | 指标卡片网格（用户数/活跃用户、邀请码/已核销、助手数、进行中任务、超步强停、工具拦截、缓存命中率）+ 快捷入口 |
+| 概览 | 运营总览 | `/` | `GET /api/v1/admin/overview` | 指标卡片网格（注册用户/活跃账号、平台额度/冻结账户、用户助手总数、进行中任务、超步强停、工具拦截、缓存命中率）+ 快捷入口 |
 | 账号准入 | 用户管理 | `/users` | `GET /api/v1/admin/users`<br>`PATCH /api/v1/admin/users/:id` | 搜索 + 表格 + 角色/停用启停操作 |
-| 账号准入 | 邀请码管理 | `/invites` | `GET / POST / GET/:id / PATCH / DELETE /api/v1/admin/invite-codes` | 批量生成弹窗、一键复制邀请码、启停/编辑、核销用户明细抽屉 |
+| 账号准入 | 额度管理 | `/credits` | `GET /api/v1/admin/credits/accounts`<br>`GET /api/v1/admin/credits/accounts/:user_id/ledger`<br>`POST /api/v1/admin/credits/accounts/:user_id/entries` | 账户列表 + 状态筛选 + 发放/扣减弹窗 + 流水明细抽屉 |
 | 助手与运行 | 助手模板 | `/templates` | `GET / POST / PATCH / DELETE /api/v1/admin/assistant-templates` | 模板列表 + 结构化编辑抽屉（名称、简介、系统提示词、默认模型与思考深度、联网开关、审核策略、排序） |
 | 助手与运行 | 运行记录 | `/runs` | `GET /api/v1/admin/runs`<br>`GET /api/v1/admin/runs/:id/trace` | 状态/最小步数筛选 + 运行列表 + 时间线追踪抽屉（含折叠诊断信息） |
 | 助手与运行 | 工具审核 | `/tool-calls` | `GET /api/v1/admin/tool-calls` | 审核决策筛选 + 调用记录表 + 审核原因与参数详情抽屉 |
-| 安全与配置 | 风控策略 | `/risk-policies` | `GET /api/v1/admin/risk-policies`<br>`POST /api/v1/admin/risk-policies/dispatch` | 5 标签结构化表单 + 历史版本抽屉 + 危险发布确认 |
+| 助手与运行 | 桌面实例 | `/desktops` | `GET /api/v1/admin/desktops` | 实例列表 + 搜索/状态筛选 + 详情与折叠诊断信息抽屉 |
+| 安全与配置 | 风控策略 | `/risk-policies` | `GET /api/v1/admin/risk-policies`<br>`POST /api/v1/admin/risk-policies/dispatch` | 4 标签结构化表单 + 历史版本抽屉 + 危险发布确认 |
 | 安全与配置 | 安全审计 | `/audit-logs` | `GET /api/v1/admin/audit-logs` | 动作/级别/结果/时间范围筛选 + 审计表 + 详情与折叠诊断信息 |
-| 安全与配置 | 系统参数 | `/settings` | `GET / PATCH /api/v1/admin/settings` | 分组结构化业务参数表单 |
+| 安全与配置 | 模型与服务商 | `/providers` | `GET / POST / PATCH / DELETE /api/v1/admin/providers`<br>`GET / POST / PATCH / DELETE /api/v1/admin/models` | 服务商与模型分层配置、连接测试、停用与删除二次确认 |
+| 安全与配置 | 系统参数 | `/settings` | `GET / PATCH /api/v1/admin/settings` | 分组结构化业务参数表单（对话/审核/记忆整理/上下文摘要/阶段摘要/向量模型与运行保护阈值） |
 
 ---
 

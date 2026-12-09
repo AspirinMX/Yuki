@@ -200,7 +200,17 @@ export function ProvidersView() {
   };
 
   const handleSaveProvider = async () => {
-    const values = await providerForm.validate();
+    let values: ProviderFormValues;
+    try {
+      values = await providerForm.validate();
+    } catch {
+      return;
+    }
+    const newKey = values.api_key?.trim();
+    if (newKey && values.clear_api_key) {
+      Message.warning('请勿同时填写新密钥并勾选清除已保存密钥');
+      return;
+    }
     setSavingProvider(true);
     try {
       const extra =
@@ -245,13 +255,31 @@ export function ProvidersView() {
   };
 
   const handleToggleProviderEnabled = async (item: ProviderItem, enabled: boolean) => {
-    try {
-      await adminApi.updateProvider(item.id, { enabled });
-      Message.success(enabled ? `已启用「${item.name}」` : `已停用「${item.name}」`);
-      triggerReload();
-    } catch (err) {
-      Message.error(err instanceof ApiError ? err.message : '更新状态失败');
+    const execute = async () => {
+      try {
+        await adminApi.updateProvider(item.id, { enabled });
+        Message.success(enabled ? `已启用「${item.name}」` : `已停用「${item.name}」`);
+        triggerReload();
+      } catch (err) {
+        Message.error(err instanceof ApiError ? err.message : '更新状态失败');
+        throw err;
+      }
+    };
+    if (!enabled) {
+      Modal.confirm({
+        title: `停用服务商 · ${item.name}`,
+        content:
+          item.category === 'llm'
+            ? '停用后依赖该服务商的线上对话与后台任务将立即受影响，可随时重新启用。'
+            : '停用后依赖该联网搜索服务的助手将无法获取实时网页内容，可随时重新启用。',
+        okText: '确认停用',
+        cancelText: '取消',
+        okButtonProps: { status: 'danger' },
+        onOk: execute,
+      });
+      return;
     }
+    await execute().catch(() => undefined);
   };
 
   const handleTestProvider = async (item: ProviderItem) => {
@@ -291,6 +319,7 @@ export function ProvidersView() {
           triggerReload();
         } catch (err) {
           Message.error(err instanceof ApiError ? err.message : '删除服务商失败');
+          throw err;
         }
       },
     });
@@ -348,7 +377,12 @@ export function ProvidersView() {
   };
 
   const handleSaveModel = async () => {
-    const values = await modelForm.validate();
+    let values: ModelFormValues;
+    try {
+      values = await modelForm.validate();
+    } catch {
+      return;
+    }
     setSavingModel(true);
     try {
       const isEmbed = values.model_type === 'embedding';
@@ -384,13 +418,28 @@ export function ProvidersView() {
   };
 
   const handleToggleModelEnabled = async (item: ProviderModel, enabled: boolean) => {
-    try {
-      await adminApi.updateModel(item.id, { enabled });
-      Message.success(enabled ? `已启用「${item.display_name}」` : `已停用「${item.display_name}」`);
-      triggerReload();
-    } catch (err) {
-      Message.error(err instanceof ApiError ? err.message : '更新模型状态失败');
+    const execute = async () => {
+      try {
+        await adminApi.updateModel(item.id, { enabled });
+        Message.success(enabled ? `已启用「${item.display_name}」` : `已停用「${item.display_name}」`);
+        triggerReload();
+      } catch (err) {
+        Message.error(err instanceof ApiError ? err.message : '更新模型状态失败');
+        throw err;
+      }
+    };
+    if (!enabled) {
+      Modal.confirm({
+        title: `停用模型 · ${item.display_name}`,
+        content: '停用后新对话与模板配置将不再使用该模型，可随时重新启用。',
+        okText: '确认停用',
+        cancelText: '取消',
+        okButtonProps: { status: 'danger' },
+        onOk: execute,
+      });
+      return;
     }
+    await execute().catch(() => undefined);
   };
 
   const handleDeleteModel = (item: ProviderModel) => {
@@ -407,6 +456,7 @@ export function ProvidersView() {
           triggerReload();
         } catch (err) {
           Message.error(err instanceof ApiError ? err.message : '删除模型失败');
+          throw err;
         }
       },
     });
@@ -434,7 +484,7 @@ export function ProvidersView() {
       title: '接入协议',
       dataIndex: 'driver',
       width: 150,
-      render: (val: string) => PROVIDER_DRIVER_LABEL[val] ?? val,
+      render: (val: string) => PROVIDER_DRIVER_LABEL[val] ?? '其他接入协议',
     },
     {
       title: '接口地址',
@@ -537,7 +587,7 @@ export function ProvidersView() {
       title: '搜索服务',
       dataIndex: 'driver',
       width: 150,
-      render: (val: string) => PROVIDER_DRIVER_LABEL[val] ?? val,
+      render: (val: string) => PROVIDER_DRIVER_LABEL[val] ?? '其他接入协议',
     },
     {
       title: '接口地址',
@@ -646,7 +696,7 @@ export function ProvidersView() {
       dataIndex: 'model_type',
       width: 105,
       render: (val: string) => {
-        const meta = MODEL_TYPE_META[val] ?? { label: val, color: 'gray' };
+        const meta = MODEL_TYPE_META[val] ?? { label: '其他类型', color: 'gray' };
         return (
           <Tag size="small" color={meta.color}>
             {meta.label}
@@ -855,7 +905,13 @@ export function ProvidersView() {
           <Form.Item
             label="接口地址"
             field="base_url"
-            rules={[{ required: true, message: '请输入接口地址' }]}
+            rules={[
+              { required: true, message: '请输入接口地址' },
+              {
+                match: /^https?:\/\/.+/,
+                message: '接口地址须以 http:// 或 https:// 开头',
+              },
+            ]}
           >
             <Input
               placeholder={
@@ -897,7 +953,7 @@ export function ProvidersView() {
               <Form.Item
                 label="请求超时"
                 field="timeout_seconds"
-                rules={[{ required: true, type: 'number', min: 1, max: 1800 }]}
+                rules={[{ required: true, type: 'number', min: 1, max: 1800, message: '范围 1~1800 秒' }]}
               >
                 <InputNumber min={1} max={1800} suffix="秒" style={{ width: '100%' }} />
               </Form.Item>
@@ -907,7 +963,7 @@ export function ProvidersView() {
                 <Form.Item
                   label="结果缓存时长"
                   field="cache_ttl_seconds"
-                  rules={[{ required: true, type: 'number', min: 0, max: 86400 }]}
+                  rules={[{ required: true, type: 'number', min: 0, max: 86400, message: '范围 0~86400 秒' }]}
                 >
                   <InputNumber min={0} max={86400} suffix="秒" style={{ width: '100%' }} />
                 </Form.Item>
@@ -964,7 +1020,7 @@ export function ProvidersView() {
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label="模型类型" field="model_type" rules={[{ required: true }]}>
+              <Form.Item label="模型类型" field="model_type" rules={[{ required: true, message: '请选择模型类型' }]}>
                 <Select options={MODEL_TYPE_OPTIONS} />
               </Form.Item>
             </Col>
@@ -1000,26 +1056,35 @@ export function ProvidersView() {
           </Row>
 
           {selectedModelType === 'embedding' ? (
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item
-                  label="向量维度"
-                  field="embedding_dimensions"
-                  rules={[{ required: true, type: 'number', min: 1, max: 4096 }]}
-                >
-                  <InputNumber min={1} max={4096} suffix="维" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item
-                  label="单次最大输入"
-                  field="max_input_tokens"
-                  rules={[{ required: true, type: 'number', min: 1 }]}
-                >
-                  <InputNumber min={1} suffix="tokens" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-            </Row>
+            <>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item
+                    label="向量维度"
+                    field="embedding_dimensions"
+                    rules={[{ required: true, type: 'number', min: 1, max: 4096, message: '范围 1~4096 维' }]}
+                  >
+                    <InputNumber min={1} max={4096} suffix="维" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col span={12}>
+                  <Form.Item
+                    label="单次最大输入"
+                    field="max_input_tokens"
+                    rules={[{ required: true, type: 'number', min: 1, max: 1000000, message: '范围 1~1,000,000' }]}
+                  >
+                    <InputNumber min={1} max={1000000} suffix="tokens" style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={16}>
+                <Col span={12}>
+                  <Form.Item label="展示排序" field="sort_order">
+                    <InputNumber style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+            </>
           ) : (
             <>
               <Row gutter={16}>
@@ -1027,18 +1092,18 @@ export function ProvidersView() {
                   <Form.Item
                     label="最大输入长度"
                     field="max_input_tokens"
-                    rules={[{ required: true, type: 'number', min: 1 }]}
+                    rules={[{ required: true, type: 'number', min: 1, max: 1000000, message: '范围 1~1,000,000' }]}
                   >
-                    <InputNumber min={1} suffix="tokens" style={{ width: '100%' }} />
+                    <InputNumber min={1} max={1000000} suffix="tokens" style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
                 <Col span={12}>
                   <Form.Item
                     label="最大输出长度"
                     field="max_output_tokens"
-                    rules={[{ required: true, type: 'number', min: 1 }]}
+                    rules={[{ required: true, type: 'number', min: 1, max: 128000, message: '范围 1~128,000' }]}
                   >
-                    <InputNumber min={1} suffix="tokens" style={{ width: '100%' }} />
+                    <InputNumber min={1} max={128000} suffix="tokens" style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
               </Row>
@@ -1048,7 +1113,7 @@ export function ProvidersView() {
                   <Form.Item
                     label="默认思考深度"
                     field="default_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择默认思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>

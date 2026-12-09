@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { translateApiError } from '@/lib/api/error-map';
-import { fetchCurrentUser, readSessionCookies } from '@/lib/server/backend';
+import { clearAuthCookies, fetchCurrentUser, readSessionCookies } from '@/lib/server/backend';
 import type { User } from '@/lib/types/admin';
 
 export async function GET() {
@@ -20,7 +20,9 @@ export async function GET() {
 
     const user = (await upstream.json()) as User;
     if (user.role !== 'admin') {
-      return NextResponse.json({ message: '当前账号无管理后台访问权限' }, { status: 403 });
+      const res = NextResponse.json({ message: '当前账号无管理后台访问权限' }, { status: 403 });
+      clearAuthCookies(res);
+      return res;
     }
 
     return NextResponse.json({ user });

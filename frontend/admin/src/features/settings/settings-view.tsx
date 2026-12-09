@@ -9,6 +9,7 @@ import {
   InputNumber,
   Message,
   Modal,
+  Result,
   Select,
   Space,
   Spin,
@@ -118,8 +119,20 @@ function parseSettingsToForm(settings: SystemSettingsMap): SettingsFormValues {
 export function SettingsView() {
   const [form] = Form.useForm<SettingsFormValues>();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
   const [baseline, setBaseline] = useState<SettingsFormValues>(DEFAULT_VALUES);
   const [models, setModels] = useState<ProviderModel[]>([]);
 
@@ -174,9 +187,11 @@ export function SettingsView() {
         setBaseline(parsed);
         form.setFieldsValue(parsed);
         setDirty(false);
+        setLoadError(false);
       })
       .catch((err) => {
         if (active) {
+          setLoadError(true);
           Message.error(err instanceof ApiError ? err.message : '加载系统参数失败');
         }
       })
@@ -186,10 +201,15 @@ export function SettingsView() {
     return () => {
       active = false;
     };
-  }, [form]);
+  }, [form, reloadTick]);
 
   const handleSave = async () => {
-    const values = await form.validate();
+    let values: SettingsFormValues;
+    try {
+      values = await form.validate();
+    } catch {
+      return;
+    }
     Modal.confirm({
       title: '确认保存系统参数配置',
       content: '保存后将立即影响新对话与后台任务的默认模型及运行保护阈值。',
@@ -226,6 +246,7 @@ export function SettingsView() {
           Message.success('系统参数已保存');
         } catch (err) {
           Message.error(err instanceof ApiError ? err.message : '保存系统参数失败');
+          throw err;
         } finally {
           setSaving(false);
         }
@@ -266,11 +287,32 @@ export function SettingsView() {
             <Spin size={28} />
           </div>
         </Card>
+      ) : loadError ? (
+        <Card>
+          <Result
+            status="error"
+            title="系统参数加载失败"
+            extra={
+              <Button
+                type="primary"
+                onClick={() => {
+                  setLoading(true);
+                  setLoadError(false);
+                  setReloadTick((n) => n + 1);
+                }}
+              >
+                重新加载
+              </Button>
+            }
+          />
+        </Card>
       ) : (
         <Form<SettingsFormValues>
           form={form}
           layout="vertical"
-          onValuesChange={() => setDirty(true)}
+          onValuesChange={(_, allValues) => {
+            setDirty(JSON.stringify(allValues) !== JSON.stringify(baseline));
+          }}
         >
           <div className="space-y-4">
             <Card title="默认模型与思考深度">
@@ -293,7 +335,7 @@ export function SettingsView() {
                   <Form.Item
                     label="默认思考深度"
                     field="default_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择默认思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>
@@ -317,7 +359,7 @@ export function SettingsView() {
                   <Form.Item
                     label="审核思考深度"
                     field="reviewer_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择审核思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>
@@ -341,7 +383,7 @@ export function SettingsView() {
                   <Form.Item
                     label="记忆整理思考深度"
                     field="curator_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择记忆整理思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>
@@ -365,7 +407,7 @@ export function SettingsView() {
                   <Form.Item
                     label="摘要思考深度"
                     field="compact_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择摘要思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>
@@ -373,7 +415,7 @@ export function SettingsView() {
 
                 <Col xs={24} md={12}>
                   <Form.Item
-                    label="L3 阶段摘要模型"
+                    label="阶段摘要模型"
                     field="summary_model"
                     rules={[{ required: true, message: '请选择阶段摘要模型' }]}
                   >
@@ -387,9 +429,9 @@ export function SettingsView() {
                 </Col>
                 <Col xs={24} md={12}>
                   <Form.Item
-                    label="L3 阶段摘要思考深度"
+                    label="阶段摘要思考深度"
                     field="summary_reasoning_effort"
-                    rules={[{ required: true }]}
+                    rules={[{ required: true, message: '请选择阶段摘要思考深度' }]}
                   >
                     <Select options={REASONING_EFFORT_OPTIONS} />
                   </Form.Item>
