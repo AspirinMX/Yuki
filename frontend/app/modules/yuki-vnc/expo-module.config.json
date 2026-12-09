@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["YukiVncModule"]
+  },
+  "android": {
+    "modules": ["app.pagefault.yuki.vnc.YukiVncModule"]
+  }
+}
