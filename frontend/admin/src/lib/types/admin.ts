@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'admin';
+export type AdminRole = 'super_admin' | 'admin';
 export type UserStatus = 'active' | 'suspended';
 
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -28,9 +28,19 @@ export interface User {
   username: string;
   display_name: string;
   avatar_asset_id?: string | null;
-  role: UserRole;
   status: UserStatus;
   settings?: UserSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminAccount {
+  id: string;
+  email: string;
+  username: string;
+  display_name: string;
+  role: AdminRole;
+  status: UserStatus;
   created_at: string;
   updated_at: string;
 }
@@ -40,6 +50,13 @@ export interface AuthTokens {
   refresh_token: string;
   expires_at: string;
   user: User;
+}
+
+export interface AdminAuthTokens {
+  access_token: string;
+  refresh_token: string;
+  expires_at: string;
+  admin: AdminAccount;
 }
 
 export interface AdminOverview {

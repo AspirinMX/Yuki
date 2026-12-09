@@ -4,7 +4,7 @@ import { buildBackendUrl, clearAuthCookies, readSessionCookies } from '@/lib/ser
 export async function POST() {
   const { accessToken } = await readSessionCookies();
   if (accessToken) {
-    await fetch(buildBackendUrl('/auth/logout'), {
+    await fetch(buildBackendUrl('/admin/auth/logout'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store',

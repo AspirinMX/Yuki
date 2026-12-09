@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { translateApiError } from '@/lib/api/error-map';
-import { clearAuthCookies, fetchCurrentUser, readSessionCookies } from '@/lib/server/backend';
-import type { User } from '@/lib/types/admin';
+import { clearAuthCookies, fetchCurrentAdmin, readSessionCookies } from '@/lib/server/backend';
+import type { AdminAccount } from '@/lib/types/admin';
 
 export async function GET() {
   const { accessToken } = await readSessionCookies();
@@ -10,22 +10,20 @@ export async function GET() {
   }
 
   try {
-    const upstream = await fetchCurrentUser(accessToken);
+    const upstream = await fetchCurrentAdmin(accessToken);
     if (!upstream.ok) {
-      return NextResponse.json(
+      const res = NextResponse.json(
         { message: translateApiError(upstream.status) },
         { status: upstream.status },
       );
-    }
-
-    const user = (await upstream.json()) as User;
-    if (user.role !== 'admin') {
-      const res = NextResponse.json({ message: '当前账号无管理后台访问权限' }, { status: 403 });
-      clearAuthCookies(res);
+      if (upstream.status === 401 || upstream.status === 403) {
+        clearAuthCookies(res);
+      }
       return res;
     }
 
-    return NextResponse.json({ user });
+    const admin = (await upstream.json()) as AdminAccount;
+    return NextResponse.json({ user: admin });
   } catch {
     return NextResponse.json({ message: translateApiError(502) }, { status: 502 });
   }

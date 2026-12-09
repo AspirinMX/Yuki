@@ -1,7 +1,9 @@
 import { adminRequest, changeSession, requestJson } from '@/lib/api/client';
 import type {
+  AdminAccount,
   AdminDesktop,
   AdminOverview,
+  AdminRole,
   AgentRun,
   AssistantTemplate,
   AssistantTemplateInput,
@@ -23,19 +25,18 @@ import type {
   UpdateModelPayload,
   UpdateProviderPayload,
   User,
-  UserRole,
   UserStatus,
 } from '@/lib/types/admin';
 
 export const authApi = {
   login: (identifier: string, password: string) =>
-    changeSession<{ user: User }>('/api/auth/login', { identifier, password }),
+    changeSession<{ user: AdminAccount }>('/api/auth/login', { identifier, password }),
 
   logout: () =>
     changeSession<{ ok: boolean }>('/api/auth/logout'),
 
   me: () =>
-    requestJson<{ user: User }>('/api/auth/me', {
+    requestJson<{ user: AdminAccount }>('/api/auth/me', {
       redirectOnUnauthorized: false,
     }),
 };
@@ -51,8 +52,24 @@ export const adminApi = {
   listUsers: (params?: { q?: string; limit?: number; offset?: number }) =>
     adminRequest<{ items: User[]; total: number }>('/admin/users', { query: params }),
 
-  updateUser: (id: string, payload: { role?: UserRole; status?: UserStatus }) =>
+  updateUser: (id: string, payload: { status: UserStatus }) =>
     adminRequest<User>(`/admin/users/${id}`, { method: 'PATCH', body: payload }),
+
+  listAdmins: (params?: { q?: string; limit?: number; offset?: number }) =>
+    adminRequest<{ items: AdminAccount[]; total: number }>('/admin/admins', { query: params }),
+
+  createAdmin: (payload: {
+    email: string;
+    username: string;
+    password: string;
+    display_name?: string;
+    role: AdminRole;
+  }) => adminRequest<AdminAccount>('/admin/admins', { method: 'POST', body: payload }),
+
+  updateAdmin: (
+    id: string,
+    payload: { display_name?: string; role?: AdminRole; status?: UserStatus },
+  ) => adminRequest<AdminAccount>(`/admin/admins/${id}`, { method: 'PATCH', body: payload }),
 
   listCreditAccounts: (params?: { q?: string; limit?: number; offset?: number }) =>
     adminRequest<{ items: CreditAccount[]; total: number }>('/admin/credits/accounts', {

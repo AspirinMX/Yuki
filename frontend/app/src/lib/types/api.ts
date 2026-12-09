@@ -22,7 +22,6 @@ export interface User {
   username: string;
   display_name: string;
   avatar_asset_id?: string | null;
-  role: string;
   status: string;
   settings?: UserSettings;
   created_at: string;

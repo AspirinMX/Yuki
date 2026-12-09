@@ -13,7 +13,7 @@ import (
 	"github.com/AspirinMX/yuki/pkg/id"
 )
 
-func TestSessionAuthorizationUsesCurrentAccountState(t *testing.T) {
+func TestSessionAuthorizationUsesIsolatedUserAndAdminTables(t *testing.T) {
 	dsn := os.Getenv("YUKI_TEST_POSTGRES_URL")
 	if dsn == "" {
 		t.Skip("set YUKI_TEST_POSTGRES_URL to a disposable migrated database")
@@ -22,27 +22,36 @@ func TestSessionAuthorizationUsesCurrentAccountState(t *testing.T) {
 	db, err := postgres.Open(ctx, dsn)
 	require.NoError(t, err)
 	t.Cleanup(db.Close)
-	userID, sessionID := id.New(), id.New()
-	_, err = db.Pool.Exec(ctx, "INSERT INTO users (id, email, username, password_hash, role) VALUES ($1, $2, $2, 'test', 'admin')", userID, userID.String())
+
+	userID, userSessionID := id.New(), id.New()
+	_, err = db.Pool.Exec(ctx, "INSERT INTO users (id, email, username, password_hash) VALUES ($1, $2, $2, 'test')", userID, userID.String())
 	require.NoError(t, err)
 	repo := postgres.NewAccountRepository(db)
 	require.NoError(t, repo.CreateSession(ctx, account.Session{
-		ID: sessionID, UserID: userID, DeviceID: "test", Platform: "web",
-		RefreshTokenHash: sessionID.String(), ExpiresAt: time.Now().Add(time.Hour),
+		ID: userSessionID, UserID: userID, DeviceID: "test", Platform: "web",
+		RefreshTokenHash: userSessionID.String(), ExpiresAt: time.Now().Add(time.Hour),
 	}))
 	svc := account.NewService(repo, nil, account.Config{})
-	claims, err := svc.ValidateSession(ctx, userID, sessionID)
+	claims, err := svc.ValidateSession(ctx, userID, userSessionID)
 	require.NoError(t, err)
-	require.Equal(t, account.RoleAdmin, claims.Role)
-	role := account.RoleUser
-	_, err = svc.AdminUpdateUser(ctx, userID, &role, nil)
-	require.NoError(t, err)
-	claims, err = svc.ValidateSession(ctx, userID, sessionID)
-	require.NoError(t, err)
-	require.Equal(t, account.RoleUser, claims.Role)
-	_, err = svc.ValidateSession(ctx, id.New(), sessionID)
+	require.Equal(t, account.PrincipalUser, claims.Principal)
+
+	_, err = svc.ValidateAdminSession(ctx, userID, userSessionID)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
-	require.NoError(t, svc.Logout(ctx, sessionID, userID))
-	_, err = svc.ValidateSession(ctx, userID, sessionID)
+
+	adminID, adminSessionID := id.New(), id.New()
+	_, err = db.Pool.Exec(ctx, "INSERT INTO admins (id, email, username, password_hash, role) VALUES ($1, $2, $2, 'test', 'super_admin')", adminID, adminID.String())
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateAdminSession(ctx, account.AdminSession{
+		ID: adminSessionID, AdminID: adminID, DeviceID: "admin-web",
+		RefreshTokenHash: adminSessionID.String(), ExpiresAt: time.Now().Add(time.Hour),
+	}))
+	adminClaims, err := svc.ValidateAdminSession(ctx, adminID, adminSessionID)
+	require.NoError(t, err)
+	require.Equal(t, account.PrincipalAdmin, adminClaims.Principal)
+	require.Equal(t, account.RoleSuperAdmin, adminClaims.Role)
+
+	require.NoError(t, svc.AdminLogout(ctx, adminSessionID, adminID))
+	_, err = svc.ValidateAdminSession(ctx, adminID, adminSessionID)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 }

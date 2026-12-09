@@ -12,23 +12,21 @@ import (
 
 const claimsContextKey = "auth_claims"
 
-// RequireAuth validates the Bearer JWT access token and injects account.AuthClaims into Gin context.
+// RequireAuth validates an end-user Bearer JWT access token against `user_sessions JOIN users`.
+// Administrator tokens are rejected.
 func RequireAuth(accounts *account.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
-		if !strings.HasPrefix(authHeader, "Bearer ") {
+		tokenStr, ok := extractBearerToken(c)
+		if !ok {
 			writeError(c, domain.ErrUnauthorized)
-			c.Abort()
 			return
 		}
-		tokenStr := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 		claims, err := accounts.ParseAccessToken(c.Request.Context(), tokenStr)
 		if err != nil {
 			if !errors.Is(err, domain.ErrUnauthorized) && !errors.Is(err, domain.ErrUserSuspended) {
 				err = errors.New("unable to verify session")
 			}
 			writeError(c, err)
-			c.Abort()
 			return
 		}
 		c.Set(claimsContextKey, claims)
@@ -36,17 +34,47 @@ func RequireAuth(accounts *account.Service) gin.HandlerFunc {
 	}
 }
 
-// RequireAdmin enforces RBAC role == "admin". Must be mounted after RequireAuth.
-func RequireAdmin() gin.HandlerFunc {
+// RequireAdmin validates an administrator Bearer JWT access token against `admin_sessions JOIN admins`.
+// End-user tokens are rejected.
+func RequireAdmin(accounts *account.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tokenStr, ok := extractBearerToken(c)
+		if !ok {
+			writeError(c, domain.ErrUnauthorized)
+			return
+		}
+		claims, err := accounts.ParseAdminAccessToken(c.Request.Context(), tokenStr)
+		if err != nil {
+			if !errors.Is(err, domain.ErrUnauthorized) && !errors.Is(err, domain.ErrUserSuspended) {
+				err = errors.New("unable to verify admin session")
+			}
+			writeError(c, err)
+			return
+		}
+		c.Set(claimsContextKey, claims)
+		c.Next()
+	}
+}
+
+// RequireSuperAdmin restricts an already RequireAdmin-protected route to super_admin accounts.
+func RequireSuperAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		claims := mustClaims(c)
-		if claims.Role != account.RoleAdmin {
+		if claims.Principal != account.PrincipalAdmin || claims.Role != account.RoleSuperAdmin {
 			writeError(c, domain.ErrForbidden)
-			c.Abort()
 			return
 		}
 		c.Next()
 	}
+}
+
+func extractBearerToken(c *gin.Context) (string, bool) {
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if !strings.HasPrefix(authHeader, "Bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
+	return tok, tok != ""
 }
 
 func mustClaims(c *gin.Context) account.AuthClaims {

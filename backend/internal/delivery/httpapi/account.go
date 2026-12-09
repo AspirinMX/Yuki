@@ -170,20 +170,23 @@ func (h *accountHandler) adminUpdateUser(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Role   *string `json:"role"`
 		Status *string `json:"status"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		writeError(c, domain.ValidationError("invalid json body: %v", err))
 		return
 	}
-	updated, err := h.svc.AdminUpdateUser(c.Request.Context(), uid, req.Role, req.Status)
+	if req.Status == nil {
+		writeError(c, domain.ValidationError("status is required"))
+		return
+	}
+	updated, err := h.svc.AdminUpdateUserStatus(c.Request.Context(), uid, *req.Status)
 	if err != nil {
 		writeError(c, err)
 		return
 	}
 	if h.audit != nil {
-		meta, _ := json.Marshal(map[string]any{"role": req.Role, "status": req.Status})
+		meta, _ := json.Marshal(map[string]any{"status": *req.Status})
 		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
 			Action:       "admin.user.updated",
 			Severity:     audit.SeverityHigh,
@@ -193,6 +196,149 @@ func (h *accountHandler) adminUpdateUser(c *gin.Context) {
 			TargetUserID: uid.String(),
 			ResourceType: "user",
 			ResourceID:   uid.String(),
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+			Metadata:     meta,
+		})
+	}
+	c.JSON(http.StatusOK, updated)
+}
+
+// ===== Isolated Admin Auth & Admin Management Handlers =====
+
+func (h *accountHandler) adminLogin(c *gin.Context) {
+	var req account.AdminLoginInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, domain.ValidationError("invalid json body: %v", err))
+		return
+	}
+	req.IPAddress = c.ClientIP()
+	req.UserAgent = c.Request.UserAgent()
+	res, err := h.svc.AdminLogin(c.Request.Context(), req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func (h *accountHandler) adminRefresh(c *gin.Context) {
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, domain.ValidationError("invalid json body: %v", err))
+		return
+	}
+	res, err := h.svc.AdminRefresh(c.Request.Context(), req.RefreshToken)
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, res)
+	case errors.Is(err, domain.ErrUnauthorized), errors.Is(err, domain.ErrUserSuspended):
+		writeError(c, err)
+	default:
+		slog.ErrorContext(c.Request.Context(), "refresh admin session failed", "error", err)
+		writeError(c, errors.New("unable to refresh admin session"))
+	}
+}
+
+func (h *accountHandler) adminLogout(c *gin.Context) {
+	claims := mustClaims(c)
+	if err := h.svc.AdminLogout(c.Request.Context(), claims.SessionID, claims.UserID); err != nil {
+		writeError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *accountHandler) adminGetMe(c *gin.Context) {
+	claims := mustClaims(c)
+	a, err := h.svc.GetAdminMe(c.Request.Context(), claims.UserID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, a)
+}
+
+func (h *accountHandler) adminListAdmins(c *gin.Context) {
+	admins, total, err := h.svc.ListAdmins(c.Request.Context(), c.Query("q"), queryInt(c, "limit", 50), queryInt(c, "offset", 0))
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"items": admins,
+		"total": total,
+	})
+}
+
+func (h *accountHandler) adminCreateAdmin(c *gin.Context) {
+	claims := mustClaims(c)
+	var req account.CreateAdminInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, domain.ValidationError("invalid json body: %v", err))
+		return
+	}
+	created, err := h.svc.CreateAdmin(c.Request.Context(), req)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if h.audit != nil {
+		meta, _ := json.Marshal(map[string]any{"username": created.Username, "role": created.Role})
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.account.created",
+			Severity:     audit.SeverityHigh,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			ResourceType: "admin",
+			ResourceID:   created.ID.String(),
+			RequestID:    c.GetHeader("X-Request-Id"),
+			IP:           c.ClientIP(),
+			UserAgent:    c.Request.UserAgent(),
+			Metadata:     meta,
+		})
+	}
+	c.JSON(http.StatusCreated, created)
+}
+
+func (h *accountHandler) adminUpdateAdmin(c *gin.Context) {
+	claims := mustClaims(c)
+	aid, ok := parseUUIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req struct {
+		DisplayName *string `json:"display_name"`
+		Role        *string `json:"role"`
+		Status      *string `json:"status"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeError(c, domain.ValidationError("invalid json body: %v", err))
+		return
+	}
+	if aid == claims.UserID && req.Status != nil && *req.Status != account.StatusActive {
+		writeError(c, domain.ValidationError("cannot suspend your own admin account"))
+		return
+	}
+	updated, err := h.svc.UpdateAdmin(c.Request.Context(), aid, req.DisplayName, req.Role, req.Status)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	if h.audit != nil {
+		meta, _ := json.Marshal(map[string]any{"role": req.Role, "status": req.Status})
+		_, _ = h.audit.RecordControlPlane(c.Request.Context(), audit.Event{
+			Action:       "admin.account.updated",
+			Severity:     audit.SeverityHigh,
+			Outcome:      audit.OutcomeSuccess,
+			ActorType:    audit.ActorAdmin,
+			ActorID:      claims.UserID.String(),
+			ResourceType: "admin",
+			ResourceID:   aid.String(),
 			RequestID:    c.GetHeader("X-Request-Id"),
 			IP:           c.ClientIP(),
 			UserAgent:    c.Request.UserAgent(),

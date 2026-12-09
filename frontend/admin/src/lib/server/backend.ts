@@ -18,7 +18,10 @@ export function buildBackendUrl(apiPath: string, search?: string): string {
   return `${getBackendBaseUrl()}/api/v1${normalized}${query}`;
 }
 
-export function setAuthCookies(res: NextResponse, tokens: AuthTokens): void {
+export function setAuthCookies(
+  res: NextResponse,
+  tokens: Pick<AuthTokens, 'access_token' | 'refresh_token' | 'expires_at'>,
+): void {
   const isProd = process.env.NODE_ENV === 'production';
   const accessExp = new Date(tokens.expires_at);
   const maxAgeAccess = Number.isNaN(accessExp.getTime())
@@ -58,8 +61,8 @@ export async function readSessionCookies(): Promise<{
   };
 }
 
-export function fetchCurrentUser(accessToken: string): Promise<Response> {
-  return fetch(buildBackendUrl('/me'), {
+export function fetchCurrentAdmin(accessToken: string): Promise<Response> {
+  return fetch(buildBackendUrl('/admin/me'), {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: 'no-store',
   });

@@ -409,6 +409,48 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Soft-delete an MCP server
       responses: { "204": { description: Deleted } }
+  /api/v1/admin/auth/login:
+    post:
+      summary: Authenticate an isolated administrator account (admins table)
+      responses:
+        "200": { description: Authenticated administrator token pair }
+        "401": { description: Invalid credentials }
+        "403": { description: Suspended administrator account }
+  /api/v1/admin/auth/refresh:
+    post:
+      summary: Rotate an administrator refresh token against admin_sessions
+      responses:
+        "200": { description: Refreshed administrator token pair }
+        "401": { description: Invalid refresh token or inactive admin session }
+        "403": { description: Suspended administrator account }
+  /api/v1/admin/auth/logout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke current administrator session (admin)
+      responses: { "204": { description: Logged out } }
+  /api/v1/admin/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get authenticated administrator profile (admin)
+      responses: { "200": { description: Administrator profile } }
+  /api/v1/admin/admins:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List administrator accounts (admin)
+      responses: { "200": { description: Administrator list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Provision a new administrator account (super_admin)
+      responses:
+        "201": { description: Created administrator }
+        "403": { description: Requires super_admin role }
+  /api/v1/admin/admins/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update an administrator's display_name, role, or status (super_admin)
+      responses:
+        "200": { description: Updated administrator }
+        "403": { description: Requires super_admin role }
   /api/v1/admin/overview:
     get:
       security: [{ bearerAuth: [] }]
@@ -476,7 +518,7 @@ paths:
   /api/v1/admin/users/{id}:
     patch:
       security: [{ bearerAuth: [] }]
-      summary: Update user role or active/suspended status (admin)
+      summary: Update end-user active/suspended status (admin)
       responses: { "200": { description: Updated user } }
   /api/v1/admin/assistant-templates:
     get:

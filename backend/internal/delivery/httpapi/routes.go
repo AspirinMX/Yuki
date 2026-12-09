@@ -53,12 +53,19 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	arh := &auditRiskHandler{audit: deps.Audit, risk: deps.Risk}
 	prh := &providerHandler{svc: deps.Providers, audit: deps.Audit}
 
-	// Public auth endpoints
+	// Public end-user auth endpoints
 	authGroup := v1.Group("/auth")
 	{
 		authGroup.POST("/register", ah.register)
 		authGroup.POST("/login", ah.login)
 		authGroup.POST("/refresh", ah.refresh)
+	}
+
+	// Public isolated administrator auth endpoints
+	adminAuthGroup := v1.Group("/admin/auth")
+	{
+		adminAuthGroup.POST("/login", ah.adminLogin)
+		adminAuthGroup.POST("/refresh", ah.adminRefresh)
 	}
 
 	// Client WebSocket (authenticated via one-time Redis ticket query param)
@@ -173,10 +180,16 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		}
 	}
 
-	// Admin routes (RBAC role == admin, backing frontend/admin)
-	adminGroup := authed.Group("/admin")
-	adminGroup.Use(RequireAdmin())
+	// Isolated Admin routes (authenticated strictly against `admins` / `admin_sessions`)
+	adminGroup := v1.Group("/admin")
+	adminGroup.Use(RequireAdmin(deps.Accounts))
 	{
+		adminGroup.POST("/auth/logout", ah.adminLogout)
+		adminGroup.GET("/me", ah.adminGetMe)
+		adminGroup.GET("/admins", ah.adminListAdmins)
+		adminGroup.POST("/admins", RequireSuperAdmin(), ah.adminCreateAdmin)
+		adminGroup.PATCH("/admins/:id", RequireSuperAdmin(), ah.adminUpdateAdmin)
+
 		adminGroup.GET("/overview", adm.overview)
 		if deps.Desktop != nil {
 			adminGroup.GET("/desktops", dadh.list)

@@ -22,8 +22,8 @@ import (
 
 type activeSessionRepo struct{ account.Repository }
 
-func (activeSessionRepo) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
-	return account.RoleUser, account.StatusActive, nil
+func (activeSessionRepo) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return account.StatusActive, nil
 }
 
 func TestSocketClosesOnRedisSubscriptionLoss(t *testing.T) {

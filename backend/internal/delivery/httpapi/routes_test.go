@@ -27,8 +27,12 @@ import (
 
 type nonAdminSessionRepository struct{ account.Repository }
 
-func (nonAdminSessionRepository) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
-	return account.RoleUser, account.StatusActive, nil
+func (nonAdminSessionRepository) GetSessionUserState(context.Context, uuid.UUID, uuid.UUID) (string, error) {
+	return account.StatusActive, nil
+}
+
+func (nonAdminSessionRepository) GetAdminSessionState(context.Context, uuid.UUID, uuid.UUID) (string, string, error) {
+	return "", "", domain.ErrUnauthorized
 }
 
 type refreshRepository struct {
@@ -103,6 +107,7 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 	userTok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub":  id.New().String(),
 		"sid":  id.New().String(),
+		"typ":  account.PrincipalUser,
 		"role": account.RoleAdmin,
 		"exp":  time.Now().Add(time.Minute).Unix(),
 	}).SignedString([]byte(secret))
@@ -114,11 +119,11 @@ func TestAdminRBACRejectsUnauthenticatedAndNonAdmin(t *testing.T) {
 		r.ServeHTTP(w1, httptest.NewRequest(ep.method, ep.path, nil))
 		require.Equal(t, http.StatusUnauthorized, w1.Code, "unauthed %s %s", ep.method, ep.path)
 
-		// 2. A previously issued admin token cannot override the live role.
+		// 2. An end-user token (even claiming role=admin) cannot access isolated admin endpoints -> 401.
 		req2 := httptest.NewRequest(ep.method, ep.path, nil)
 		req2.Header.Set("Authorization", "Bearer "+strings.TrimSpace(userTok))
 		w2 := httptest.NewRecorder()
 		r.ServeHTTP(w2, req2)
-		require.Equal(t, http.StatusForbidden, w2.Code, "non-admin %s %s", ep.method, ep.path)
+		require.Equal(t, http.StatusUnauthorized, w2.Code, "user token on %s %s", ep.method, ep.path)
 	}
 }

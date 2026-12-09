@@ -15,19 +15,23 @@ import (
 )
 
 type memAccountRepo struct {
-	mu        sync.Mutex
-	users     map[uuid.UUID]account.User
-	sessions  map[uuid.UUID]account.Session
-	settings  map[string]json.RawMessage
-	localKeys map[uuid.UUID][]byte
+	mu            sync.Mutex
+	users         map[uuid.UUID]account.User
+	sessions      map[uuid.UUID]account.Session
+	admins        map[uuid.UUID]account.Admin
+	adminSessions map[uuid.UUID]account.AdminSession
+	settings      map[string]json.RawMessage
+	localKeys     map[uuid.UUID][]byte
 }
 
 func newMemAccountRepo() *memAccountRepo {
 	return &memAccountRepo{
-		users:     make(map[uuid.UUID]account.User),
-		sessions:  make(map[uuid.UUID]account.Session),
-		settings:  make(map[string]json.RawMessage),
-		localKeys: make(map[uuid.UUID][]byte),
+		users:         make(map[uuid.UUID]account.User),
+		sessions:      make(map[uuid.UUID]account.Session),
+		admins:        make(map[uuid.UUID]account.Admin),
+		adminSessions: make(map[uuid.UUID]account.AdminSession),
+		settings:      make(map[string]json.RawMessage),
+		localKeys:     make(map[uuid.UUID][]byte),
 	}
 }
 
@@ -94,19 +98,14 @@ func (m *memAccountRepo) ListUsers(ctx context.Context, query string, limit, off
 	return out, len(out), nil
 }
 
-func (m *memAccountRepo) AdminUpdateUser(ctx context.Context, userID uuid.UUID, role, status *string) (account.User, error) {
+func (m *memAccountRepo) AdminUpdateUserStatus(ctx context.Context, userID uuid.UUID, status string) (account.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[userID]
 	if !ok {
 		return account.User{}, domain.ErrNotFound
 	}
-	if role != nil {
-		u.Role = *role
-	}
-	if status != nil {
-		u.Status = *status
-	}
+	u.Status = status
 	m.users[userID] = u
 	return u, nil
 }
@@ -118,15 +117,15 @@ func (m *memAccountRepo) CreateSession(ctx context.Context, sess account.Session
 	return nil
 }
 
-func (m *memAccountRepo) GetSessionUserState(_ context.Context, userID, sessionID uuid.UUID) (string, string, error) {
+func (m *memAccountRepo) GetSessionUserState(_ context.Context, userID, sessionID uuid.UUID) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.sessions[sessionID]
 	u, userExists := m.users[userID]
 	if !ok || !userExists || s.UserID != userID || s.RevokedAt != nil || !s.ExpiresAt.After(time.Now()) {
-		return "", "", domain.ErrUnauthorized
+		return "", domain.ErrUnauthorized
 	}
-	return u.Role, u.Status, nil
+	return u.Status, nil
 }
 
 func (m *memAccountRepo) GetSessionByRefreshHash(ctx context.Context, hash string) (account.Session, error) {
@@ -225,6 +224,123 @@ func (m *memAccountRepo) GetOrInitLocalDBKey(ctx context.Context, userID uuid.UU
 	return cp, nil
 }
 
+func (m *memAccountRepo) CreateAdmin(_ context.Context, admin account.Admin) (account.Admin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, existing := range m.admins {
+		if existing.Email == admin.Email || existing.Username == admin.Username {
+			return account.Admin{}, domain.ErrConflict
+		}
+	}
+	m.admins[admin.ID] = admin
+	return admin, nil
+}
+
+func (m *memAccountRepo) GetAdminByID(_ context.Context, aid uuid.UUID) (account.Admin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.admins[aid]
+	if !ok {
+		return account.Admin{}, domain.ErrNotFound
+	}
+	return a, nil
+}
+
+func (m *memAccountRepo) GetAdminByEmailOrUsername(_ context.Context, identifier string) (account.Admin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, a := range m.admins {
+		if a.Email == identifier || a.Username == identifier {
+			return a, nil
+		}
+	}
+	return account.Admin{}, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) ListAdmins(_ context.Context, _ string, _, _ int) ([]account.Admin, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]account.Admin, 0, len(m.admins))
+	for _, a := range m.admins {
+		out = append(out, a)
+	}
+	return out, len(out), nil
+}
+
+func (m *memAccountRepo) UpdateAdmin(_ context.Context, adminID uuid.UUID, displayName, role, status *string) (account.Admin, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.admins[adminID]
+	if !ok {
+		return account.Admin{}, domain.ErrNotFound
+	}
+	if displayName != nil {
+		a.DisplayName = *displayName
+	}
+	if role != nil {
+		a.Role = *role
+	}
+	if status != nil {
+		a.Status = *status
+	}
+	m.admins[adminID] = a
+	return a, nil
+}
+
+func (m *memAccountRepo) CreateAdminSession(_ context.Context, sess account.AdminSession) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.adminSessions[sess.ID] = sess
+	return nil
+}
+
+func (m *memAccountRepo) GetAdminSessionState(_ context.Context, adminID, sessionID uuid.UUID) (string, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.adminSessions[sessionID]
+	a, exists := m.admins[adminID]
+	if !ok || !exists || s.AdminID != adminID || s.RevokedAt != nil || !s.ExpiresAt.After(time.Now()) {
+		return "", "", domain.ErrUnauthorized
+	}
+	return a.Role, a.Status, nil
+}
+
+func (m *memAccountRepo) GetAdminSessionByRefreshHash(_ context.Context, hash string) (account.AdminSession, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.adminSessions {
+		if s.RefreshTokenHash == hash {
+			return s, nil
+		}
+	}
+	return account.AdminSession{}, domain.ErrNotFound
+}
+
+func (m *memAccountRepo) RotateAdminSessionRefresh(_ context.Context, sessionID uuid.UUID, oldHash, newHash string, newExpiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.adminSessions[sessionID]
+	if !ok || s.RefreshTokenHash != oldHash {
+		return domain.ErrUnauthorized
+	}
+	s.RefreshTokenHash = newHash
+	s.ExpiresAt = newExpiresAt
+	m.adminSessions[sessionID] = s
+	return nil
+}
+
+func (m *memAccountRepo) RevokeAdminSession(_ context.Context, sessionID, adminID uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.adminSessions[sessionID]
+	if ok && s.AdminID == adminID {
+		now := time.Now().UTC()
+		s.RevokedAt = &now
+		m.adminSessions[sessionID] = s
+	}
+	return nil
+}
+
 type memTickets struct {
 	mu      sync.Mutex
 	tickets map[string]account.AuthClaims
@@ -300,32 +416,68 @@ func TestRegistrationAndAuthLifecycle(t *testing.T) {
 	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 
-	role := account.RoleAdmin
-	_, err = svc.AdminUpdateUser(ctx, claims.UserID, &role, nil)
+	wsTicket, _, err = svc.IssueWSTicket(ctx, claims)
 	require.NoError(t, err)
-	live, err := svc.ParseAccessToken(ctx, refreshed.AccessToken)
-	require.NoError(t, err)
-	require.Equal(t, account.RoleAdmin, live.Role)
-
-	wsTicket, _, err = svc.IssueWSTicket(ctx, live)
-	require.NoError(t, err)
-	suspended := account.StatusSuspended
-	_, err = svc.AdminUpdateUser(ctx, claims.UserID, nil, &suspended)
+	_, err = svc.AdminUpdateUserStatus(ctx, claims.UserID, account.StatusSuspended)
 	require.NoError(t, err)
 	_, err = svc.ParseAccessToken(ctx, refreshed.AccessToken)
 	require.ErrorIs(t, err, domain.ErrUserSuspended)
 	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
 	require.ErrorIs(t, err, domain.ErrUserSuspended)
 
-	active := account.StatusActive
-	_, err = svc.AdminUpdateUser(ctx, claims.UserID, nil, &active)
+	_, err = svc.AdminUpdateUserStatus(ctx, claims.UserID, account.StatusActive)
 	require.NoError(t, err)
-	wsTicket, _, err = svc.IssueWSTicket(ctx, live)
+	wsTicket, _, err = svc.IssueWSTicket(ctx, claims)
 	require.NoError(t, err)
 	require.NoError(t, svc.Logout(ctx, claims.SessionID, claims.UserID))
 	_, err = svc.ParseAccessToken(ctx, refreshed.AccessToken)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 	_, err = svc.ConsumeWSTicket(ctx, wsTicket)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+}
+
+func TestAdminAndUserAccountsAreIsolated(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemAccountRepo()
+	svc := account.NewService(repo, &memTickets{}, account.Config{
+		JWTSecret: "test-jwt-secret-must-be-long-enough",
+	})
+
+	userTokens, err := svc.Register(ctx, account.RegisterInput{
+		Email: "user@example.com", Username: "enduser", Password: "secret123", Platform: "android",
+	})
+	require.NoError(t, err)
+
+	adminRec, err := svc.CreateAdmin(ctx, account.CreateAdminInput{
+		Email: "admin@example.com", Username: "rootadmin", Password: "adminpassword123", Role: account.RoleSuperAdmin,
+	})
+	require.NoError(t, err)
+	require.Equal(t, account.RoleSuperAdmin, adminRec.Role)
+
+	adminTokens, err := svc.AdminLogin(ctx, account.AdminLoginInput{
+		Identifier: "rootadmin", Password: "adminpassword123",
+	})
+	require.NoError(t, err)
+	require.Equal(t, adminRec.ID, adminTokens.Admin.ID)
+
+	// Cross-principal token isolation: user token fails ParseAdminAccessToken, admin token fails ParseAccessToken.
+	_, err = svc.ParseAdminAccessToken(ctx, userTokens.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+	_, err = svc.ParseAccessToken(ctx, adminTokens.AccessToken)
+	require.ErrorIs(t, err, domain.ErrUnauthorized)
+
+	// Valid admin token resolves live role and rotates cleanly.
+	adminClaims, err := svc.ParseAdminAccessToken(ctx, adminTokens.AccessToken)
+	require.NoError(t, err)
+	require.Equal(t, account.PrincipalAdmin, adminClaims.Principal)
+	require.Equal(t, account.RoleSuperAdmin, adminClaims.Role)
+
+	refreshed, err := svc.AdminRefresh(ctx, adminTokens.RefreshToken)
+	require.NoError(t, err)
+	require.NotEqual(t, adminTokens.RefreshToken, refreshed.RefreshToken)
+
+	require.NoError(t, svc.AdminLogout(ctx, adminClaims.SessionID, adminClaims.UserID))
+	_, err = svc.ParseAdminAccessToken(ctx, refreshed.AccessToken)
 	require.ErrorIs(t, err, domain.ErrUnauthorized)
 }
 

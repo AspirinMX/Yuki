@@ -6,6 +6,7 @@ export interface BadgeMeta {
 }
 
 export const ROLE_META: Record<string, BadgeMeta> = {
+  super_admin: { label: '超级管理员', color: 'purple' },
   admin: { label: '管理员', color: 'arcoblue' },
   user: { label: '普通用户', color: 'gray' },
 };

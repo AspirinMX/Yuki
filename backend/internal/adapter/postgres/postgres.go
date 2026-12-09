@@ -105,14 +105,14 @@ type BootstrapConfig struct {
 	AdminPassword string
 }
 
-// BootstrapAdmin idempotently seeds an initial administrator.
+// BootstrapAdmin idempotently seeds an initial super administrator in the isolated `admins` table.
 func (db *DB) BootstrapAdmin(ctx context.Context, cfg BootstrapConfig) error {
 	if cfg.AdminEmail == "" || cfg.AdminUsername == "" || cfg.AdminPassword == "" {
 		return nil
 	}
 	return db.WithTx(ctx, func(tx pgx.Tx) error {
 		var adminID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id FROM users WHERE email = $1 OR username = $2 LIMIT 1`, cfg.AdminEmail, cfg.AdminUsername).Scan(&adminID)
+		err := tx.QueryRow(ctx, `SELECT id FROM admins WHERE lower(email) = lower($1) OR lower(username) = lower($2) LIMIT 1`, cfg.AdminEmail, cfg.AdminUsername).Scan(&adminID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			hash, hashErr := crypto.HashPassword(cfg.AdminPassword)
 			if hashErr != nil {
@@ -120,8 +120,8 @@ func (db *DB) BootstrapAdmin(ctx context.Context, cfg BootstrapConfig) error {
 			}
 			adminID = id.New()
 			_, err = tx.Exec(ctx, `
-				INSERT INTO users (id, email, username, password_hash, display_name, role, status)
-				VALUES ($1, $2, $3, $4, $5, 'admin', 'active')
+				INSERT INTO admins (id, email, username, password_hash, display_name, role, status)
+				VALUES ($1, $2, $3, $4, $5, 'super_admin', 'active')
 			`, adminID, cfg.AdminEmail, cfg.AdminUsername, hash, "Administrator")
 			if err != nil {
 				return fmt.Errorf("insert bootstrap admin: %w", err)

@@ -43,10 +43,10 @@ import {
 import { clearUserDirectoryCache } from '@/hooks/use-user-directory';
 import { authApi } from '@/lib/api/admin';
 import { ApiError, registerUnauthorizedHandler } from '@/lib/api/client';
-import type { User } from '@/lib/types/admin';
+import type { AdminAccount } from '@/lib/types/admin';
 
 interface AdminSessionContextValue {
-  currentUser: User | null;
+  currentUser: AdminAccount | null;
 }
 
 const AdminSessionContext = createContext<AdminSessionContextValue>({ currentUser: null });
@@ -82,7 +82,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<AdminAccount | null>(null);
   const [checking, setChecking] = useState(true);
   const [forbidden, setForbidden] = useState(false);
   const [checkAttempt, setCheckAttempt] = useState(0);

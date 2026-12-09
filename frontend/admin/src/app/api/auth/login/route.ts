@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { buildBackendUrl, setAuthCookies } from '@/lib/server/backend';
 import { translateApiError, type BackendErrorPayload } from '@/lib/api/error-map';
-import type { AuthTokens } from '@/lib/types/admin';
+import type { AdminAuthTokens } from '@/lib/types/admin';
 
 interface LoginBody {
   identifier?: string;
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
 
   let upstream: Response;
   try {
-    upstream = await fetch(buildBackendUrl('/auth/login'), {
+    upstream = await fetch(buildBackendUrl('/admin/auth/login'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -33,7 +33,6 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         identifier,
         password,
-        platform: 'admin_web',
         device_name: 'Yuki Admin Console',
       }),
       cache: 'no-store',
@@ -55,23 +54,12 @@ export async function POST(request: Request) {
     );
   }
 
-  const tokens = (await upstream.json()) as AuthTokens;
-  if (tokens.user?.role !== 'admin') {
-    // 立即吊销非管理员登录产生的临时会话，不写入后台 Cookie
-    if (tokens.access_token) {
-      await fetch(buildBackendUrl('/auth/logout'), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${tokens.access_token}` },
-        cache: 'no-store',
-      }).catch(() => undefined);
-    }
-    return NextResponse.json(
-      { message: '当前账号无管理后台访问权限，请使用管理员账号登录' },
-      { status: 403 },
-    );
+  const tokens = (await upstream.json()) as AdminAuthTokens;
+  if (!tokens.access_token || !tokens.admin) {
+    return NextResponse.json({ message: '管理员登录响应异常' }, { status: 502 });
   }
 
-  const res = NextResponse.json({ user: tokens.user }, { status: 200 });
+  const res = NextResponse.json({ user: tokens.admin }, { status: 200 });
   setAuthCookies(res, tokens);
   return res;
 }

@@ -110,7 +110,6 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (AuthTokens, e
 		Username:     username,
 		PasswordHash: hash,
 		DisplayName:  displayName,
-		Role:         RoleUser,
 		Status:       StatusActive,
 		Settings:     settings,
 		CreatedAt:    now,
@@ -203,7 +202,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (AuthTokens,
 		return AuthTokens{}, err
 	}
 
-	accessToken, accessExp, err := s.signAccessToken(user.ID, sess.ID, user.Role)
+	accessToken, accessExp, err := s.signAccessToken(user.ID, sess.ID, PrincipalUser, "")
 	if err != nil {
 		return AuthTokens{}, err
 	}
@@ -220,46 +219,253 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (AuthTokens,
 	}, nil
 }
 
-// Logout revokes the active session.
+// Logout revokes the active end-user session.
 func (s *Service) Logout(ctx context.Context, sessionID, userID uuid.UUID) error {
 	return s.repo.RevokeSession(ctx, sessionID, userID)
 }
 
-// ParseAccessToken validates the JWT and resolves the current session and account state.
+// ParseAccessToken validates an end-user JWT and resolves the live user session state.
+// Admin tokens are explicitly rejected.
 func (s *Service) ParseAccessToken(ctx context.Context, tokenString string) (AuthClaims, error) {
-	tok, err := jwt.Parse(tokenString, func(*jwt.Token) (any, error) {
-		return []byte(s.cfg.JWTSecret), nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
-	if err != nil || !tok.Valid {
-		return AuthClaims{}, domain.ErrUnauthorized
-	}
-	mapClaims, ok := tok.Claims.(jwt.MapClaims)
-	if !ok {
-		return AuthClaims{}, domain.ErrUnauthorized
-	}
-	subStr, _ := mapClaims["sub"].(string)
-	sidStr, _ := mapClaims["sid"].(string)
-	uid, err := id.Parse(subStr)
-	if err != nil {
-		return AuthClaims{}, domain.ErrUnauthorized
-	}
-	sid, err := id.Parse(sidStr)
-	if err != nil {
+	uid, sid, principal, err := s.parseRawJWT(tokenString)
+	if err != nil || principal != PrincipalUser {
 		return AuthClaims{}, domain.ErrUnauthorized
 	}
 	return s.ValidateSession(ctx, uid, sid)
 }
 
-// ValidateSession resolves the live role for a session belonging to the given account.
+// ValidateSession resolves the live status for an end-user session.
 func (s *Service) ValidateSession(ctx context.Context, userID, sessionID uuid.UUID) (AuthClaims, error) {
-	role, status, err := s.repo.GetSessionUserState(ctx, userID, sessionID)
+	status, err := s.repo.GetSessionUserState(ctx, userID, sessionID)
 	if err != nil {
 		return AuthClaims{}, err
 	}
 	if status != StatusActive {
 		return AuthClaims{}, domain.ErrUserSuspended
 	}
-	return AuthClaims{UserID: userID, SessionID: sessionID, Role: role}, nil
+	return AuthClaims{UserID: userID, SessionID: sessionID, Principal: PrincipalUser}, nil
+}
+
+// ===== Isolated Admin Authentication & Account Management =====
+
+// AdminLoginInput carries administrator credential login fields.
+type AdminLoginInput struct {
+	Identifier string `json:"identifier"`
+	Email      string `json:"email"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	DeviceID   string `json:"device_id"`
+	DeviceName string `json:"device_name"`
+	IPAddress  string `json:"-"`
+	UserAgent  string `json:"-"`
+}
+
+// CreateAdminInput carries fields for provisioning a new administrator account.
+type CreateAdminInput struct {
+	Email       string `json:"email"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"` // admin | super_admin
+}
+
+// AdminLogin authenticates an administrator against the isolated `admins` table.
+func (s *Service) AdminLogin(ctx context.Context, in AdminLoginInput) (AdminAuthTokens, error) {
+	identifier := strings.TrimSpace(in.Identifier)
+	if identifier == "" {
+		identifier = strings.TrimSpace(in.Email)
+	}
+	if identifier == "" {
+		identifier = strings.TrimSpace(in.Username)
+	}
+	if identifier == "" || in.Password == "" {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	admin, err := s.repo.GetAdminByEmailOrUsername(ctx, strings.ToLower(identifier))
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return AdminAuthTokens{}, domain.ErrUnauthorized
+		}
+		return AdminAuthTokens{}, err
+	}
+	if admin.Status != StatusActive {
+		return AdminAuthTokens{}, domain.ErrUserSuspended
+	}
+	ok, err := crypto.VerifyPassword(in.Password, admin.PasswordHash)
+	if err != nil || !ok {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	return s.issueAdminSessionTokens(ctx, admin, in.DeviceID, in.DeviceName, in.IPAddress, in.UserAgent)
+}
+
+// AdminRefresh rotates an administrator refresh token against `admin_sessions`.
+func (s *Service) AdminRefresh(ctx context.Context, refreshToken string) (AdminAuthTokens, error) {
+	raw := strings.TrimSpace(refreshToken)
+	if raw == "" {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	oldHash := crypto.SHA256Hex([]byte(raw))
+	sess, err := s.repo.GetAdminSessionByRefreshHash(ctx, oldHash)
+	if errors.Is(err, domain.ErrNotFound) {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return AdminAuthTokens{}, fmt.Errorf("load admin refresh session: %w", err)
+	}
+	if sess.RevokedAt != nil || time.Now().UTC().After(sess.ExpiresAt) {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	admin, err := s.repo.GetAdminByID(ctx, sess.AdminID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return AdminAuthTokens{}, domain.ErrUnauthorized
+	}
+	if err != nil {
+		return AdminAuthTokens{}, fmt.Errorf("load admin account: %w", err)
+	}
+	if admin.Status != StatusActive {
+		return AdminAuthTokens{}, domain.ErrUserSuspended
+	}
+	newRefresh, err := crypto.RandomToken(32)
+	if err != nil {
+		return AdminAuthTokens{}, err
+	}
+	newHash := crypto.SHA256Hex([]byte(newRefresh))
+	newRefreshExp := time.Now().UTC().Add(s.cfg.RefreshTTL)
+	if err := s.repo.RotateAdminSessionRefresh(ctx, sess.ID, oldHash, newHash, newRefreshExp); err != nil {
+		return AdminAuthTokens{}, err
+	}
+	accessToken, accessExp, err := s.signAccessToken(admin.ID, sess.ID, PrincipalAdmin, admin.Role)
+	if err != nil {
+		return AdminAuthTokens{}, err
+	}
+	return AdminAuthTokens{
+		AccessToken:  accessToken,
+		RefreshToken: newRefresh,
+		ExpiresAt:    accessExp,
+		Admin:        admin,
+	}, nil
+}
+
+// AdminLogout revokes an administrator session.
+func (s *Service) AdminLogout(ctx context.Context, sessionID, adminID uuid.UUID) error {
+	return s.repo.RevokeAdminSession(ctx, sessionID, adminID)
+}
+
+// ParseAdminAccessToken validates an admin JWT and verifies live state in `admin_sessions JOIN admins`.
+// End-user tokens are explicitly rejected.
+func (s *Service) ParseAdminAccessToken(ctx context.Context, tokenString string) (AuthClaims, error) {
+	aid, sid, principal, err := s.parseRawJWT(tokenString)
+	if err != nil || principal != PrincipalAdmin {
+		return AuthClaims{}, domain.ErrUnauthorized
+	}
+	return s.ValidateAdminSession(ctx, aid, sid)
+}
+
+// ValidateAdminSession verifies live admin session state in `admin_sessions JOIN admins`.
+func (s *Service) ValidateAdminSession(ctx context.Context, adminID, sessionID uuid.UUID) (AuthClaims, error) {
+	role, status, err := s.repo.GetAdminSessionState(ctx, adminID, sessionID)
+	if err != nil {
+		return AuthClaims{}, err
+	}
+	if status != StatusActive {
+		return AuthClaims{}, domain.ErrUserSuspended
+	}
+	return AuthClaims{UserID: adminID, SessionID: sessionID, Principal: PrincipalAdmin, Role: role}, nil
+}
+
+// GetAdminMe returns the authenticated administrator's profile.
+func (s *Service) GetAdminMe(ctx context.Context, adminID uuid.UUID) (Admin, error) {
+	return s.repo.GetAdminByID(ctx, adminID)
+}
+
+// ListAdmins returns paginated administrator accounts from `admins`.
+func (s *Service) ListAdmins(ctx context.Context, query string, limit, offset int) ([]Admin, int, error) {
+	limit = pagination.ClampLimit(limit, 50, 200)
+	if offset < 0 {
+		offset = 0
+	}
+	return s.repo.ListAdmins(ctx, strings.TrimSpace(query), limit, offset)
+}
+
+// CreateAdmin provisions a new administrator account in the `admins` table.
+func (s *Service) CreateAdmin(ctx context.Context, in CreateAdminInput) (Admin, error) {
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	username := strings.TrimSpace(in.Username)
+	if email == "" || !strings.Contains(email, "@") {
+		return Admin{}, domain.ValidationError("valid email is required")
+	}
+	if len(username) < 2 || len(username) > 64 {
+		return Admin{}, domain.ValidationError("username must be between 2 and 64 characters")
+	}
+	if len(in.Password) < 8 {
+		return Admin{}, domain.ValidationError("admin password must be at least 8 characters")
+	}
+	role := strings.TrimSpace(in.Role)
+	if role == "" {
+		role = RoleAdmin
+	}
+	if role != RoleAdmin && role != RoleSuperAdmin {
+		return Admin{}, domain.ValidationError("invalid admin role %q", role)
+	}
+	hash, err := crypto.HashPassword(in.Password)
+	if err != nil {
+		return Admin{}, domain.ValidationError("%v", err)
+	}
+	displayName := strings.TrimSpace(in.DisplayName)
+	if displayName == "" {
+		displayName = username
+	}
+	now := time.Now().UTC()
+	return s.repo.CreateAdmin(ctx, Admin{
+		ID:           id.New(),
+		Email:        email,
+		Username:     username,
+		PasswordHash: hash,
+		DisplayName:  displayName,
+		Role:         role,
+		Status:       StatusActive,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	})
+}
+
+// UpdateAdmin updates an administrator's display name, role, or status.
+func (s *Service) UpdateAdmin(ctx context.Context, adminID uuid.UUID, displayName, role, status *string) (Admin, error) {
+	if role != nil && *role != RoleAdmin && *role != RoleSuperAdmin {
+		return Admin{}, domain.ValidationError("invalid admin role %q", *role)
+	}
+	if status != nil && *status != StatusActive && *status != StatusSuspended {
+		return Admin{}, domain.ValidationError("invalid status %q", *status)
+	}
+	return s.repo.UpdateAdmin(ctx, adminID, displayName, role, status)
+}
+
+func (s *Service) parseRawJWT(tokenString string) (subjectID, sessionID uuid.UUID, principal string, err error) {
+	tok, err := jwt.Parse(tokenString, func(*jwt.Token) (any, error) {
+		return []byte(s.cfg.JWTSecret), nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
+	if err != nil || !tok.Valid {
+		return uuid.Nil, uuid.Nil, "", domain.ErrUnauthorized
+	}
+	mapClaims, ok := tok.Claims.(jwt.MapClaims)
+	if !ok {
+		return uuid.Nil, uuid.Nil, "", domain.ErrUnauthorized
+	}
+	subStr, _ := mapClaims["sub"].(string)
+	sidStr, _ := mapClaims["sid"].(string)
+	typStr, _ := mapClaims["typ"].(string)
+	if typStr == "" {
+		typStr = PrincipalUser
+	}
+	uid, err := id.Parse(subStr)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", domain.ErrUnauthorized
+	}
+	sid, err := id.Parse(sidStr)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", domain.ErrUnauthorized
+	}
+	return uid, sid, typStr, nil
 }
 
 // IssueWSTicket generates a 30-second one-time WebSocket handshake ticket stored in Redis.
@@ -350,14 +556,11 @@ func (s *Service) ListUsers(ctx context.Context, query string, limit, offset int
 	return s.repo.ListUsers(ctx, strings.TrimSpace(query), limit, offset)
 }
 
-func (s *Service) AdminUpdateUser(ctx context.Context, userID uuid.UUID, role, status *string) (User, error) {
-	if role != nil && *role != RoleUser && *role != RoleAdmin {
-		return User{}, domain.ValidationError("invalid role %q", *role)
+func (s *Service) AdminUpdateUserStatus(ctx context.Context, userID uuid.UUID, status string) (User, error) {
+	if status != StatusActive && status != StatusSuspended {
+		return User{}, domain.ValidationError("invalid status %q", status)
 	}
-	if status != nil && *status != StatusActive && *status != StatusSuspended {
-		return User{}, domain.ValidationError("invalid status %q", *status)
-	}
-	return s.repo.AdminUpdateUser(ctx, userID, role, status)
+	return s.repo.AdminUpdateUserStatus(ctx, userID, status)
 }
 
 func (s *Service) GetSettings(ctx context.Context) (map[string]json.RawMessage, error) {
@@ -412,7 +615,7 @@ func (s *Service) issueSessionTokens(ctx context.Context, user User, deviceID, d
 	if err := s.repo.CreateSession(ctx, sess); err != nil {
 		return AuthTokens{}, err
 	}
-	accessToken, accessExp, err := s.signAccessToken(user.ID, sess.ID, user.Role)
+	accessToken, accessExp, err := s.signAccessToken(user.ID, sess.ID, PrincipalUser, "")
 	if err != nil {
 		return AuthTokens{}, err
 	}
@@ -426,6 +629,39 @@ func (s *Service) issueSessionTokens(ctx context.Context, user User, deviceID, d
 		ExpiresAt:    accessExp,
 		User:         user,
 		LocalDBKey:   localKey,
+	}, nil
+}
+
+func (s *Service) issueAdminSessionTokens(ctx context.Context, admin Admin, deviceID, deviceName, ipAddress, userAgent string) (AdminAuthTokens, error) {
+	refreshRaw, err := crypto.RandomToken(32)
+	if err != nil {
+		return AdminAuthTokens{}, err
+	}
+	now := time.Now().UTC()
+	sess := AdminSession{
+		ID:               id.New(),
+		AdminID:          admin.ID,
+		DeviceID:         strings.TrimSpace(deviceID),
+		DeviceName:       strings.TrimSpace(deviceName),
+		IPAddress:        strings.TrimSpace(ipAddress),
+		UserAgent:        strings.TrimSpace(userAgent),
+		RefreshTokenHash: crypto.SHA256Hex([]byte(refreshRaw)),
+		ExpiresAt:        now.Add(s.cfg.RefreshTTL),
+		LastSeenAt:       now,
+		CreatedAt:        now,
+	}
+	if err := s.repo.CreateAdminSession(ctx, sess); err != nil {
+		return AdminAuthTokens{}, err
+	}
+	accessToken, accessExp, err := s.signAccessToken(admin.ID, sess.ID, PrincipalAdmin, admin.Role)
+	if err != nil {
+		return AdminAuthTokens{}, err
+	}
+	return AdminAuthTokens{
+		AccessToken:  accessToken,
+		RefreshToken: refreshRaw,
+		ExpiresAt:    accessExp,
+		Admin:        admin,
 	}, nil
 }
 
@@ -457,16 +693,20 @@ func (s *Service) EnsureLocalDBKey(ctx context.Context, userID uuid.UUID) (strin
 	return hex.EncodeToString(plain), nil
 }
 
-func (s *Service) signAccessToken(userID, sessionID uuid.UUID, role string) (string, time.Time, error) {
+func (s *Service) signAccessToken(subjectID, sessionID uuid.UUID, principal, role string) (string, time.Time, error) {
 	now := time.Now().UTC()
 	exp := now.Add(s.cfg.AccessTTL)
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"sub":  userID.String(),
-		"sid":  sessionID.String(),
-		"role": role,
-		"iat":  now.Unix(),
-		"exp":  exp.Unix(),
-	})
+	claims := jwt.MapClaims{
+		"sub": subjectID.String(),
+		"sid": sessionID.String(),
+		"typ": principal,
+		"iat": now.Unix(),
+		"exp": exp.Unix(),
+	}
+	if role != "" {
+		claims["role"] = role
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString([]byte(s.cfg.JWTSecret))
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("sign access token: %w", err)
@@ -476,7 +716,7 @@ func (s *Service) signAccessToken(userID, sessionID uuid.UUID, role string) (str
 
 func normalizePlatform(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "ios", "android", "web", "admin_web":
+	case "ios", "android", "web":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return "web"
