@@ -26,7 +26,11 @@ func (p *DesktopProvider) Create(ctx context.Context, spec desktop.CreateSpec) (
 		ExposeLocalhostPorts: &exposeLocal,
 	}
 	if spec.EgressProxy != nil {
-		network.EgressProxy = &EgressProxy{Address: spec.EgressProxy.Address, Username: spec.EgressProxy.Username, Password: spec.EgressProxy.Password}
+		proxy := &EgressProxy{Address: spec.EgressProxy.Address, Username: spec.EgressProxy.Username, Password: spec.EgressProxy.Password}
+		if spec.EgressProxy.TLS {
+			proxy.TLS = &ProxyTLS{Enabled: true, ServerName: spec.EgressProxy.ServerName}
+		}
+		network.EgressProxy = proxy
 	}
 	sbx, err := p.client.Create(ctx, CreateRequest{
 		TemplateID: spec.TemplateID, Timeout: spec.Timeout,

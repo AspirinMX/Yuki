@@ -422,6 +422,8 @@ Xray 的 SOCKS/HTTP 入站不支持通过 gRPC 动态加账号。审计到用户
 
     XRAY_API_ADDR=127.0.0.1:10085
     XRAY_EGRESS_ADDR=xray.example.com:1080
+    E2B_EGRESS_PROXY_TLS=true
+    E2B_EGRESS_PROXY_SERVER_NAME=xray.example.com
 
     YUKI_MASTER_KEY=       # 32-byte base64；不进数据库
     RUSTFS_ENDPOINT=

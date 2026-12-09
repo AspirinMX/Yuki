@@ -92,20 +92,22 @@ type Config struct {
 	SummaryReconcileInterval time.Duration
 
 	// E2B desktop sandbox
-	DesktopMaxRuntime     time.Duration
-	DesktopPublicURL      string
-	DesktopTemplateID     string
-	E2BAPIURL             string
-	E2BSandboxURL         string
-	E2BAPIKey             string
-	E2BDomain             string
-	E2BEgressProxyAddr    string
-	E2BEgressProxyUser    string
-	E2BEgressProxyPass    string
-	YukiMasterKey         string
-	ResticBinary          string
-	DesktopBackupPrefix   string
-	DesktopBackupCacheDir string
+	DesktopMaxRuntime        time.Duration
+	DesktopPublicURL         string
+	DesktopTemplateID        string
+	E2BAPIURL                string
+	E2BSandboxURL            string
+	E2BAPIKey                string
+	E2BDomain                string
+	E2BEgressProxyAddr       string
+	E2BEgressProxyUser       string
+	E2BEgressProxyPass       string
+	E2BEgressProxyTLS        bool
+	E2BEgressProxyServerName string
+	YukiMasterKey            string
+	ResticBinary             string
+	DesktopBackupPrefix      string
+	DesktopBackupCacheDir    string
 
 	// Optional external Xray gRPC API for stats and dynamic blacklist synchronization.
 	XrayAPIAddr string
@@ -226,26 +228,28 @@ func LoadConfig() (Config, error) {
 		SummaryMaxSummaryTokens:  envInt("SUMMARY_MAX_SUMMARY_TOKENS", 8192),
 		SummaryReconcileInterval: envDuration("SUMMARY_RECONCILE_INTERVAL", 30*time.Second),
 
-		DesktopMaxRuntime:     envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
-		DesktopPublicURL:      strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
-		DesktopTemplateID:     envString("E2B_TEMPLATE_ID", "yuki-desktop-v1"),
-		E2BAPIURL:             envString("E2B_API_URL", "https://api.e2b.app"),
-		E2BSandboxURL:         envString("E2B_SANDBOX_URL", "https://sandbox.e2b.app"),
-		E2BAPIKey:             envString("E2B_API_KEY", ""),
-		E2BDomain:             envString("E2B_DOMAIN", "e2b.app"),
-		E2BEgressProxyAddr:    envString("E2B_EGRESS_PROXY_ADDR", ""),
-		E2BEgressProxyUser:    envString("E2B_EGRESS_PROXY_USER", ""),
-		E2BEgressProxyPass:    envRaw("E2B_EGRESS_PROXY_PASS", ""),
-		YukiMasterKey:         envRaw("YUKI_MASTER_KEY", ""),
-		ResticBinary:          envString("RESTIC_BIN", "restic"),
-		DesktopBackupPrefix:   envString("DESKTOP_BACKUP_PREFIX", "desktop-backups"),
-		DesktopBackupCacheDir: envString("DESKTOP_BACKUP_CACHE_DIR", "/tmp/yuki-restic-cache"),
-		XrayAPIAddr:           envString("XRAY_API_ADDR", ""),
-		JSWorkerGRPCAddr:      strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
-		JSWorkerToken:         envRaw("JS_WORKER_TOKEN", ""),
-		JSWorkerTimeout:       envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
-		JSWorkerMaxCodeBytes:  envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
-		AgentPTCMode:          agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
+		DesktopMaxRuntime:        envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
+		DesktopPublicURL:         strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
+		DesktopTemplateID:        envString("E2B_TEMPLATE_ID", "yuki-desktop-v1"),
+		E2BAPIURL:                envString("E2B_API_URL", "https://api.e2b.app"),
+		E2BSandboxURL:            envString("E2B_SANDBOX_URL", "https://sandbox.e2b.app"),
+		E2BAPIKey:                envString("E2B_API_KEY", ""),
+		E2BDomain:                envString("E2B_DOMAIN", "e2b.app"),
+		E2BEgressProxyAddr:       envString("E2B_EGRESS_PROXY_ADDR", ""),
+		E2BEgressProxyUser:       envString("E2B_EGRESS_PROXY_USER", ""),
+		E2BEgressProxyPass:       envRaw("E2B_EGRESS_PROXY_PASS", ""),
+		E2BEgressProxyTLS:        envBool("E2B_EGRESS_PROXY_TLS", false),
+		E2BEgressProxyServerName: envString("E2B_EGRESS_PROXY_SERVER_NAME", ""),
+		YukiMasterKey:            envRaw("YUKI_MASTER_KEY", ""),
+		ResticBinary:             envString("RESTIC_BIN", "restic"),
+		DesktopBackupPrefix:      envString("DESKTOP_BACKUP_PREFIX", "desktop-backups"),
+		DesktopBackupCacheDir:    envString("DESKTOP_BACKUP_CACHE_DIR", "/tmp/yuki-restic-cache"),
+		XrayAPIAddr:              envString("XRAY_API_ADDR", ""),
+		JSWorkerGRPCAddr:         strings.TrimSpace(envString("JS_WORKER_ADDR", "")),
+		JSWorkerToken:            envRaw("JS_WORKER_TOKEN", ""),
+		JSWorkerTimeout:          envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
+		JSWorkerMaxCodeBytes:     envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
+		AgentPTCMode:             agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
 
 		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
 		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),

@@ -68,9 +68,16 @@ type NetworkConfig struct {
 
 // EgressProxy configures E2B BYOP SOCKS5.
 type EgressProxy struct {
-	Address  string `json:"address"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
+	Address  string    `json:"address"`
+	Username string    `json:"username,omitempty"`
+	Password string    `json:"password,omitempty"`
+	TLS      *ProxyTLS `json:"tls,omitempty"`
+}
+
+// ProxyTLS enables TLS for the E2B-to-proxy hop.
+type ProxyTLS struct {
+	Enabled    bool   `json:"enabled"`
+	ServerName string `json:"serverName,omitempty"`
 }
 
 // CreateRequest is the platform create payload.

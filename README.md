@@ -199,6 +199,8 @@ For Xray egress audit and dynamic blocking, configure a public TLS SOCKS5 inboun
 E2B_EGRESS_PROXY_ADDR=xray.example.com:1080
 E2B_EGRESS_PROXY_USER=<user-id>
 E2B_EGRESS_PROXY_PASS=<socks-password>
+E2B_EGRESS_PROXY_TLS=true
+E2B_EGRESS_PROXY_SERVER_NAME=xray.example.com
 XRAY_API_ADDR=127.0.0.1:10085
 ```
 

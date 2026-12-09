@@ -37,7 +37,10 @@ func buildDesktopService(cfg Config, db *postgres.DB, creditSvc *credit.Service,
 	})
 	var egress *desktop.ProxySpec
 	if strings.TrimSpace(cfg.E2BEgressProxyAddr) != "" {
-		egress = &desktop.ProxySpec{Address: cfg.E2BEgressProxyAddr, Username: cfg.E2BEgressProxyUser, Password: cfg.E2BEgressProxyPass}
+		egress = &desktop.ProxySpec{
+			Address: cfg.E2BEgressProxyAddr, Username: cfg.E2BEgressProxyUser, Password: cfg.E2BEgressProxyPass,
+			TLS: cfg.E2BEgressProxyTLS, ServerName: cfg.E2BEgressProxyServerName,
+		}
 	}
 	logger.Info("E2B desktop enabled", "template", cfg.DesktopTemplateID, "max_runtime", cfg.DesktopMaxRuntime)
 	return desktop.NewService(postgres.NewDesktopRepository(db), e2b.NewDesktopProvider(e2bClient), backupManager, creditSvc, desktop.Config{

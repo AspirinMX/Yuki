@@ -46,9 +46,11 @@ type CreateSpec struct {
 
 // ProxySpec is the E2B BYOP SOCKS5 configuration.
 type ProxySpec struct {
-	Address  string
-	Username string
-	Password string
+	Address    string
+	Username   string
+	Password   string
+	TLS        bool
+	ServerName string
 }
 
 // CommandResult is a completed desktop command.
