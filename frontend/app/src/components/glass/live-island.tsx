@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  FadeIn,
   FadeInUp,
+  FadeOut,
   FadeOutUp,
   LinearTransition,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withRepeat,
   withSequence,
@@ -41,11 +44,24 @@ export function LiveIsland({
 }: LiveIslandProps) {
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
   const [expanded, setExpanded] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (prevVisible !== visible) {
+    setPrevVisible(visible);
+    if (!visible && expanded) {
+      setExpanded(false);
+    }
+  }
   const pulse = useSharedValue(1);
 
   useEffect(() => {
     if (!visible) {
+      pulse.set(1);
+      return;
+    }
+    if (reducedMotion) {
+      pulse.set(1);
       return;
     }
     pulse.set(
@@ -58,7 +74,7 @@ export function LiveIsland({
         false,
       ),
     );
-  }, [visible, pulse]);
+  }, [visible, reducedMotion, pulse]);
 
   const isExpanded = visible && expanded;
 
@@ -75,9 +91,9 @@ export function LiveIsland({
 
   return (
     <Animated.View
-      entering={FadeInUp.springify().damping(16).stiffness(280)}
-      exiting={FadeOutUp.duration(180)}
-      layout={LinearTransition.springify().damping(16).stiffness(260)}
+      entering={reducedMotion ? FadeIn.duration(150) : FadeInUp.springify().damping(16).stiffness(280)}
+      exiting={reducedMotion ? FadeOut.duration(120) : FadeOutUp.duration(180)}
+      layout={reducedMotion ? undefined : LinearTransition.springify().damping(16).stiffness(260)}
       style={styles.centerWrap}
     >
       <JellyPressable

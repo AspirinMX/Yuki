@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 20,
+    borderRadius: Radii.card,
   },
   quickPresetMeta: {
     flex: 1,

@@ -4,7 +4,7 @@ import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { MarkdownText, PlainLinkText } from '@/components/chat/markdown-text';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -408,6 +408,7 @@ export const MessageBubble = memo(function MessageBubble({
 }: MessageBubbleProps) {
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
 
   // 无限单流聊天：静默隐藏历史上下文边界项，仅展示真实系统提示文本
   if (message.parts?.some((p) => p.type === 'context_boundary')) {
@@ -547,7 +548,11 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <Animated.View
-      entering={FadeInDown.springify().damping(14).stiffness(280).mass(0.7)}
+      entering={
+        reducedMotion
+          ? FadeIn.duration(140)
+          : FadeInDown.springify().damping(14).stiffness(280).mass(0.7)
+      }
       style={[
         styles.row,
         isMine ? styles.rowRight : styles.rowLeft,

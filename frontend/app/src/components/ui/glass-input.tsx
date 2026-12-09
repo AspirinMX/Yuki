@@ -6,8 +6,10 @@ import {
 } from 'react-native';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppIcon, type AppIconName } from '@/components/ui/app-icon';
@@ -157,6 +159,7 @@ export function SegmentedPills<T extends string>({
   outerRadius = DEFAULT_SEGMENT_OUTER_RADIUS,
 }: SegmentedPillsProps<T>) {
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
   const innerRadius = concentric(outerRadius, SEGMENT_PAD);
 
   const [trackWidth, setTrackWidth] = useState(0);
@@ -180,10 +183,12 @@ export function SegmentedPills<T extends string>({
     if (!initialized.get()) {
       translateX.set(targetX);
       initialized.set(true);
+    } else if (reducedMotion) {
+      translateX.set(withTiming(targetX, { duration: 120 }));
     } else {
       translateX.set(withSpring(targetX, SPRING_JELLY_PRESS));
     }
-  }, [activeIndex, itemWidth, initialized, translateX]);
+  }, [activeIndex, itemWidth, initialized, reducedMotion, translateX]);
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.get() }],

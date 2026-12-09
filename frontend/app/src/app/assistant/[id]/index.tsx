@@ -3,7 +3,6 @@ import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Switch,
@@ -142,8 +141,8 @@ export default function AssistantDetailScreen() {
     try {
       const result = await yukiApi.startDesktop(assistantId);
       await WebBrowser.openBrowserAsync(result.viewer.url);
-    } catch {
-      Alert.alert(t('assistant.desktop'), t('assistant.desktopFailed'));
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('assistant.desktopFailed'), 'error');
     } finally {
       setOpeningDesktop(false);
     }
@@ -224,7 +223,7 @@ export default function AssistantDetailScreen() {
           <View style={styles.quickRow}>
             <BentoCard
               padding={12}
-              radius={18}
+              radius={Radii.card}
               style={styles.quickItem}
               contentStyle={styles.quickTile}
               onPress={() =>
@@ -237,7 +236,7 @@ export default function AssistantDetailScreen() {
 
             <BentoCard
               padding={12}
-              radius={18}
+              radius={Radii.card}
               style={styles.quickItem}
               contentStyle={styles.quickTile}
               onPress={() => void handleTogglePin()}
@@ -259,7 +258,7 @@ export default function AssistantDetailScreen() {
 
             <BentoCard
               padding={12}
-              radius={18}
+              radius={Radii.card}
               style={styles.quickItem}
               contentStyle={styles.quickTile}
               onPress={() =>

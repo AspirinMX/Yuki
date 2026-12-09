@@ -15,7 +15,7 @@ import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
 
-const CARD_RADIUS = 22;
+const CARD_RADIUS = Radii.card;
 const CARD_PAD = 14;
 const ICON_RADIUS = concentric(CARD_RADIUS, CARD_PAD);
 

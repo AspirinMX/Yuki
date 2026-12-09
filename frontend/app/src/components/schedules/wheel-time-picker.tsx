@@ -3,13 +3,16 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { AppText as Text } from '@/components/ui/app-text';
 import { hapticSegment, hapticWheelTick } from '@/lib/haptics';
+import { SPRING_WHEEL } from '@/theme/motion';
 import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
@@ -19,8 +22,6 @@ const VISIBLE_ROWS = 5;
 const VIEWPORT_HEIGHT = ITEM_HEIGHT * VISIBLE_ROWS;
 const CENTER_PAD = ITEM_HEIGHT * 2;
 const HIGHLIGHT_RADIUS = concentric(Radii.card, 14);
-
-const WHEEL_SPRING = { damping: 22, stiffness: 280, mass: 0.72 };
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
@@ -42,6 +43,7 @@ interface WheelColumnProps {
 
 function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
   const maxIndex = values.length - 1;
   const maxOffset = maxIndex * ITEM_HEIGHT;
 
@@ -51,9 +53,13 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
   const lastTick = useSharedValue(value);
 
   useEffect(() => {
-    offsetY.set(withSpring(value * ITEM_HEIGHT, WHEEL_SPRING));
+    offsetY.set(
+      reducedMotion
+        ? withTiming(value * ITEM_HEIGHT, { duration: 120 })
+        : withSpring(value * ITEM_HEIGHT, SPRING_WHEEL),
+    );
     lastTick.set(value);
-  }, [value, offsetY, lastTick]);
+  }, [value, reducedMotion, offsetY, lastTick]);
 
   const handleTick = useCallback((idx: number) => {
     setDraggingIndex(idx);
@@ -94,7 +100,11 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
           const projected = offsetY.get() - e.velocityY * 0.14;
           const clamped = Math.max(0, Math.min(maxOffset, projected));
           const targetIdx = Math.max(0, Math.min(maxIndex, Math.round(clamped / ITEM_HEIGHT)));
-          offsetY.set(withSpring(targetIdx * ITEM_HEIGHT, WHEEL_SPRING));
+          offsetY.set(
+            reducedMotion
+              ? withTiming(targetIdx * ITEM_HEIGHT, { duration: 120 })
+              : withSpring(targetIdx * ITEM_HEIGHT, SPRING_WHEEL),
+          );
           if (targetIdx !== lastTick.get()) {
             lastTick.set(targetIdx);
             scheduleOnRN(handleTick, targetIdx);
@@ -107,11 +117,15 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
               0,
               Math.min(maxIndex, Math.round(offsetY.get() / ITEM_HEIGHT)),
             );
-            offsetY.set(withSpring(snapIdx * ITEM_HEIGHT, WHEEL_SPRING));
+            offsetY.set(
+              reducedMotion
+                ? withTiming(snapIdx * ITEM_HEIGHT, { duration: 120 })
+                : withSpring(snapIdx * ITEM_HEIGHT, SPRING_WHEEL),
+            );
             scheduleOnRN(clearDragging);
           }
         }),
-    [clearDragging, commitIndex, handleTick, lastTick, maxIndex, maxOffset, offsetY, startOffsetY],
+    [clearDragging, commitIndex, handleTick, lastTick, maxIndex, maxOffset, offsetY, reducedMotion, startOffsetY],
   );
 
   const trackStyle = useAnimatedStyle(() => ({
@@ -134,7 +148,11 @@ function WheelColumn({ values, value, unitLabel, onChange }: WheelColumnProps) {
                 <Pressable
                   key={item}
                   onPress={() => {
-                    offsetY.set(withSpring(item * ITEM_HEIGHT, WHEEL_SPRING));
+                    offsetY.set(
+                      reducedMotion
+                        ? withTiming(item * ITEM_HEIGHT, { duration: 120 })
+                        : withSpring(item * ITEM_HEIGHT, SPRING_WHEEL),
+                    );
                     lastTick.set(item);
                     hapticSegment();
                     setDraggingIndex(null);

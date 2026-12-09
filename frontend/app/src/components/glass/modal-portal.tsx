@@ -1,12 +1,16 @@
+import { BlurTargetView } from 'expo-blur';
 import {
   createContext,
   Fragment,
   useContext,
   useMemo,
+  useRef,
   useSyncExternalStore,
+  type ComponentRef,
   type ReactNode,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { GlassTargetContext, type BlurTargetRef } from '@/components/glass/glass-stage';
 
 interface PortalEntry {
   id: string;
@@ -63,26 +67,35 @@ const PortalContext = createContext<PortalStore | null>(null);
  */
 export function ModalPortalProvider({ children }: { children: ReactNode }) {
   const store = useMemo(() => createPortalStore(), []);
+  const rootTargetRef = useRef<ComponentRef<typeof View>>(null);
 
   return (
     <PortalContext.Provider value={store}>
-      {children}
-      <ModalPortalHost store={store} />
+      <GlassTargetContext.Provider value={rootTargetRef}>
+        <View style={styles.root}>
+          <BlurTargetView ref={rootTargetRef} style={styles.root}>
+            {children}
+          </BlurTargetView>
+          <ModalPortalHost store={store} targetRef={rootTargetRef} />
+        </View>
+      </GlassTargetContext.Provider>
     </PortalContext.Provider>
   );
 }
 
-function ModalPortalHost({ store }: { store: PortalStore }) {
+function ModalPortalHost({ store, targetRef }: { store: PortalStore; targetRef: BlurTargetRef }) {
   const entries = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   if (entries.length === 0) return null;
 
   return (
-    <View style={styles.host} pointerEvents="box-none">
-      {entries.map((entry) => (
-        <Fragment key={entry.id}>{entry.node}</Fragment>
-      ))}
-    </View>
+    <GlassTargetContext.Provider value={targetRef}>
+      <View style={styles.host} pointerEvents="box-none">
+        {entries.map((entry) => (
+          <Fragment key={entry.id}>{entry.node}</Fragment>
+        ))}
+      </View>
+    </GlassTargetContext.Provider>
   );
 }
 
@@ -91,6 +104,9 @@ export function useModalPortal(): PortalStore | null {
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   host: {
     position: 'absolute',
     top: 0,

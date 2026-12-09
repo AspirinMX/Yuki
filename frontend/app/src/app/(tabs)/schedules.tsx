@@ -35,7 +35,7 @@ import { hapticToggle } from '@/lib/haptics';
 import type { Assistant, AssistantSchedule } from '@/lib/types/api';
 import { useChat } from '@/stores/chat-store';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography } from '@/theme/tokens';
+import { concentric, Radii, Typography } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
 
 type ScheduleViewMode = 'calendar' | 'list';
@@ -632,7 +632,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 20,
+    borderRadius: Radii.card,
   },
   quickPresetMeta: {
     flex: 1,
@@ -715,7 +715,7 @@ const styles = StyleSheet.create({
     paddingLeft: 4,
     paddingRight: 8,
     paddingVertical: 4,
-    borderRadius: Radii.pill,
+    borderRadius: concentric(Radii.card, 14),
   },
   ownerName: {
     fontSize: 12,

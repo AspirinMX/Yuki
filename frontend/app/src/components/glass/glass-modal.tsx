@@ -1,6 +1,12 @@
 import { useEffect, useId, useMemo, type ReactNode } from 'react';
 import { BackHandler, Modal, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, useAnimatedStyle, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useReducedMotion,
+  ZoomIn,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
@@ -18,27 +24,32 @@ interface GlassModalProps {
   visible: boolean;
   onClose: () => void;
   position?: 'center' | 'bottom';
+  dismissible?: boolean;
   children: ReactNode;
 }
 
 interface GlassModalOverlayProps {
   onClose: () => void;
   position: 'center' | 'bottom';
+  dismissible: boolean;
   children: ReactNode;
 }
 
-function GlassModalOverlay({ onClose, position, children }: GlassModalOverlayProps) {
+function GlassModalOverlay({ onClose, position, dismissible, children }: GlassModalOverlayProps) {
   const insets = useSafeAreaInsets();
   const { height: keyboardHeight } = useIme();
+  const reducedMotion = useReducedMotion();
   const restBottom = position === 'bottom' ? Math.max(insets.bottom, 16) + 8 : 0;
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      if (dismissible) {
+        onClose();
+      }
       return true;
     });
     return () => sub.remove();
-  }, [onClose]);
+  }, [dismissible, onClose]);
 
   const imeStyle = useAnimatedStyle(() => {
     const kb = keyboardHeight.get();
@@ -65,16 +76,21 @@ function GlassModalOverlay({ onClose, position, children }: GlassModalOverlayPro
         exiting={FadeOut.duration(140)}
         style={styles.dimLayer}
       >
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={dismissible ? onClose : undefined} />
       </Animated.View>
 
       <Animated.View
-        entering={ZoomIn.springify().damping(16).stiffness(280).mass(0.85)}
+        entering={
+          reducedMotion
+            ? FadeIn.duration(160)
+            : ZoomIn.springify().damping(16).stiffness(280).mass(0.85)
+        }
         style={position === 'center' ? styles.centerCardWrap : styles.bottomSheetWrap}
       >
         <LiquidGlassSurface
           variant="sheet"
           radius={Radii.modal}
+          floating
           contentStyle={styles.sheetContent}
         >
           {children}
@@ -88,6 +104,7 @@ export function GlassModal({
   visible,
   onClose,
   position = 'bottom',
+  dismissible = true,
   children,
 }: GlassModalProps) {
   const portal = useModalPortal();
@@ -96,11 +113,11 @@ export function GlassModal({
   const overlayNode = useMemo(
     () =>
       visible ? (
-        <GlassModalOverlay onClose={onClose} position={position}>
+        <GlassModalOverlay onClose={onClose} position={position} dismissible={dismissible}>
           {children}
         </GlassModalOverlay>
       ) : null,
-    [visible, onClose, position, children],
+    [visible, onClose, position, dismissible, children],
   );
 
   useEffect(() => {
@@ -130,7 +147,7 @@ export function GlassModal({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={dismissible ? onClose : undefined}
     >
       {overlayNode}
     </Modal>
@@ -164,7 +181,7 @@ export function GlassConfirmModal({
   const { palette } = useAppTheme();
 
   return (
-    <GlassModal visible={visible} onClose={onCancel} position="center">
+    <GlassModal visible={visible} onClose={onCancel} dismissible={!loading} position="center">
       <Text style={[styles.confirmTitle, { color: palette.text }]}>{title}</Text>
       <Text style={[styles.confirmDesc, { color: palette.textSecondary }]}>{message}</Text>
 

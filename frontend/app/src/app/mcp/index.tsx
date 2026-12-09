@@ -203,7 +203,14 @@ export default function MCPServersScreen() {
     const prefix = `mcp_${slugifyServerName(srv.name)}_`;
     return mcpTools
       .filter((t) => t.name.startsWith(prefix))
-      .map((t) => t.name.slice(prefix.length));
+      .map((t) => {
+        const raw = t.name.slice(prefix.length);
+        return raw
+          .split(/[_-]+/)
+          .filter(Boolean)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ');
+      });
   };
 
   const topOverlay = (
@@ -537,7 +544,7 @@ const styles = StyleSheet.create({
     gap: 3,
     paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: Radii.pill,
+    borderRadius: concentric(Radii.card, 14),
   },
   authTagText: {
     fontSize: 10.5,
@@ -555,7 +562,7 @@ const styles = StyleSheet.create({
   toolChip: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: concentric(Radii.card, 14),
   },
   toolChipText: {
     fontSize: 11.5,

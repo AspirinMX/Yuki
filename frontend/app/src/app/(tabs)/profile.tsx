@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -137,7 +137,7 @@ export default function ProfileScreen() {
       });
       refreshSystemLanguage();
     } catch {
-      Alert.alert(t('profile.languageError'));
+      showAppToast(t('profile.languageError'), 'error');
     } finally {
       changingLanguage.current = false;
     }
@@ -151,7 +151,7 @@ export default function ProfileScreen() {
       await language.setPreference(next);
       setLanguageOpen(false);
     } catch {
-      Alert.alert(t('profile.languageError'));
+      showAppToast(t('profile.languageError'), 'error');
     } finally {
       changingLanguage.current = false;
       setLanguageBusy(false);
@@ -645,7 +645,7 @@ const styles = StyleSheet.create({
   iconBadge: {
     width: 30,
     height: 30,
-    borderRadius: 8,
+    borderRadius: concentric(Radii.card, GROUP_PAD_H),
     alignItems: 'center',
     justifyContent: 'center',
   },

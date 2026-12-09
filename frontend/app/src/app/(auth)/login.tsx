@@ -149,7 +149,7 @@ export default function LoginScreen() {
       <GlassModal visible={menuOpen} onClose={() => setMenuOpen(false)}>
         <View style={styles.menuSheet}>
           <JellyPressable onPress={handleOpenServerConfig}>
-            <View style={[styles.menuRow, { backgroundColor: palette.fillSecondary }]}>
+            <View style={styles.menuRow}>
               <View style={[styles.menuIconWrap, { backgroundColor: palette.accentSoft }]}>
                 <AppIcon name="globe" size={18} color={palette.accent} />
               </View>
@@ -167,7 +167,7 @@ export default function LoginScreen() {
           </JellyPressable>
 
           <JellyPressable onPress={() => setMenuOpen(false)}>
-            <View style={[styles.cancelRow, { backgroundColor: palette.fillSecondary }]}>
+            <View style={[styles.cancelRow, { backgroundColor: palette.fillSubtle }]}>
               <Text style={[styles.cancelText, { color: palette.text }]}>{t('common.cancel')}</Text>
             </View>
           </JellyPressable>
@@ -252,10 +252,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   menuRow: {
-    minHeight: 58,
-    borderRadius: MODAL_INNER_RADIUS,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    minHeight: 54,
+    paddingHorizontal: 4,
+    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -263,7 +262,7 @@ const styles = StyleSheet.create({
   menuIconWrap: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: MODAL_INNER_RADIUS,
     alignItems: 'center',
     justifyContent: 'center',
   },

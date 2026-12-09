@@ -229,7 +229,7 @@ export default function NewAssistantScreen() {
                     <BentoCard
                       key={tpl.id}
                       padding={14}
-                      radius={22}
+                      radius={Radii.card}
                       style={styles.templateCard}
                       contentStyle={styles.templateInner}
                       onPress={() => void handleQuickCreateTemplate(tpl)}

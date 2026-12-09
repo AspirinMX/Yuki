@@ -3,9 +3,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSequence,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -55,6 +57,7 @@ export function FloatingIslandDock({
   const { t } = useAppTranslation();
   const insets = useSafeAreaInsets();
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
 
   const activeIndex = Math.max(
     0,
@@ -69,6 +72,12 @@ export function FloatingIslandDock({
 
   useEffect(() => {
     hoveredIndex.set(activeIndex);
+    if (reducedMotion) {
+      translateX.set(withTiming(activeIndex * ITEM_WIDTH, { duration: 140 }));
+      pillScaleX.set(1);
+      pillScaleY.set(1);
+      return;
+    }
     translateX.set(withSpring(activeIndex * ITEM_WIDTH, SPRING_JELLY_PRESS));
     pillScaleX.set(
       withSequence(
@@ -77,7 +86,7 @@ export function FloatingIslandDock({
       ),
     );
     pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
-  }, [activeIndex, hoveredIndex, translateX, pillScaleX, pillScaleY]);
+  }, [activeIndex, reducedMotion, hoveredIndex, translateX, pillScaleX, pillScaleY]);
 
   const fireSelectionHaptic = useCallback(() => {
     hapticSegment();
@@ -108,8 +117,10 @@ export function FloatingIslandDock({
           hoveredIndex.set(
             Math.max(0, Math.min(TAB_ITEMS.length - 1, Math.round(currentX / ITEM_WIDTH))),
           );
-          pillScaleX.set(withSpring(1.08, { damping: 16, stiffness: 400, mass: 0.5 }));
-          pillScaleY.set(withSpring(1.05, { damping: 16, stiffness: 400, mass: 0.5 }));
+          if (!reducedMotion) {
+            pillScaleX.set(withSpring(1.08, { damping: 16, stiffness: 400, mass: 0.5 }));
+            pillScaleY.set(withSpring(1.05, { damping: 16, stiffness: 400, mass: 0.5 }));
+          }
         })
         .onUpdate((e) => {
           const clampedX = Math.max(0, Math.min(MAX_OFFSET, dragOriginX.get() + e.translationX));
@@ -125,16 +136,24 @@ export function FloatingIslandDock({
         })
         .onEnd(() => {
           const targetIdx = hoveredIndex.get();
-          translateX.set(withSpring(targetIdx * ITEM_WIDTH, SPRING_JELLY_PRESS));
-          pillScaleX.set(withSpring(1, SPRING_JELLY_PRESS));
-          pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
+          translateX.set(
+            reducedMotion
+              ? withTiming(targetIdx * ITEM_WIDTH, { duration: 140 })
+              : withSpring(targetIdx * ITEM_WIDTH, SPRING_JELLY_PRESS),
+          );
+          pillScaleX.set(reducedMotion ? 1 : withSpring(1, SPRING_JELLY_PRESS));
+          pillScaleY.set(reducedMotion ? 1 : withSpring(1, SPRING_JELLY_PRESS));
           scheduleOnRN(commitTabByIndex, targetIdx);
         })
         .onFinalize((_, success) => {
           if (!success) {
-            translateX.set(withSpring(activeIndex * ITEM_WIDTH, SPRING_JELLY_PRESS));
-            pillScaleX.set(withSpring(1, SPRING_JELLY_PRESS));
-            pillScaleY.set(withSpring(1, SPRING_JELLY_PRESS));
+            translateX.set(
+              reducedMotion
+                ? withTiming(activeIndex * ITEM_WIDTH, { duration: 140 })
+                : withSpring(activeIndex * ITEM_WIDTH, SPRING_JELLY_PRESS),
+            );
+            pillScaleX.set(reducedMotion ? 1 : withSpring(1, SPRING_JELLY_PRESS));
+            pillScaleY.set(reducedMotion ? 1 : withSpring(1, SPRING_JELLY_PRESS));
           }
         }),
     [
@@ -145,6 +164,7 @@ export function FloatingIslandDock({
       hoveredIndex,
       pillScaleX,
       pillScaleY,
+      reducedMotion,
       translateX,
     ],
   );

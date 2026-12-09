@@ -27,3 +27,10 @@ export const SPRING_JELLY_SQUISH: WithSpringConfig = {
   stiffness: 420,
   mass: 0.6,
 };
+
+/** 滚轮磁吸刻度回弹 */
+export const SPRING_WHEEL: WithSpringConfig = {
+  damping: 22,
+  stiffness: 280,
+  mass: 0.72,
+};

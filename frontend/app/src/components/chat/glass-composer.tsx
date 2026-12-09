@@ -10,7 +10,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown, useReducedMotion } from 'react-native-reanimated';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
 import { AppIcon } from '@/components/ui/app-icon';
@@ -25,7 +25,7 @@ import { formatMessagePreview } from '@/lib/formatters/chat';
 import { hapticReject } from '@/lib/haptics';
 import type { Message, MessagePart } from '@/lib/types/api';
 import { useAppTheme } from '@/theme/theme-provider';
-import { concentric } from '@/theme/tokens';
+import { concentric, Radii } from '@/theme/tokens';
 import { useAppTranslation } from '@/lib/i18n/provider';
 
 // 同心圆角几何推导（无边框悬浮岛）：
@@ -71,6 +71,7 @@ export function GlassComposer({
 }: GlassComposerProps) {
   const { t } = useAppTranslation();
   const { palette } = useAppTheme();
+  const reducedMotion = useReducedMotion();
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -212,8 +213,12 @@ export function GlassComposer({
     <View style={[styles.wrapper, { paddingBottom: Math.max(bottomInset, 10) + 6 }]}>
       {menuOpen ? (
         <Animated.View
-          entering={FadeInDown.springify().damping(16).stiffness(280)}
-          exiting={FadeOutDown.duration(140)}
+          entering={
+            reducedMotion
+              ? FadeIn.duration(140)
+              : FadeInDown.springify().damping(16).stiffness(280)
+          }
+          exiting={reducedMotion ? FadeOut.duration(120) : FadeOutDown.duration(140)}
           style={styles.trayWrap}
         >
           <LiquidGlassSurface
@@ -261,12 +266,16 @@ export function GlassComposer({
 
       {replyTarget ? (
         <Animated.View
-          entering={FadeInDown.springify().damping(18).stiffness(300)}
-          exiting={FadeOutDown.duration(130)}
+          entering={
+            reducedMotion
+              ? FadeIn.duration(130)
+              : FadeInDown.springify().damping(18).stiffness(300)
+          }
+          exiting={reducedMotion ? FadeOut.duration(110) : FadeOutDown.duration(130)}
         >
           <LiquidGlassSurface
             variant="island"
-            radius={18}
+            radius={Radii.island}
             floating
             contentStyle={styles.replyBanner}
           >
@@ -417,7 +426,8 @@ const styles = StyleSheet.create({
   trayItem: {
     alignItems: 'center',
     gap: 6,
-    width: 60,
+    minWidth: 68,
+    paddingHorizontal: 4,
   },
   trayIcon: {
     width: 44,

@@ -10,9 +10,9 @@ import {
 import { StyleSheet, View } from 'react-native';
 import { useAppTheme } from '@/theme/theme-provider';
 
-type BlurTargetRef = RefObject<ComponentRef<typeof View> | null>;
+export type BlurTargetRef = RefObject<ComponentRef<typeof View> | null>;
 
-const GlassTargetContext = createContext<BlurTargetRef | null>(null);
+export const GlassTargetContext = createContext<BlurTargetRef | null>(null);
 
 export function useGlassTarget(): BlurTargetRef | null {
   return useContext(GlassTargetContext);
