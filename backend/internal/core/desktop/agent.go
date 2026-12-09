@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
+	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/uuid"
@@ -241,12 +245,92 @@ func (s *Service) EditFile(ctx context.Context, userID, assistantID uuid.UUID, f
 	return sandbox.FileEditResult{Path: filePath, SizeBytes: int64(len(content)), SHA256: crypto.SHA256Hex([]byte(content)), EditsApplied: len(edits)}, nil
 }
 
-func (s *Service) ImportAssetToSandbox(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) (sandbox.FileImportResult, error) {
-	return sandbox.FileImportResult{}, domain.ValidationError("asset import is not available for the desktop workspace")
+func (s *Service) ImportAssetToSandbox(ctx context.Context, userID, assistantID, assetID uuid.UUID, targetPath string) (sandbox.FileImportResult, error) {
+	if s.media == nil {
+		return sandbox.FileImportResult{}, domain.ValidationError("media service is not configured")
+	}
+	inst, token, err := s.runningToken(ctx, userID, assistantID)
+	if err != nil {
+		return sandbox.FileImportResult{}, err
+	}
+	link, expectedSHA, filename, size, err := s.media.PrepareSandboxImport(ctx, userID, assetID)
+	if err != nil {
+		return sandbox.FileImportResult{}, err
+	}
+	if strings.TrimSpace(targetPath) == "" {
+		targetPath = filepath.Join("/home/user", filename)
+	}
+	res, err := s.provider.Run(ctx, inst.ExternalID, token,
+		`curl -fsSL --create-dirs --output "$YUKI_TARGET" "$YUKI_URL" && stat -c %s "$YUKI_TARGET" && sha256sum "$YUKI_TARGET"`,
+		"/home/user", map[string]string{"YUKI_URL": link, "YUKI_TARGET": targetPath})
+	if err != nil {
+		return sandbox.FileImportResult{}, err
+	}
+	if res.ExitCode != 0 {
+		return sandbox.FileImportResult{}, fmt.Errorf("import asset exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+	if len(lines) < 2 {
+		return sandbox.FileImportResult{}, fmt.Errorf("unexpected import output: %s", res.Stdout)
+	}
+	var gotSize int64
+	_, _ = fmt.Sscanf(lines[len(lines)-2], "%d", &gotSize)
+	gotSHA := strings.Fields(lines[len(lines)-1])[0]
+	if size > 0 && gotSize != size {
+		return sandbox.FileImportResult{}, fmt.Errorf("imported size %d != expected %d", gotSize, size)
+	}
+	if expectedSHA != "" && gotSHA != expectedSHA {
+		return sandbox.FileImportResult{}, fmt.Errorf("imported sha256 mismatch")
+	}
+	return sandbox.FileImportResult{AssetID: assetID, Path: targetPath, SizeBytes: gotSize, SHA256: gotSHA}, nil
 }
 
-func (s *Service) ExportFileFromSandbox(context.Context, uuid.UUID, uuid.UUID, string, string) (sandbox.FileExportResult, error) {
-	return sandbox.FileExportResult{}, domain.ValidationError("asset export is not available for the desktop workspace")
+func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID uuid.UUID, sourcePath, filename string) (sandbox.FileExportResult, error) {
+	if s.media == nil {
+		return sandbox.FileExportResult{}, domain.ValidationError("media service is not configured")
+	}
+	inst, token, err := s.runningToken(ctx, userID, assistantID)
+	if err != nil {
+		return sandbox.FileExportResult{}, err
+	}
+	if strings.TrimSpace(filename) == "" {
+		filename = filepath.Base(sourcePath)
+	}
+	contentType := mime.TypeByExtension(strings.ToLower(filepath.Ext(filename)))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	pending, putURL, err := s.media.PrepareSandboxExport(ctx, userID, filename, contentType)
+	if err != nil {
+		return sandbox.FileExportResult{}, err
+	}
+	reader, err := s.provider.OpenFile(ctx, inst.ExternalID, token, sourcePath)
+	if err != nil {
+		return sandbox.FileExportResult{}, err
+	}
+	defer reader.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, putURL, reader)
+	if err != nil {
+		return sandbox.FileExportResult{}, err
+	}
+	req.Header.Set("Content-Type", contentType)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return sandbox.FileExportResult{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return sandbox.FileExportResult{}, fmt.Errorf("upload artifact: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	completed, err := s.media.CompleteSandboxExport(ctx, userID, pending.ID)
+	if err != nil {
+		return sandbox.FileExportResult{}, fmt.Errorf("verify exported asset: %w", err)
+	}
+	return sandbox.FileExportResult{
+		AssetID: completed.ID, Filename: completed.Filename, SourcePath: sourcePath,
+		SizeBytes: completed.SizeBytes, SHA256: completed.SHA256, ContentType: completed.MimeType,
+	}, nil
 }
 
 // RunBrowser executes CDP actions through the in-image helper, keeping 9222
@@ -281,7 +365,19 @@ func (s *Service) RunBrowser(ctx context.Context, userID, assistantID uuid.UUID,
 	if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
 		return sandbox.BrowserResult{}, fmt.Errorf("decode cdp result: %w", err)
 	}
-	return sandbox.BrowserResult{Results: out.Results, ScreenshotPaths: out.Paths}, nil
+	result := sandbox.BrowserResult{Results: out.Results}
+	if s.media != nil {
+		for _, screenshotPath := range out.Paths {
+			file, err := s.ExportFileFromSandbox(ctx, userID, assistantID, screenshotPath, filepath.Base(screenshotPath))
+			if err != nil {
+				return sandbox.BrowserResult{}, fmt.Errorf("export browser screenshot: %w", err)
+			}
+			result.Screenshots = append(result.Screenshots, file)
+		}
+	} else {
+		result.ScreenshotPaths = out.Paths
+	}
+	return result, nil
 }
 
 func cloneEnv(in map[string]string) map[string]string {

@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
+	"github.com/AspirinMX/yuki/internal/core/media"
 	"github.com/AspirinMX/yuki/pkg/crypto"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -44,6 +45,7 @@ type Config struct {
 	SecretKey       string
 	MasterKey       string
 	EgressProxy     *ProxySpec
+	Media           *media.Service
 }
 
 // Service manages E2B desktop lifecycle, encrypted backups, and viewer tickets.
@@ -52,6 +54,7 @@ type Service struct {
 	provider Provider
 	backup   BackupManager
 	usage    UsageRecorder
+	media    *media.Service
 	cfg      Config
 	now      func() time.Time
 	sessions sync.Map
@@ -81,7 +84,7 @@ func NewService(repo Repository, provider Provider, backup BackupManager, usage 
 	if cfg.ViewerBaseURL == "" {
 		cfg.ViewerBaseURL = "http://localhost:8080"
 	}
-	return &Service{repo: repo, provider: provider, backup: backup, usage: usage, cfg: cfg, now: time.Now}
+	return &Service{repo: repo, provider: provider, backup: backup, usage: usage, media: cfg.Media, cfg: cfg, now: time.Now}
 }
 
 // Config returns the effective service configuration.

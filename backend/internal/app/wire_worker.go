@@ -136,11 +136,11 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	})
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)
-	desktopSvc := buildDesktopService(cfg, db, creditSvc, logger)
+	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
+	desktopSvc := buildDesktopService(cfg, db, creditSvc, mediaSvc, logger)
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	coreSvc := core.NewService(coreRepo, rdb)
-	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
 	summaryStarter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).

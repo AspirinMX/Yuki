@@ -10,12 +10,13 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/restic"
 	"github.com/AspirinMX/yuki/internal/core/credit"
 	"github.com/AspirinMX/yuki/internal/core/desktop"
+	"github.com/AspirinMX/yuki/internal/core/media"
 )
 
 // buildDesktopService wires the E2B desktop lifecycle when E2B_API_KEY is set.
 // A missing key simply leaves the feature disabled; all routes and agent tools
 // are guarded by nil checks.
-func buildDesktopService(cfg Config, db *postgres.DB, creditSvc *credit.Service, logger *slog.Logger) *desktop.Service {
+func buildDesktopService(cfg Config, db *postgres.DB, creditSvc *credit.Service, mediaSvc *media.Service, logger *slog.Logger) *desktop.Service {
 	if strings.TrimSpace(cfg.E2BAPIKey) == "" {
 		return nil
 	}
@@ -53,5 +54,6 @@ func buildDesktopService(cfg Config, db *postgres.DB, creditSvc *credit.Service,
 		SecretKey:       cfg.EncryptionKey,
 		MasterKey:       cfg.YukiMasterKey,
 		EgressProxy:     egress,
+		Media:           mediaSvc,
 	})
 }

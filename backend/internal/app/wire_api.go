@@ -161,8 +161,9 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	})
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)
+	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 
-	desktopSvc := buildDesktopService(cfg, db, creditSvc, logger)
+	desktopSvc := buildDesktopService(cfg, db, creditSvc, mediaSvc, logger)
 	var desktopGateway gin.HandlerFunc
 	if desktopSvc != nil {
 		desktopGateway = desktopgateway.New(desktopSvc, logger).Handle
@@ -171,7 +172,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
 
 	coreSvc := core.NewService(coreRepo, rdb)
-	mediaSvc := media.NewService(mediaRepo, rfs, rdb).WithImageProcessor(visionimage.NewProcessor())
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
 	summaryStarter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
