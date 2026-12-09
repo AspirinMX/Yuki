@@ -16,15 +16,17 @@ import {
   registerSessionExpiredHandler,
   saveAuthSession,
   saveCachedUser,
+  saveLocalDbKey,
 } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { disablePushNotifications } from '@/lib/notifications';
-import { clearUserChatCache } from '@/lib/storage/chat-cache';
+import { closeUserChatDB } from '@/lib/storage/chat-db';
 import type { User, UserSettings } from '@/lib/types/api';
 
 interface AuthContextValue {
   ready: boolean;
   user: User | null;
+  localDbKey: string | null;
   login: (identifier: string, password: string) => Promise<void>;
   register: (input: {
     email: string;
@@ -41,6 +43,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [localDbKey, setLocalDbKey] = useState<string | null>(null);
   const userIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -49,12 +52,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerSessionExpiredHandler(() => {
-      const uid = userIdRef.current;
       clearMediaUrlCache();
       clearAvatarUrlCache();
-      if (uid) {
-        void clearUserChatCache(uid);
-      }
+      // Close encrypted SQLite handle and drop key from memory/SecureStore while
+      // retaining the encrypted .db file on disk for next authenticated login.
+      void closeUserChatDB();
+      setLocalDbKey(null);
       setUser(null);
     });
     return () => registerSessionExpiredHandler(null);
@@ -66,8 +69,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(async (stored) => {
         if (!active) return;
         if (!stored.accessToken && !stored.refreshToken) {
+          setLocalDbKey(null);
           setUser(null);
           return;
+        }
+        if (stored.localDbKey) {
+          setLocalDbKey(stored.localDbKey);
         }
         if (stored.user) {
           setUser(stored.user);
@@ -78,8 +85,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(fresh);
             await saveCachedUser(fresh);
           }
+          if (!stored.localDbKey && active) {
+            const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
+            if (active && keyRes?.local_db_key) {
+              await saveLocalDbKey(keyRes.local_db_key);
+              setLocalDbKey(keyRes.local_db_key);
+            }
+          }
         } catch {
-          // 离线启动时保留缓存用户；若是 401 已由拦截器清空会话
+          // 离线启动时保留缓存用户与已存本地密钥；若是 401 已由拦截器清空会话
         }
       })
       .finally(() => {
@@ -93,6 +107,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (identifier: string, password: string) => {
     const tokens = await yukiApi.login(identifier, password);
     await saveAuthSession(tokens);
+    let key = tokens.local_db_key ?? null;
+    if (!key) {
+      const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
+      if (keyRes?.local_db_key) {
+        key = keyRes.local_db_key;
+        await saveLocalDbKey(key);
+      }
+    }
+    setLocalDbKey(key);
     setUser(tokens.user);
   }, []);
 
@@ -105,21 +128,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }) => {
       const tokens = await yukiApi.register(input);
       await saveAuthSession(tokens);
+      let key = tokens.local_db_key ?? null;
+      if (!key) {
+        const keyRes = await yukiApi.getLocalDbKey().catch(() => null);
+        if (keyRes?.local_db_key) {
+          key = keyRes.local_db_key;
+          await saveLocalDbKey(key);
+        }
+      }
+      setLocalDbKey(key);
       setUser(tokens.user);
     },
     [],
   );
 
   const logout = useCallback(async () => {
-    const uid = userIdRef.current;
     await disablePushNotifications().catch(() => undefined);
     await yukiApi.logout().catch(() => undefined);
+    // Destroy tokens + local_db_key in SecureStore and close SQLite handle,
+    // intentionally keeping the encrypted .db file so re-logging in online unlocks history.
+    await closeUserChatDB();
     await clearAuthSession();
     clearMediaUrlCache();
     clearAvatarUrlCache();
-    if (uid) {
-      await clearUserChatCache(uid);
-    }
+    setLocalDbKey(null);
     setUser(null);
   }, []);
 
@@ -134,8 +166,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ready, user, login, register, logout, updateProfile }),
-    [ready, user, login, register, logout, updateProfile],
+    () => ({ ready, user, localDbKey, login, register, logout, updateProfile }),
+    [ready, user, localDbKey, login, register, logout, updateProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

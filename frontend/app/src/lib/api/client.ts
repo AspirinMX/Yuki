@@ -7,9 +7,12 @@ import { translate as t } from '@/lib/i18n';
 
 const KEY_ACCESS = 'yuki_client_access_token';
 const KEY_REFRESH = 'yuki_client_refresh_token';
+const KEY_LOCAL_DB_KEY = 'yuki_client_local_db_key';
 const KEY_USER = 'yuki_client_user_profile';
 const KEY_DEVICE = 'yuki_client_device_id';
 const KEY_API_BASE_URL = 'yuki_client_api_base_url';
+
+const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
 
 export const DEFAULT_API_BASE_URL = 'https://yuki-api.pagefault.app';
 
@@ -183,11 +186,31 @@ type RefreshOutcome =
 
 let accessTokenMem: string | null = null;
 let refreshTokenMem: string | null = null;
+let localDbKeyMem: string | null = null;
 let refreshInflight: Promise<RefreshOutcome> | null = null;
 let onSessionExpired: (() => void) | null = null;
 
 export function registerSessionExpiredHandler(cb: (() => void) | null): void {
   onSessionExpired = cb;
+}
+
+export async function getLocalDbKey(): Promise<string | null> {
+  if (localDbKeyMem && HEX_64_RE.test(localDbKeyMem)) {
+    return localDbKeyMem;
+  }
+  const stored = await secureGet(KEY_LOCAL_DB_KEY);
+  if (stored && HEX_64_RE.test(stored)) {
+    localDbKeyMem = stored;
+    return stored;
+  }
+  return null;
+}
+
+export async function saveLocalDbKey(hexKey: string): Promise<void> {
+  const trimmed = hexKey.trim();
+  if (!HEX_64_RE.test(trimmed)) return;
+  localDbKeyMem = trimmed;
+  await secureSet(KEY_LOCAL_DB_KEY, trimmed);
 }
 
 export async function getOrCreateDeviceId(): Promise<string> {
@@ -201,11 +224,17 @@ export async function getOrCreateDeviceId(): Promise<string> {
 export async function saveAuthSession(tokens: AuthTokens): Promise<void> {
   accessTokenMem = tokens.access_token;
   refreshTokenMem = tokens.refresh_token;
-  await Promise.all([
+  const tasks: Promise<void>[] = [
     secureSet(KEY_ACCESS, tokens.access_token),
     secureSet(KEY_REFRESH, tokens.refresh_token),
     AsyncStorage.setItem(KEY_USER, JSON.stringify(tokens.user)),
-  ]);
+  ];
+  if (tokens.local_db_key && HEX_64_RE.test(tokens.local_db_key.trim())) {
+    const cleanKey = tokens.local_db_key.trim();
+    localDbKeyMem = cleanKey;
+    tasks.push(secureSet(KEY_LOCAL_DB_KEY, cleanKey));
+  }
+  await Promise.all(tasks);
 }
 
 export async function saveCachedUser(user: User): Promise<void> {
@@ -215,11 +244,13 @@ export async function saveCachedUser(user: User): Promise<void> {
 export async function loadStoredSession(): Promise<{
   accessToken: string | null;
   refreshToken: string | null;
+  localDbKey: string | null;
   user: User | null;
 }> {
-  const [access, refresh, userRaw, storedApiUrl] = await Promise.all([
+  const [access, refresh, localKeyRaw, userRaw, storedApiUrl] = await Promise.all([
     secureGet(KEY_ACCESS),
     secureGet(KEY_REFRESH),
+    secureGet(KEY_LOCAL_DB_KEY),
     AsyncStorage.getItem(KEY_USER),
     AsyncStorage.getItem(KEY_API_BASE_URL),
   ]);
@@ -232,6 +263,8 @@ export async function loadStoredSession(): Promise<{
   notifyApiBaseUrlListeners();
   accessTokenMem = access;
   refreshTokenMem = refresh;
+  const validLocalKey = localKeyRaw && HEX_64_RE.test(localKeyRaw.trim()) ? localKeyRaw.trim() : null;
+  localDbKeyMem = validLocalKey;
   let user: User | null = null;
   if (userRaw) {
     try {
@@ -240,15 +273,17 @@ export async function loadStoredSession(): Promise<{
       user = null;
     }
   }
-  return { accessToken: access, refreshToken: refresh, user };
+  return { accessToken: access, refreshToken: refresh, localDbKey: validLocalKey, user };
 }
 
 export async function clearAuthSession(): Promise<void> {
   accessTokenMem = null;
   refreshTokenMem = null;
+  localDbKeyMem = null;
   await Promise.all([
     secureDelete(KEY_ACCESS),
     secureDelete(KEY_REFRESH),
+    secureDelete(KEY_LOCAL_DB_KEY),
     AsyncStorage.removeItem(KEY_USER),
   ]);
 }

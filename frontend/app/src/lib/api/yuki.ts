@@ -73,6 +73,8 @@ export const yukiApi = {
 
   logout: () => apiRequest<void>('/auth/logout', { method: 'POST' }),
 
+  getLocalDbKey: () => apiRequest<{ local_db_key: string }>('/auth/local-key'),
+
   issueWsTicket: () =>
     apiRequest<{ ticket: string; expires_at: string }>('/auth/ws-ticket', { method: 'POST' }),
 

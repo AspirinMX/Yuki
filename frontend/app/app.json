@@ -49,8 +49,19 @@
         "expo-localization",
         {
           "supportedLocales": {
-            "android": ["en", "ja", "zh-CN", "zh-TW"]
+            "android": [
+              "en",
+              "ja",
+              "zh-CN",
+              "zh-TW"
+            ]
           }
+        }
+      ],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
         }
       ]
     ],

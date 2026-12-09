@@ -19,11 +19,14 @@ import {
   setActiveNotificationChatId,
 } from '@/lib/notifications';
 import {
-  deleteAssistantMessagesCache,
-  loadChatCache,
-  saveAssistantMessagesCache,
-  saveAssistantsCache,
-} from '@/lib/storage/chat-cache';
+  closeUserChatDB,
+  DEFAULT_LOCAL_PAGE_SIZE,
+  deleteAssistantFromDB,
+  hydrateChatDB,
+  loadMessagesPageFromDB,
+  saveAssistantsToDB,
+  upsertMessagesToDB,
+} from '@/lib/storage/chat-db';
 import type {
   Assistant,
   AssistantStatus,
@@ -99,7 +102,7 @@ function sortAssistants(list: Assistant[]): Assistant[] {
 }
 
 export function ChatProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, localDbKey } = useAuth();
   const [assistants, setAssistants] = useState<Assistant[]>([]);
   const [bootstrapping, setBootstrapping] = useState(false);
   const [wsState, setWsState] = useState<WsConnectionState>('disconnected');
@@ -110,6 +113,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<YukiWsClient | null>(null);
   const activeChatRef = useRef<string | null>(null);
   const userIdRef = useRef<string | null>(null);
+  const localDbKeyRef = useRef<string | null>(null);
+  const serverBootstrappedRef = useRef(false);
   const assistantsRef = useRef<Assistant[]>([]);
   const messagesRef = useRef<Record<string, Message[]>>({});
   const assistantsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -118,6 +123,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     userIdRef.current = user?.id ?? null;
   }, [user?.id]);
+
+  useEffect(() => {
+    localDbKeyRef.current = localDbKey;
+  }, [localDbKey]);
 
   useEffect(() => {
     assistantsRef.current = assistants;
@@ -147,7 +156,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     assistantsSaveTimerRef.current = setTimeout(() => {
       assistantsSaveTimerRef.current = null;
       if (userIdRef.current === uid) {
-        void saveAssistantsCache(uid, nextAssistants);
+        void saveAssistantsToDB(uid, nextAssistants);
       }
     }, 350);
   }, []);
@@ -162,9 +171,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       msgSaveTimersRef.current.delete(assistantId);
       if (userIdRef.current === uid && !removedAssistantIds.current.has(assistantId)) {
-        void saveAssistantMessagesCache(uid, assistantId, nextMessages);
+        void upsertMessagesToDB(uid, assistantId, nextMessages);
       }
-    }, 400);
+    }, 250);
     msgSaveTimersRef.current.set(assistantId, timer);
   }, []);
 
@@ -182,7 +191,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         msgSaveTimersRef.current.delete(assistantId);
       }
       if (userIdRef.current) {
-        void deleteAssistantMessagesCache(userIdRef.current, assistantId);
+        void deleteAssistantFromDB(userIdRef.current, assistantId);
       }
       setAssistants((prev) => {
         const filtered = prev.filter((a) => a.id !== assistantId);
@@ -481,9 +490,73 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const userId = user?.id ?? null;
 
+  // Hydrate encrypted SQLite DB whenever user + localDbKey are available (instant offline cold start
+  // and instant history unlock right after re-logging in online).
+  useEffect(() => {
+    if (!userId || !localDbKey) {
+      if (!userId) {
+        void closeUserChatDB();
+      }
+      return;
+    }
+
+    const uid = userId;
+    let active = true;
+    const isActive = () => active && userIdRef.current === uid;
+
+    hydrateChatDB(uid, localDbKey, DEFAULT_LOCAL_PAGE_SIZE)
+      .then((cached) => {
+        if (!isActive()) return;
+        if (!serverBootstrappedRef.current && cached.assistants.length > 0) {
+          setAssistants(
+            sortAssistants(
+              cached.assistants.filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
+            ),
+          );
+        } else if (serverBootstrappedRef.current && assistantsRef.current.length > 0) {
+          void saveAssistantsToDB(uid, assistantsRef.current);
+        }
+
+        const cachedMsgIds = Object.keys(cached.messagesByAssistant);
+        if (cachedMsgIds.length > 0) {
+          setMessagesByAssistant((prev) => {
+            const next = { ...prev };
+            for (const aid of cachedMsgIds) {
+              if (
+                !removedAssistantIds.current.has(aid) &&
+                (!serverBootstrappedRef.current ||
+                  assistantsRef.current.some((assistant) => assistant.id === aid))
+              ) {
+                next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
+              }
+            }
+            return next;
+          });
+        }
+
+        // If bootstrap already arrived, delta-sync any gap between local SQLite and server last_seq.
+        if (serverBootstrappedRef.current && assistantsRef.current.length > 0) {
+          const hasGap = assistantsRef.current.some((a) => {
+            const localMsgs = cached.messagesByAssistant[a.id];
+            if (!localMsgs || localMsgs.length === 0) return false;
+            return chatSyncCursor(localMsgs, a.last_seq) < a.last_seq;
+          });
+          if (hasGap) {
+            void syncMissedDeltas(isActive, assistantsRef.current, cached.messagesByAssistant);
+          }
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [userId, localDbKey, syncMissedDeltas]);
+
   useEffect(() => {
     if (!userId) {
       clearPendingPersistTimers();
+      serverBootstrappedRef.current = false;
       wsRef.current?.stop();
       wsRef.current = null;
       setActiveNotificationChatId(null);
@@ -493,61 +566,32 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     const uid = userId;
     removedAssistantIds.current.clear();
+    serverBootstrappedRef.current = false;
     let active = true;
-    let cachedMessagesMap: Record<string, Message[]> | null = null;
-    let serverAssistantsList: Assistant[] | null = null;
     let reconnectSnapshot: { assistants: Assistant[]; messages: Record<string, Message[]> } | undefined;
     const isActive = () => active && userIdRef.current === uid;
 
-    const reconcileCachedGap = () => {
-      if (!active || !cachedMessagesMap || !serverAssistantsList) return;
-      const hasCachedGap = serverAssistantsList.some((a) => {
-        const localMsgs = cachedMessagesMap?.[a.id];
-        if (!localMsgs || localMsgs.length === 0) return false;
-        return chatSyncCursor(localMsgs, a.last_seq) < a.last_seq;
-      });
-      if (hasCachedGap) {
-        void syncMissedDeltas(isActive, serverAssistantsList, cachedMessagesMap);
-      }
-    };
-
-    // 1. 秒开渲染本地缓存的助手列表与各助手最近 60 条消息
-    loadChatCache(uid)
-      .then((cached) => {
-        if (!active) return;
-        cachedMessagesMap = cached.messagesByAssistant;
-        if (!serverAssistantsList && cached.assistants.length > 0) {
-          setAssistants(sortAssistants(cached.assistants.filter((assistant) => !removedAssistantIds.current.has(assistant.id))));
-        }
-        const cachedMsgIds = Object.keys(cached.messagesByAssistant);
-        if (cachedMsgIds.length > 0) {
-          setMessagesByAssistant((prev) => {
-            const next = { ...prev };
-            for (const aid of cachedMsgIds) {
-              if (!removedAssistantIds.current.has(aid) &&
-                  (!serverAssistantsList || serverAssistantsList.some((assistant) => assistant.id === aid))) {
-                next[aid] = mergeMessages(cached.messagesByAssistant[aid] ?? [], next[aid] ?? []);
-              }
-            }
-            return next;
-          });
-        }
-        reconcileCachedGap();
-      })
-      .catch(() => undefined);
-
-    // 2. 并发拉取权威 Bootstrap，并在存在本地消息缺口时静默触发 Delta 补齐
+    // Pull authoritative Bootstrap and reconcile any gap against locally hydrated SQLite messages.
     yukiApi
       .syncBootstrap()
       .then((payload) => {
         if (!active) return;
         const sorted = sortAssistants(
-        (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
-      );
-        serverAssistantsList = sorted;
+          (payload.assistants ?? []).filter((assistant) => !removedAssistantIds.current.has(assistant.id)),
+        );
+        serverBootstrappedRef.current = true;
         setAssistants(sorted);
-        void saveAssistantsCache(uid, sorted);
-        reconcileCachedGap();
+        void saveAssistantsToDB(uid, sorted);
+
+        const localMsgsMap = messagesRef.current;
+        const hasGap = sorted.some((a) => {
+          const localMsgs = localMsgsMap[a.id];
+          if (!localMsgs || localMsgs.length === 0) return false;
+          return chatSyncCursor(localMsgs, a.last_seq) < a.last_seq;
+        });
+        if (hasGap) {
+          void syncMissedDeltas(isActive, sorted, localMsgsMap);
+        }
       })
       .catch(() => undefined);
 
@@ -584,6 +628,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+      serverBootstrappedRef.current = false;
       clearPendingPersistTimers();
       appSub.remove();
       ws.stop();
@@ -597,23 +642,57 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const loadMessages = useCallback(
     async (assistantId: string, beforeSeq?: number) => {
-      const res = await yukiApi.listMessages(assistantId, {
-        before_seq: beforeSeq,
-        limit: 40,
-      });
+      const uid = userIdRef.current;
+      const localPage =
+        uid && localDbKeyRef.current
+          ? await loadMessagesPageFromDB(uid, assistantId, beforeSeq, DEFAULT_LOCAL_PAGE_SIZE)
+          : [];
       if (removedAssistantIds.current.has(assistantId)) return [];
-      const list = res.items ?? [];
-      setMessagesByAssistant((prev) => {
-        const merged = mergeMessages(prev[assistantId] ?? [], list);
-        schedulePersistMessages(assistantId, merged);
-        return {
+
+      if (localPage.length > 0) {
+        setMessagesByAssistant((prev) => ({
           ...prev,
-          [assistantId]: merged,
-        };
-      });
-      return list;
+          [assistantId]: mergeMessages(prev[assistantId] ?? [], localPage),
+        }));
+      }
+
+      // If paginating older history and SQLite holds a contiguous full page immediately below beforeSeq,
+      // serve straight from local encrypted SQLite without hitting the network.
+      if (
+        beforeSeq !== undefined &&
+        localPage.length >= DEFAULT_LOCAL_PAGE_SIZE &&
+        localPage[localPage.length - 1]?.seq === beforeSeq - 1 &&
+        localPage[0]?.seq === beforeSeq - localPage.length
+      ) {
+        return localPage;
+      }
+
+      try {
+        const res = await yukiApi.listMessages(assistantId, {
+          before_seq: beforeSeq,
+          limit: DEFAULT_LOCAL_PAGE_SIZE,
+        });
+        if (removedAssistantIds.current.has(assistantId)) return [];
+        const list = res.items ?? [];
+        if (uid && list.length > 0) {
+          void upsertMessagesToDB(uid, assistantId, list);
+        }
+        setMessagesByAssistant((prev) => {
+          const merged = mergeMessages(prev[assistantId] ?? [], list);
+          return {
+            ...prev,
+            [assistantId]: merged,
+          };
+        });
+        return list.length > 0 ? list : localPage;
+      } catch (err) {
+        if (localPage.length > 0) {
+          return localPage;
+        }
+        throw err;
+      }
     },
-    [schedulePersistMessages],
+    [],
   );
 
   const sendMessage = useCallback(

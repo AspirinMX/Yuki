@@ -1,0 +1,377 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SQLite from 'expo-sqlite';
+import { Platform } from 'react-native';
+import type { Assistant, Message } from '@/lib/types/api';
+
+const LEGACY_CACHE_PREFIX = 'yuki_chat_cache_v1:';
+const HEX_64_RE = /^[0-9a-fA-F]{64}$/;
+
+export const DEFAULT_LOCAL_PAGE_SIZE = 40;
+
+export interface HydratedChatDB {
+  assistants: Assistant[];
+  messagesByAssistant: Record<string, Message[]>;
+}
+
+let activeDb: SQLite.SQLiteDatabase | null = null;
+let activeUserId: string | null = null;
+let activeHexKey: string | null = null;
+let legacyCleaned = false;
+let opQueue: Promise<unknown> = Promise.resolve();
+
+function enqueue<T>(task: () => Promise<T>): Promise<T> {
+  const next = opQueue.then(task, task);
+  opQueue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+/**
+ * Deterministic 64-bit hex digest of userId for safe, collision-resistant SQLite filenames.
+ */
+function hashUserId(userId: string): string {
+  let h1 = 0xdeadbeef ^ userId.length;
+  let h2 = 0x41c6ce57 ^ userId.length;
+  for (let i = 0; i < userId.length; i += 1) {
+    const ch = userId.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  const hi = (h2 >>> 0).toString(16).padStart(8, '0');
+  const lo = (h1 >>> 0).toString(16).padStart(8, '0');
+  return `${hi}${lo}`;
+}
+
+function databaseNameForUser(userId: string): string {
+  return `yuki_chat_${hashUserId(userId)}.db`;
+}
+
+function sanitizeAssistant(item: Assistant): Assistant {
+  return {
+    ...item,
+    // 瞬时在线/输入中状态不持久化，避免冷启动卡在旧状态
+    status: 'idle',
+  };
+}
+
+function sanitizeConfirmedMessages(messages: Message[]): Message[] {
+  return messages.filter(
+    (msg) => !msg._optimistic && !msg._failed && typeof msg.seq === 'number' && msg.seq > 0,
+  );
+}
+
+async function cleanupLegacyAsyncStorageCache(): Promise<void> {
+  if (legacyCleaned) return;
+  legacyCleaned = true;
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const legacyKeys = allKeys.filter((k) => k.startsWith(LEGACY_CACHE_PREFIX));
+    if (legacyKeys.length > 0) {
+      await AsyncStorage.multiRemove(legacyKeys);
+    }
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS assistants (
+      id TEXT PRIMARY KEY NOT NULL,
+      pinned INTEGER NOT NULL DEFAULT 0,
+      last_seq INTEGER NOT NULL DEFAULT 0,
+      last_read_seq INTEGER NOT NULL DEFAULT 0,
+      unread_count INTEGER NOT NULL DEFAULT 0,
+      last_message_at TEXT,
+      payload_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      assistant_id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      id TEXT NOT NULL,
+      client_msg_id TEXT,
+      created_at TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      PRIMARY KEY (assistant_id, seq)
+    );
+    CREATE INDEX IF NOT EXISTS idx_messages_assistant_seq
+      ON messages (assistant_id, seq DESC);
+    CREATE TABLE IF NOT EXISTS sync_state (
+      key TEXT PRIMARY KEY NOT NULL,
+      value TEXT NOT NULL
+    );
+  `);
+}
+
+async function openEncryptedHandle(
+  dbName: string,
+  hexKey: string,
+): Promise<SQLite.SQLiteDatabase> {
+  const openAndKey = async (): Promise<SQLite.SQLiteDatabase> => {
+    const db = await SQLite.openDatabaseAsync(dbName);
+    // SQLCipher requires PRAGMA key to be the very first statement executed on the handle.
+    await db.execAsync(`PRAGMA key = "x'${hexKey}'";`);
+    await db.execAsync('PRAGMA journal_mode = WAL;');
+    await db.execAsync('PRAGMA foreign_keys = ON;');
+    // Verify the key can actually decrypt existing pages (triggers error on corrupt/unencrypted DB).
+    await db.getFirstAsync<{ cnt: number }>('SELECT count(*) AS cnt FROM sqlite_master;');
+    await initSchema(db);
+    return db;
+  };
+
+  try {
+    return await openAndKey();
+  } catch {
+    // If the file on disk is corrupt or was created with an incompatible unencrypted header,
+    // recreate a clean encrypted database file so the user is never stuck.
+    try {
+      await SQLite.deleteDatabaseAsync(dbName);
+    } catch {
+      // ignore delete errors
+    }
+    return openAndKey();
+  }
+}
+
+async function ensureOpenInternal(
+  userId: string,
+  hexKey: string,
+): Promise<SQLite.SQLiteDatabase | null> {
+  if (Platform.OS === 'web') return null;
+  if (!userId || !HEX_64_RE.test(hexKey)) return null;
+
+  if (activeDb && activeUserId === userId && activeHexKey === hexKey) {
+    return activeDb;
+  }
+
+  if (activeDb) {
+    try {
+      await activeDb.closeAsync();
+    } catch {
+      // ignore close failures
+    }
+    activeDb = null;
+    activeUserId = null;
+    activeHexKey = null;
+  }
+
+  const dbName = databaseNameForUser(userId);
+  const db = await openEncryptedHandle(dbName, hexKey);
+  activeDb = db;
+  activeUserId = userId;
+  activeHexKey = hexKey;
+  void cleanupLegacyAsyncStorageCache();
+  return db;
+}
+
+/**
+ * Closes the currently open encrypted SQLite database handle without deleting the
+ * encrypted .db file on disk. Logout clears the key from SecureStore while preserving
+ * encrypted history for instant unlock upon the user's next authenticated login.
+ */
+export function closeUserChatDB(): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb) {
+      activeUserId = null;
+      activeHexKey = null;
+      return;
+    }
+    const handle = activeDb;
+    activeDb = null;
+    activeUserId = null;
+    activeHexKey = null;
+    try {
+      await handle.closeAsync();
+    } catch {
+      // ignore close errors
+    }
+  });
+}
+
+export function hydrateChatDB(
+  userId: string,
+  hexKey: string,
+  initialPageSize = DEFAULT_LOCAL_PAGE_SIZE,
+): Promise<HydratedChatDB> {
+  return enqueue(async () => {
+    try {
+      const db = await ensureOpenInternal(userId, hexKey);
+      if (!db) {
+        return { assistants: [], messagesByAssistant: {} };
+      }
+
+      const assistantRows = await db.getAllAsync<{ payload_json: string }>(
+        'SELECT payload_json FROM assistants ORDER BY pinned DESC, COALESCE(last_message_at, updated_at) DESC',
+      );
+      const assistants: Assistant[] = [];
+      for (const row of assistantRows) {
+        try {
+          const parsed = JSON.parse(row.payload_json) as Assistant;
+          if (parsed && parsed.id) {
+            assistants.push(sanitizeAssistant(parsed));
+          }
+        } catch {
+          // skip corrupt row
+        }
+      }
+
+      const messagesByAssistant: Record<string, Message[]> = {};
+      for (const assistant of assistants) {
+        const msgRows = await db.getAllAsync<{ payload_json: string }>(
+          'SELECT payload_json FROM messages WHERE assistant_id = ? ORDER BY seq DESC LIMIT ?',
+          [assistant.id, initialPageSize],
+        );
+        if (msgRows.length === 0) continue;
+        const parsedMsgs: Message[] = [];
+        for (let i = msgRows.length - 1; i >= 0; i -= 1) {
+          try {
+            const msg = JSON.parse(msgRows[i].payload_json) as Message;
+            if (msg && msg.id && msg.seq > 0) {
+              parsedMsgs.push(msg);
+            }
+          } catch {
+            // skip corrupt message
+          }
+        }
+        if (parsedMsgs.length > 0) {
+          messagesByAssistant[assistant.id] = parsedMsgs;
+        }
+      }
+
+      return { assistants, messagesByAssistant };
+    } catch {
+      return { assistants: [], messagesByAssistant: {} };
+    }
+  });
+}
+
+export function saveAssistantsToDB(userId: string, assistants: Assistant[]): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId) return;
+    const db = activeDb;
+    const clean = assistants.map(sanitizeAssistant);
+    try {
+      await db.withTransactionAsync(async () => {
+        const existingRows = await db.getAllAsync<{ id: string }>('SELECT id FROM assistants');
+        const nextIds = new Set(clean.map((a) => a.id));
+        for (const row of existingRows) {
+          if (!nextIds.has(row.id)) {
+            await db.runAsync('DELETE FROM assistants WHERE id = ?', [row.id]);
+            await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [row.id]);
+          }
+        }
+        for (const item of clean) {
+          await db.runAsync(
+            `INSERT OR REPLACE INTO assistants
+              (id, pinned, last_seq, last_read_seq, unread_count, last_message_at, payload_json, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              item.id,
+              item.pinned ? 1 : 0,
+              item.last_seq ?? 0,
+              item.last_read_seq ?? 0,
+              item.unread_count ?? 0,
+              item.last_message_at ?? null,
+              JSON.stringify(item),
+              item.updated_at ?? item.created_at ?? new Date().toISOString(),
+            ],
+          );
+        }
+      });
+    } catch {
+      // ignore storage write failures
+    }
+  });
+}
+
+export function upsertMessagesToDB(
+  userId: string,
+  assistantId: string,
+  messages: Message[],
+): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !assistantId) return;
+    const confirmed = sanitizeConfirmedMessages(messages);
+    if (confirmed.length === 0) return;
+    const db = activeDb;
+    try {
+      await db.withTransactionAsync(async () => {
+        for (const msg of confirmed) {
+          await db.runAsync(
+            `INSERT OR REPLACE INTO messages
+              (assistant_id, seq, id, client_msg_id, created_at, payload_json)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [
+              assistantId,
+              msg.seq,
+              msg.id,
+              msg.client_msg_id ?? null,
+              msg.created_at ?? new Date().toISOString(),
+              JSON.stringify(msg),
+            ],
+          );
+        }
+      });
+    } catch {
+      // ignore storage write failures
+    }
+  });
+}
+
+export function loadMessagesPageFromDB(
+  userId: string,
+  assistantId: string,
+  beforeSeq?: number,
+  limit = DEFAULT_LOCAL_PAGE_SIZE,
+): Promise<Message[]> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !assistantId) return [];
+    const db = activeDb;
+    try {
+      const rows =
+        beforeSeq !== undefined && beforeSeq > 0
+          ? await db.getAllAsync<{ payload_json: string }>(
+              'SELECT payload_json FROM messages WHERE assistant_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?',
+              [assistantId, beforeSeq, limit],
+            )
+          : await db.getAllAsync<{ payload_json: string }>(
+              'SELECT payload_json FROM messages WHERE assistant_id = ? ORDER BY seq DESC LIMIT ?',
+              [assistantId, limit],
+            );
+      const result: Message[] = [];
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        try {
+          const msg = JSON.parse(rows[i].payload_json) as Message;
+          if (msg && msg.id && msg.seq > 0) {
+            result.push(msg);
+          }
+        } catch {
+          // skip corrupt row
+        }
+      }
+      return result;
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function deleteAssistantFromDB(userId: string, assistantId: string): Promise<void> {
+  return enqueue(async () => {
+    if (!activeDb || activeUserId !== userId || !assistantId) return;
+    const db = activeDb;
+    try {
+      await db.withTransactionAsync(async () => {
+        await db.runAsync('DELETE FROM messages WHERE assistant_id = ?', [assistantId]);
+        await db.runAsync('DELETE FROM assistants WHERE id = ?', [assistantId]);
+      });
+    } catch {
+      // ignore delete failures
+    }
+  });
+}
