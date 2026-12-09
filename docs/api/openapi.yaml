@@ -77,19 +77,37 @@ paths:
   /api/v1/auth/register:
     post:
       summary: Register a new user (open registration); new accounts start with zero credits
+      description: Returns access/refresh tokens, user profile, and the user's 64-char hex local_db_key for client SQLCipher storage.
       responses: { "201": { description: Registered and issued auth tokens } }
   /api/v1/auth/login:
     post:
       summary: Authenticate with email/username and password
+      description: Returns access/refresh tokens, user profile, and the user's 64-char hex local_db_key for client SQLCipher storage.
       responses: { "200": { description: Authenticated } }
   /api/v1/auth/refresh:
     post:
       summary: Rotate refresh token and issue a fresh token pair
+      description: Returns refreshed access/refresh tokens, user profile, and the user's 64-char hex local_db_key.
       responses:
         "200": { description: Refreshed }
         "401": { description: Invalid refresh token or inactive session }
         "403": { description: Suspended account }
         "500": { description: Session renewal is temporarily unavailable }
+  /api/v1/auth/local-key:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Fetch the authenticated user's per-user local SQLite SQLCipher key (64-char hex)
+      responses:
+        "200":
+          description: Per-user local SQLite encryption key
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [local_db_key]
+                properties:
+                  local_db_key: { type: string, minLength: 64, maxLength: 64 }
+        "401": { description: Unauthorized }
   /api/v1/auth/logout:
     post:
       security: [{ bearerAuth: [] }]

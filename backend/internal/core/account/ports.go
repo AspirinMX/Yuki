@@ -17,6 +17,7 @@ type Repository interface {
 	UpdateUserProfile(ctx context.Context, userID uuid.UUID, displayName *string, avatarAssetID *uuid.UUID, settings *UserSettings) (User, error)
 	ListUsers(ctx context.Context, query string, limit, offset int) ([]User, int, error)
 	AdminUpdateUser(ctx context.Context, userID uuid.UUID, role, status *string) (User, error)
+	GetOrInitLocalDBKey(ctx context.Context, userID uuid.UUID, candidateEnc []byte) ([]byte, error)
 
 	// Sessions & Push Tokens
 	CreateSession(ctx context.Context, session Session) error

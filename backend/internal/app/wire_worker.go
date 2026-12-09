@@ -134,9 +134,10 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	stopPolicyWatcher := startRiskPolicyWatcher(cfg, riskSvc, logger)
 
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
-		JWTSecret:  cfg.JWTSecret,
-		AccessTTL:  cfg.JWTAccessTTL,
-		RefreshTTL: cfg.JWTRefreshTTL,
+		JWTSecret:     cfg.JWTSecret,
+		EncryptionKey: cfg.EncryptionKey,
+		AccessTTL:     cfg.JWTAccessTTL,
+		RefreshTTL:    cfg.JWTRefreshTTL,
 	})
 	providerSvc := BuildProviderService(db, cfg)
 	creditSvc := credit.NewService(creditRepo)

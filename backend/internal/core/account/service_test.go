@@ -15,17 +15,19 @@ import (
 )
 
 type memAccountRepo struct {
-	mu       sync.Mutex
-	users    map[uuid.UUID]account.User
-	sessions map[uuid.UUID]account.Session
-	settings map[string]json.RawMessage
+	mu        sync.Mutex
+	users     map[uuid.UUID]account.User
+	sessions  map[uuid.UUID]account.Session
+	settings  map[string]json.RawMessage
+	localKeys map[uuid.UUID][]byte
 }
 
 func newMemAccountRepo() *memAccountRepo {
 	return &memAccountRepo{
-		users:    make(map[uuid.UUID]account.User),
-		sessions: make(map[uuid.UUID]account.Session),
-		settings: make(map[string]json.RawMessage),
+		users:     make(map[uuid.UUID]account.User),
+		sessions:  make(map[uuid.UUID]account.Session),
+		settings:  make(map[string]json.RawMessage),
+		localKeys: make(map[uuid.UUID][]byte),
 	}
 }
 
@@ -206,6 +208,23 @@ func (m *memAccountRepo) UpsertSettings(ctx context.Context, updates map[string]
 	return nil
 }
 
+func (m *memAccountRepo) GetOrInitLocalDBKey(ctx context.Context, userID uuid.UUID, candidateEnc []byte) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.users[userID]; !ok {
+		return nil, domain.ErrNotFound
+	}
+	if existing, ok := m.localKeys[userID]; ok && len(existing) > 0 {
+		cp := make([]byte, len(existing))
+		copy(cp, existing)
+		return cp, nil
+	}
+	cp := make([]byte, len(candidateEnc))
+	copy(cp, candidateEnc)
+	m.localKeys[userID] = cp
+	return cp, nil
+}
+
 type memTickets struct {
 	mu      sync.Mutex
 	tickets map[string]account.AuthClaims
@@ -356,4 +375,50 @@ func TestUpdateMeMergesUserSettingsAndNormalizesInterests(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, updated3.Settings.Interests)
 	require.False(t, updated3.Settings.IsProactiveEnabled())
+}
+
+func TestLocalDBKeyLifecycle(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemAccountRepo()
+	svc := account.NewService(repo, &memTickets{}, account.Config{
+		JWTSecret:     "test-jwt-secret-must-be-long-enough",
+		EncryptionKey: "test-master-encryption-key-32-bytes!",
+	})
+
+	alice, err := svc.Register(ctx, account.RegisterInput{
+		Email:    "alice-db@example.com",
+		Username: "alicedb",
+		Password: "secret123",
+		Platform: "android",
+	})
+	require.NoError(t, err)
+	require.Len(t, alice.LocalDBKey, 64)
+
+	// Re-login and token refresh must return the exact same per-user local DB key.
+	loggedIn, err := svc.Login(ctx, account.LoginInput{
+		Identifier: "alicedb",
+		Password:   "secret123",
+		Platform:   "ios",
+	})
+	require.NoError(t, err)
+	require.Equal(t, alice.LocalDBKey, loggedIn.LocalDBKey)
+
+	refreshed, err := svc.Refresh(ctx, loggedIn.RefreshToken)
+	require.NoError(t, err)
+	require.Equal(t, alice.LocalDBKey, refreshed.LocalDBKey)
+
+	ensured, err := svc.EnsureLocalDBKey(ctx, alice.User.ID)
+	require.NoError(t, err)
+	require.Equal(t, alice.LocalDBKey, ensured)
+
+	// Different users must receive distinct random local DB keys.
+	bob, err := svc.Register(ctx, account.RegisterInput{
+		Email:    "bob-db@example.com",
+		Username: "bobdb",
+		Password: "secret123",
+		Platform: "android",
+	})
+	require.NoError(t, err)
+	require.Len(t, bob.LocalDBKey, 64)
+	require.NotEqual(t, alice.LocalDBKey, bob.LocalDBKey)
 }

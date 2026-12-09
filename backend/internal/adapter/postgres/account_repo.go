@@ -132,6 +132,23 @@ func (r *AccountRepository) AdminUpdateUser(ctx context.Context, userID uuid.UUI
 	`, userID, role, status))
 }
 
+func (r *AccountRepository) GetOrInitLocalDBKey(ctx context.Context, userID uuid.UUID, candidateEnc []byte) ([]byte, error) {
+	var stored []byte
+	err := r.db.Pool.QueryRow(ctx, `
+		UPDATE users
+		SET local_db_key_enc = COALESCE(local_db_key_enc, $2)
+		WHERE id = $1
+		RETURNING local_db_key_enc
+	`, userID, candidateEnc).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get or init local db key: %w", err)
+	}
+	return stored, nil
+}
+
 func (r *AccountRepository) CreateSession(ctx context.Context, s account.Session) error {
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO user_sessions (id, user_id, device_id, device_name, platform, push_token, refresh_token_hash, expires_at, last_seen_at, created_at)

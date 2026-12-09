@@ -74,6 +74,7 @@ type AuthTokens struct {
 	RefreshToken string    `json:"refresh_token"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	User         User      `json:"user"`
+	LocalDBKey   string    `json:"local_db_key,omitempty"`
 }
 
 // SystemSetting stores global key-value configuration managed by admins.

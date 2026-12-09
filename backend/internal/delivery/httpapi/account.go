@@ -90,6 +90,18 @@ func (h *accountHandler) issueWSTicket(c *gin.Context) {
 	})
 }
 
+func (h *accountHandler) getLocalDBKey(c *gin.Context) {
+	claims := mustClaims(c)
+	key, err := h.svc.EnsureLocalDBKey(c.Request.Context(), claims.UserID)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"local_db_key": key,
+	})
+}
+
 func (h *accountHandler) getMe(c *gin.Context) {
 	claims := mustClaims(c)
 	u, err := h.svc.GetMe(c.Request.Context(), claims.UserID)

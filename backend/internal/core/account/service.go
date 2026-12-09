@@ -2,9 +2,12 @@ package account
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -20,10 +23,11 @@ import (
 
 // Config configures token lifetimes and signing secret for the account service.
 type Config struct {
-	JWTSecret   string
-	AccessTTL   time.Duration
-	RefreshTTL  time.Duration
-	WSTicketTTL time.Duration
+	JWTSecret     string
+	EncryptionKey string
+	AccessTTL     time.Duration
+	RefreshTTL    time.Duration
+	WSTicketTTL   time.Duration
 }
 
 // Service implements open multi-user registration, authentication,
@@ -203,11 +207,16 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (AuthTokens,
 	if err != nil {
 		return AuthTokens{}, err
 	}
+	localKey, err := s.EnsureLocalDBKey(ctx, user.ID)
+	if err != nil {
+		return AuthTokens{}, err
+	}
 	return AuthTokens{
 		AccessToken:  accessToken,
 		RefreshToken: newRefresh,
 		ExpiresAt:    accessExp,
 		User:         user,
+		LocalDBKey:   localKey,
 	}, nil
 }
 
@@ -407,12 +416,45 @@ func (s *Service) issueSessionTokens(ctx context.Context, user User, deviceID, d
 	if err != nil {
 		return AuthTokens{}, err
 	}
+	localKey, err := s.EnsureLocalDBKey(ctx, user.ID)
+	if err != nil {
+		return AuthTokens{}, err
+	}
 	return AuthTokens{
 		AccessToken:  accessToken,
 		RefreshToken: refreshRaw,
 		ExpiresAt:    accessExp,
 		User:         user,
+		LocalDBKey:   localKey,
 	}, nil
+}
+
+// EnsureLocalDBKey returns the user's stable 32-byte (64-char hex) local SQLite
+// encryption key, lazily generating and wrapping it with AES-256-GCM on first use.
+func (s *Service) EnsureLocalDBKey(ctx context.Context, userID uuid.UUID) (string, error) {
+	kekSource := strings.TrimSpace(s.cfg.EncryptionKey)
+	if kekSource == "" {
+		kekSource = strings.TrimSpace(s.cfg.JWTSecret)
+	}
+	kek := crypto.DeriveKey32(kekSource)
+
+	rawCandidate := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, rawCandidate); err != nil {
+		return "", fmt.Errorf("generate local db key: %w", err)
+	}
+	candidateEnc, err := crypto.EncryptAESGCM(kek, rawCandidate)
+	if err != nil {
+		return "", fmt.Errorf("wrap local db key: %w", err)
+	}
+	storedEnc, err := s.repo.GetOrInitLocalDBKey(ctx, userID, candidateEnc)
+	if err != nil {
+		return "", fmt.Errorf("persist local db key: %w", err)
+	}
+	plain, err := crypto.DecryptAESGCM(kek, storedEnc)
+	if err != nil {
+		return "", fmt.Errorf("unwrap local db key: %w", err)
+	}
+	return hex.EncodeToString(plain), nil
 }
 
 func (s *Service) signAccessToken(userID, sessionID uuid.UUID, role string) (string, time.Time, error) {

@@ -79,6 +79,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	{
 		authed.POST("/auth/logout", ah.logout)
 		authed.POST("/auth/ws-ticket", ah.issueWSTicket)
+		authed.GET("/auth/local-key", ah.getLocalDBKey)
 		authed.GET("/me", ah.getMe)
 		authed.PATCH("/me", ah.updateMe)
 		authed.GET("/interests", ah.listInterests)
