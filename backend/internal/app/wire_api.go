@@ -316,6 +316,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Media:          mediaSvc,
 		MCP:            mcpSvc,
 		Dispatcher:     dispatcher,
+		RateLimiter:    rdb,
 		WSHandler:      wsHub.HandleWS,
 		DesktopGateway: desktopGateway,
 	})

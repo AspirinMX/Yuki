@@ -5,10 +5,29 @@ info:
   description: >
     Multi-user Telegram-like personal Agent platform API serving frontend/app (Expo)
     and frontend/admin (Next.js). OpenAPI specs live exclusively under docs/api/.
+    All /api/v1 endpoints enforce Redis-backed rate limits (with in-memory fallback)
+    and return HTTP 429 with `Retry-After` and `{"code":"rate_limited","error":"..."}`
+    when exceeded. Auth login and MFA verification endpoints additionally lock out
+    repeated 401 failures per client IP.
 servers:
   - url: http://localhost:8080
     description: Local development server
 components:
+  responses:
+    RateLimited:
+      description: Too Many Requests — rate limit or auth failure lockout exceeded.
+      headers:
+        Retry-After:
+          description: Seconds until the caller may retry.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, error]
+            properties:
+              code: { type: string, enum: [rate_limited] }
+              error: { type: string }
   securitySchemes:
     bearerAuth:
       type: http

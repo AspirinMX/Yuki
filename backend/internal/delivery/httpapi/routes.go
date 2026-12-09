@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/AspirinMX/yuki/internal/core/account"
@@ -31,13 +33,17 @@ type RoutesDeps struct {
 	Media          *media.Service
 	MCP            *agent.MCPService
 	Dispatcher     chat.LoopDispatcher
+	RateLimiter    RateLimitStore
 	WSHandler      gin.HandlerFunc
 	DesktopGateway gin.HandlerFunc
 }
 
 // RegisterV1Routes mounts all User and Admin /api/v1 endpoints onto the Gin engine.
 func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
+	rl := NewRateLimiter(deps.RateLimiter)
+
 	v1 := r.Group("/api/v1")
+	v1.Use(rl.LimitByIP("api_global", 300, time.Minute))
 
 	ah := &accountHandler{svc: deps.Accounts, audit: deps.Audit}
 	ch := &chatHandler{svc: deps.Chat}
@@ -56,24 +62,24 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	// Public end-user auth endpoints
 	authGroup := v1.Group("/auth")
 	{
-		authGroup.POST("/register", ah.register)
-		authGroup.POST("/login", ah.login)
-		authGroup.POST("/mfa/verify", ah.verifyMFA)
-		authGroup.POST("/refresh", ah.refresh)
-		authGroup.POST("/password/forgot", ah.forgotPassword)
-		authGroup.POST("/password/reset", ah.resetPassword)
+		authGroup.POST("/register", rl.LimitByIP("auth_register", 5, 10*time.Minute), ah.register)
+		authGroup.POST("/login", rl.LimitByIP("auth_login", 15, time.Minute), rl.LoginFailureGuard("user_login", 10, 15*time.Minute), ah.login)
+		authGroup.POST("/mfa/verify", rl.LimitByIP("auth_mfa", 15, time.Minute), rl.LoginFailureGuard("user_mfa", 8, 15*time.Minute), ah.verifyMFA)
+		authGroup.POST("/refresh", rl.LimitByIP("auth_refresh", 30, time.Minute), ah.refresh)
+		authGroup.POST("/password/forgot", rl.LimitByIP("auth_pwd_forgot", 5, 10*time.Minute), ah.forgotPassword)
+		authGroup.POST("/password/reset", rl.LimitByIP("auth_pwd_reset", 10, 10*time.Minute), ah.resetPassword)
 		authGroup.GET("/oauth/providers", ah.listOAuthProviders)
-		authGroup.GET("/oauth/:provider/start", ah.startOAuth)
-		authGroup.GET("/oauth/:provider/callback", ah.oauthCallback)
-		authGroup.POST("/oauth/exchange", ah.exchangeOAuth)
+		authGroup.GET("/oauth/:provider/start", rl.LimitByIP("auth_oauth_start", 20, time.Minute), ah.startOAuth)
+		authGroup.GET("/oauth/:provider/callback", rl.LimitByIP("auth_oauth_cb", 20, time.Minute), ah.oauthCallback)
+		authGroup.POST("/oauth/exchange", rl.LimitByIP("auth_oauth_exch", 20, time.Minute), ah.exchangeOAuth)
 	}
 
 	// Public isolated administrator auth endpoints
 	adminAuthGroup := v1.Group("/admin/auth")
 	{
-		adminAuthGroup.POST("/login", ah.adminLogin)
-		adminAuthGroup.POST("/mfa/verify", ah.adminVerifyMFA)
-		adminAuthGroup.POST("/refresh", ah.adminRefresh)
+		adminAuthGroup.POST("/login", rl.LimitByIP("admin_login", 10, time.Minute), rl.LoginFailureGuard("admin_login", 8, 15*time.Minute), ah.adminLogin)
+		adminAuthGroup.POST("/mfa/verify", rl.LimitByIP("admin_mfa", 10, time.Minute), rl.LoginFailureGuard("admin_mfa", 8, 15*time.Minute), ah.adminVerifyMFA)
+		adminAuthGroup.POST("/refresh", rl.LimitByIP("admin_refresh", 30, time.Minute), ah.adminRefresh)
 	}
 
 	// Client WebSocket (authenticated via one-time Redis ticket query param)
@@ -95,8 +101,8 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.POST("/auth/logout", ah.logout)
 		authed.POST("/auth/ws-ticket", ah.issueWSTicket)
 		authed.GET("/auth/local-key", ah.getLocalDBKey)
-		authed.POST("/auth/email/resend", ah.resendVerificationEmail)
-		authed.POST("/auth/email/verify", ah.verifyEmail)
+		authed.POST("/auth/email/resend", rl.LimitByUser("email_resend", 3, 5*time.Minute), ah.resendVerificationEmail)
+		authed.POST("/auth/email/verify", rl.LimitByUser("email_verify", 10, 10*time.Minute), ah.verifyEmail)
 		authed.GET("/me", ah.getMe)
 		authed.PATCH("/me", ah.updateMe)
 		authed.DELETE("/me", ah.deleteMe)
@@ -138,7 +144,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		activeAssistant.GET("/context", agh.getContextStatus)
 		activeAssistant.POST("/context/compact", agh.compactContext)
 		activeAssistant.GET("/messages", ch.listMessages)
-		activeAssistant.POST("/messages", ch.sendMessage)
+		activeAssistant.POST("/messages", rl.LimitByUser("chat_send", 30, time.Minute), ch.sendMessage)
 		activeAssistant.POST("/read", ch.markRead)
 		activeAssistant.GET("/runs", agh.listRuns)
 
@@ -166,7 +172,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		// Per-assistant desktop management
 		if deps.Desktop != nil {
 			activeAssistant.GET("/desktop", dh.getStatus)
-			activeAssistant.POST("/desktop/start", dh.start)
+			activeAssistant.POST("/desktop/start", rl.LimitByUser("desktop_start", 6, time.Minute), dh.start)
 			activeAssistant.POST("/desktop/pause", dh.pause)
 			activeAssistant.POST("/desktop/destroy", dh.destroy)
 		}
@@ -184,7 +190,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		// RustFS Media upload / presign / download
 		if deps.Media != nil {
-			authed.POST("/media/uploads/init", mh.initUpload)
+			authed.POST("/media/uploads/init", rl.LimitByUser("media_upload_init", 20, time.Minute), mh.initUpload)
 			authed.POST("/media/uploads/:id/parts/:number", mh.signUploadPart)
 			authed.POST("/media/uploads/:id/complete", mh.completeUpload)
 			authed.DELETE("/media/uploads/:id", mh.abortUpload)
