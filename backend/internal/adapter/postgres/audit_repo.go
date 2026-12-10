@@ -27,18 +27,18 @@ func NewAuditRepository(db *DB) *AuditRepository {
 }
 
 // InsertControlPlaneWithOutbox appends a hash-chained control-plane audit event into audit_events
-// and atomically emits a Debezium outbox record into audit_outbox_events for Kafka -> ClickHouse/RustFS.
-func (r *AuditRepository) InsertControlPlaneWithOutbox(ctx context.Context, ev audit.Event, auditTopic string) (audit.Event, error) {
+// and atomically emits a record into audit_outbox_events for asynchronous RustFS archiving.
+func (r *AuditRepository) InsertControlPlaneWithOutbox(ctx context.Context, ev audit.Event) (audit.Event, error) {
 	var saved audit.Event
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
 		var txErr error
-		saved, txErr = insertControlPlaneInTx(ctx, tx, ev, auditTopic)
+		saved, txErr = insertControlPlaneInTx(ctx, tx, ev)
 		return txErr
 	})
 	return saved, err
 }
 
-func insertControlPlaneInTx(ctx context.Context, tx pgx.Tx, ev audit.Event, auditTopic string) (audit.Event, error) {
+func insertControlPlaneInTx(ctx context.Context, tx pgx.Tx, ev audit.Event) (audit.Event, error) {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, auditChainAdvisoryLockKey); err != nil {
 		return ev, fmt.Errorf("lock audit hash chain: %w", err)
 	}
@@ -79,44 +79,42 @@ func insertControlPlaneInTx(ctx context.Context, tx pgx.Tx, ev audit.Event, audi
 		return ev, fmt.Errorf("insert audit_events: %w", err)
 	}
 
-	if strings.TrimSpace(auditTopic) != "" {
-		payload, err := json.Marshal(ev)
-		if err != nil {
-			return ev, fmt.Errorf("marshal audit outbox event: %w", err)
-		}
-		routingKey := ev.TargetUserID
-		if routingKey == "" {
-			routingKey = ev.ActorID
-		}
-		if routingKey == "" {
-			routingKey = ev.ID.String()
-		}
-		if err := insertOutboxInTx(ctx, tx, auditTopic, routingKey, ev.Category, payload); err != nil {
-			return ev, err
-		}
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		return ev, fmt.Errorf("marshal audit outbox event: %w", err)
+	}
+	routingKey := ev.TargetUserID
+	if routingKey == "" {
+		routingKey = ev.ActorID
+	}
+	if routingKey == "" {
+		routingKey = ev.ID.String()
+	}
+	if err := insertOutboxInTx(ctx, tx, routingKey, ev.Category, payload); err != nil {
+		return ev, err
 	}
 	return ev, nil
 }
 
 // InsertOutboxEvent writes a single high-volume audit telemetry record directly to audit_outbox_events
-// so Debezium streams it into Kafka -> ClickHouse + RustFS without bloating PG audit_events.
-func (r *AuditRepository) InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, topic, routingKey, eventType string, payload []byte) error {
+// for batched RustFS cold archiving without bloating PG audit_events.
+func (r *AuditRepository) InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, routingKey, eventType string, payload []byte) error {
 	_, err := r.db.Pool.Exec(ctx, `
 		INSERT INTO audit_outbox_events (id, topic_name, routing_key, event_type, payload)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
 		ON CONFLICT (id) DO NOTHING
-	`, eventID, topic, routingKey, eventType, payload)
+	`, eventID, audit.DefaultAuditTopic, routingKey, eventType, payload)
 	if err != nil {
 		return fmt.Errorf("insert audit_outbox_events: %w", err)
 	}
 	return nil
 }
 
-func insertOutboxInTx(ctx context.Context, tx pgx.Tx, topic, routingKey, eventType string, payload []byte) error {
+func insertOutboxInTx(ctx context.Context, tx pgx.Tx, routingKey, eventType string, payload []byte) error {
 	_, err := tx.Exec(ctx, `
 		INSERT INTO audit_outbox_events (id, topic_name, routing_key, event_type, payload)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
-	`, id.New(), topic, routingKey, eventType, payload)
+	`, id.New(), audit.DefaultAuditTopic, routingKey, eventType, payload)
 	if err != nil {
 		return fmt.Errorf("insert audit_outbox_events in tx: %w", err)
 	}

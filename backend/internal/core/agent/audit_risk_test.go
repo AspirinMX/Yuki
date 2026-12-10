@@ -81,7 +81,7 @@ func TestToolAVCBlocksBeforeReviewerAndDynamicEscalationEmitsAudit(t *testing.T)
 	// Hot-loaded risk policy v3:
 	// - Blocks "sandbox_shell_exec" when arguments match `rm -rf /`
 	// - Escalates normally safe tool "safe_lookup" to Review Agent
-	riskSvc := risk.NewService(nil, "", "")
+	riskSvc := risk.NewService(nil, nil)
 	spec := risk.DefaultPolicySpec()
 	spec.ToolAVC.BlockedArgPatterns = []string{`rm\s+-rf\s+/`}
 	spec.ToolAVC.ReviewRequiredTools = []string{"safe_lookup"}

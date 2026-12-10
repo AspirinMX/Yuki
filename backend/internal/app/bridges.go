@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/AspirinMX/yuki/internal/adapter/kafka"
 	"github.com/AspirinMX/yuki/internal/adapter/openai"
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
+	"github.com/AspirinMX/yuki/internal/adapter/redis"
 	"github.com/AspirinMX/yuki/internal/adapter/tavily"
 	"github.com/AspirinMX/yuki/internal/adapter/temporal"
 	"github.com/AspirinMX/yuki/internal/core/account"
@@ -78,44 +78,81 @@ func buildLLMAuditHook(auditSvc *audit.Service, riskSvc *risk.Service, logger *s
 	}
 }
 
-// startRiskPolicyWatcher starts a background per-instance Kafka consumer on yuki.risk.policy.v1
-// so every api and worker node hot-reloads centrally dispatched risk policies monotonically.
-func startRiskPolicyWatcher(cfg Config, riskSvc *risk.Service, logger *slog.Logger) func() {
-	if riskSvc == nil || len(cfg.KafkaBrokers) == 0 || strings.TrimSpace(cfg.KafkaRiskPolicyTopic) == "" {
+// startRiskPolicyWatcher hot-reloads centrally dispatched risk policies on this node via
+// Redis Pub/Sub (instant fan-out) plus a 30s PostgreSQL poll fallback (recovers missed pub/sub).
+func startRiskPolicyWatcher(
+	rdb *redis.Client,
+	riskSvc *risk.Service,
+	logger *slog.Logger,
+	onApplied func(context.Context, risk.Policy),
+) func() {
+	if riskSvc == nil {
 		return func() {}
-	}
-	watchConfig := kafka.PolicyWatcherConfig{
-		Brokers:   cfg.KafkaBrokers,
-		Topic:     cfg.KafkaRiskPolicyTopic,
-		FromStart: true,
 	}
 
 	watchCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+
+	refresh := func() {
+		callCtx, callCancel := context.WithTimeout(watchCtx, 10*time.Second)
+		defer callCancel()
+		pol, applied, err := riskSvc.RefreshFromStore(callCtx)
+		if err != nil {
+			if logger != nil && watchCtx.Err() == nil {
+				logger.Warn("refresh risk policy from postgres failed", "error", err)
+			}
+			return
+		}
+		if applied {
+			if logger != nil {
+				logger.Info("hot-reloaded risk policy", "version", pol.Version, "note", pol.Note)
+			}
+			if onApplied != nil {
+				onApplied(callCtx, pol)
+			}
+		}
+	}
+
 	go func() {
 		defer close(done)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+
+		if rdb == nil || rdb.RDB == nil {
+			for {
+				select {
+				case <-watchCtx.Done():
+					return
+				case <-ticker.C:
+					refresh()
+				}
+			}
+		}
+
 		for watchCtx.Err() == nil {
-			watcher, err := kafka.NewPolicyWatcher(watchConfig, logger)
-			if err == nil {
-				err = watcher.Run(watchCtx, func(_ context.Context, pol risk.Policy) error {
-					applied, err := riskSvc.ApplyStreamedPolicy(pol)
-					if applied && logger != nil {
-						logger.Info("hot-reloaded risk policy from kafka", "version", pol.Version, "note", pol.Note)
+			sub := rdb.SubscribeRiskPolicy(watchCtx)
+			ch := sub.Channel()
+			disconnected := false
+			for !disconnected {
+				select {
+				case <-watchCtx.Done():
+					_ = sub.Close()
+					return
+				case _, ok := <-ch:
+					if !ok {
+						disconnected = true
+						break
 					}
-					return err
-				})
-				watcher.Close()
+					refresh()
+				case <-ticker.C:
+					refresh()
+				}
 			}
-			if watchCtx.Err() != nil {
-				return
-			}
-			if logger != nil {
-				logger.Warn("retrying Kafka risk policy watcher", "error", err)
-			}
+			_ = sub.Close()
 			select {
 			case <-watchCtx.Done():
 				return
-			case <-time.After(5 * time.Second):
+			case <-time.After(3 * time.Second):
 			}
 		}
 	}()

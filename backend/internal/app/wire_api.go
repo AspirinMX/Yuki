@@ -147,14 +147,14 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	creditRepo := postgres.NewCreditRepository(db)
 
 	// Core services
-	auditSvc := audit.NewService(auditRepo, rfs, cfg.KafkaAuditTopic)
-	riskSvc := risk.NewService(riskRepo, cfg.KafkaAuditTopic, cfg.KafkaRiskPolicyTopic)
+	auditSvc := audit.NewService(auditRepo, rfs)
+	riskSvc := risk.NewService(riskRepo, rdb)
 	if pol, err := riskSvc.LoadInitial(ctx); err != nil {
 		logger.Warn("load initial risk policy from postgres failed; using default baseline", "error", err)
 	} else {
 		logger.Info("loaded active risk control policy", "version", pol.Version)
 	}
-	stopPolicyWatcher := startRiskPolicyWatcher(cfg, riskSvc, logger)
+	stopPolicyWatcher := startRiskPolicyWatcher(rdb, riskSvc, logger, nil)
 
 	mailSender := mailer.NewSMTPMailer(mailer.Config{
 		Host:     cfg.SMTPHost,

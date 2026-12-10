@@ -19,7 +19,7 @@ type memAuditRepo struct {
 	outboxBodies [][]byte
 }
 
-func (r *memAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.Event, topic string) (audit.Event, error) {
+func (r *memAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.Event) (audit.Event, error) {
 	prev := ""
 	if len(r.controlPlane) > 0 {
 		prev = r.controlPlane[len(r.controlPlane)-1].EventHash
@@ -29,13 +29,13 @@ func (r *memAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.
 	ev.EventHash = audit.ComputeEventHash(prev, ev)
 	r.controlPlane = append(r.controlPlane, ev)
 	b, _ := json.Marshal(ev)
-	r.outboxTopics = append(r.outboxTopics, topic)
+	r.outboxTopics = append(r.outboxTopics, audit.DefaultAuditTopic)
 	r.outboxBodies = append(r.outboxBodies, b)
 	return ev, nil
 }
 
-func (r *memAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, topic, _, _ string, payload []byte) error {
-	r.outboxTopics = append(r.outboxTopics, topic)
+func (r *memAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, _, _ string, payload []byte) error {
+	r.outboxTopics = append(r.outboxTopics, audit.DefaultAuditTopic)
 	r.outboxBodies = append(r.outboxBodies, payload)
 	return nil
 }
@@ -59,7 +59,7 @@ func (s *memRawStore) PutGzipJSON(_ context.Context, key string, rawJSON []byte)
 func TestAuditHashChainClaimCheckAndBase64Strip(t *testing.T) {
 	repo := &memAuditRepo{}
 	rawStore := &memRawStore{}
-	svc := audit.NewService(repo, rawStore, audit.DefaultAuditTopic)
+	svc := audit.NewService(repo, rawStore)
 
 	// 1. Control-plane hash chain verifies cleanly and redacts secrets in metadata.
 	e1, err := svc.RecordControlPlane(context.Background(), audit.Event{

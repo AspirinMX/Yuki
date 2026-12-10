@@ -7,10 +7,10 @@ import (
 )
 
 // Repository abstracts PostgreSQL low-frequency control-plane audit storage and
-// Debezium audit_outbox_events emission.
+// audit_outbox_events persistence for asynchronous RustFS cold archiving.
 type Repository interface {
-	InsertControlPlaneWithOutbox(ctx context.Context, ev Event, auditTopic string) (Event, error)
-	InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, topic, routingKey, eventType string, payload []byte) error
+	InsertControlPlaneWithOutbox(ctx context.Context, ev Event) (Event, error)
+	InsertOutboxEvent(ctx context.Context, eventID uuid.UUID, routingKey, eventType string, payload []byte) error
 	ListControlPlane(ctx context.Context, filter ListFilter) ([]Event, error)
 }
 
@@ -20,8 +20,8 @@ type RawPayloadStore interface {
 	PutGzipJSON(ctx context.Context, key string, rawJSON []byte) (compressedBytes int64, sha256Hex string, err error)
 }
 
-// BatchSink receives batches of audit events consumed from Kafka (implemented by ClickHouse v2
-// and RustFS gzipped JSONL cold archive).
+// BatchSink receives batches of audit events drained from audit_outbox_events
+// (implemented by RustFS gzipped JSONL cold archive).
 type BatchSink interface {
 	WriteBatch(ctx context.Context, events []Event) error
 }

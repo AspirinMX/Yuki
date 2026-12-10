@@ -12,9 +12,17 @@ import (
 )
 
 type fakeRiskRepo struct {
-	policies     []risk.Policy
-	auditEvents  []audit.Event
-	dispatchedTo []string
+	policies    []risk.Policy
+	auditEvents []audit.Event
+}
+
+type fakeBroadcaster struct {
+	versions []int64
+}
+
+func (b *fakeBroadcaster) PublishRiskPolicyVersion(_ context.Context, version int64) error {
+	b.versions = append(b.versions, version)
+	return nil
 }
 
 func (f *fakeRiskRepo) GetActivePolicy(_ context.Context) (risk.Policy, error) {
@@ -34,8 +42,6 @@ func (f *fakeRiskRepo) DispatchPolicy(
 	note string,
 	actorID uuid.UUID,
 	auditEvent audit.Event,
-	auditTopic string,
-	riskTopic string,
 ) (risk.Policy, audit.Event, error) {
 	nextVer := int64(len(f.policies) + 1)
 	p := risk.Policy{
@@ -49,7 +55,6 @@ func (f *fakeRiskRepo) DispatchPolicy(
 	f.policies = append(f.policies, p)
 	auditEvent.ResourceID = "v" + string(rune('0'+nextVer))
 	f.auditEvents = append(f.auditEvents, auditEvent)
-	f.dispatchedTo = append(f.dispatchedTo, riskTopic, auditTopic)
 	return p, auditEvent, nil
 }
 
@@ -108,11 +113,12 @@ func TestPolicyCacheMonotonicAndToolAVC(t *testing.T) {
 	}
 }
 
-func TestDispatchPolicyValidatesAndEmitsDualTopics(t *testing.T) {
+func TestDispatchPolicyValidatesAndBroadcastsVersion(t *testing.T) {
 	repo := &fakeRiskRepo{
 		policies: []risk.Policy{{Version: 1, Active: true, Spec: risk.DefaultPolicySpec()}},
 	}
-	svc := risk.NewService(repo, "yuki.audit.events.v1", "yuki.risk.policy.v1")
+	broadcaster := &fakeBroadcaster{}
+	svc := risk.NewService(repo, broadcaster)
 
 	bad := risk.DefaultPolicySpec()
 	bad.ToolAVC.BlockedArgPatterns = []string{"[unclosed"}
@@ -142,8 +148,8 @@ func TestDispatchPolicyValidatesAndEmitsDualTopics(t *testing.T) {
 	if svc.CurrentPolicy().Version != 2 {
 		t.Fatalf("expected local cache hot-updated to v2")
 	}
-	if len(repo.dispatchedTo) != 2 || repo.dispatchedTo[0] != "yuki.risk.policy.v1" || repo.dispatchedTo[1] != "yuki.audit.events.v1" {
-		t.Fatalf("unexpected outbox topics: %+v", repo.dispatchedTo)
+	if len(broadcaster.versions) != 1 || broadcaster.versions[0] != 2 {
+		t.Fatalf("expected broadcasted version [2], got %+v", broadcaster.versions)
 	}
 	if len(repo.auditEvents) != 1 || repo.auditEvents[0].Action != "admin.risk_policy.dispatched" {
 		t.Fatalf("expected control-plane audit event, got %+v", repo.auditEvents)

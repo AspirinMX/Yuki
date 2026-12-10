@@ -9,7 +9,7 @@ import (
 )
 
 // Repository abstracts PostgreSQL persistence for versioned risk_policies with atomic
-// control-plane audit logging and dual-topic Debezium audit_outbox_events emission.
+// control-plane audit logging and audit_outbox_events emission.
 type Repository interface {
 	GetActivePolicy(ctx context.Context) (Policy, error)
 	ListPolicies(ctx context.Context, limit int) ([]Policy, error)
@@ -19,7 +19,11 @@ type Repository interface {
 		note string,
 		actorID uuid.UUID,
 		auditEvent audit.Event,
-		auditTopic string,
-		riskTopic string,
 	) (Policy, audit.Event, error)
+}
+
+// PolicyBroadcaster notifies other API/Worker nodes (via Redis Pub/Sub) when a new
+// risk policy version has been persisted to PostgreSQL.
+type PolicyBroadcaster interface {
+	PublishRiskPolicyVersion(ctx context.Context, version int64) error
 }

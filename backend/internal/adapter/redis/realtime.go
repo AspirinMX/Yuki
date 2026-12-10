@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -146,6 +147,22 @@ func (c *Client) HasActiveConnections(ctx context.Context, userID uuid.UUID) boo
 	channel := userEventChannel(userID)
 	counts, err := c.RDB.PubSubNumSub(ctx, channel).Result()
 	return err == nil && counts[channel] > 0
+}
+
+// RiskPolicyChannel is the Redis Pub/Sub channel used to broadcast risk policy version bumps.
+const RiskPolicyChannel = "yuki:risk:policy:v1"
+
+// PublishRiskPolicyVersion broadcasts a newly dispatched risk policy version to all nodes.
+func (c *Client) PublishRiskPolicyVersion(ctx context.Context, version int64) error {
+	if c == nil || c.RDB == nil {
+		return nil
+	}
+	return c.RDB.Publish(ctx, RiskPolicyChannel, strconv.FormatInt(version, 10)).Err()
+}
+
+// SubscribeRiskPolicy subscribes to risk policy update notifications.
+func (c *Client) SubscribeRiskPolicy(ctx context.Context) *goredis.PubSub {
+	return c.RDB.Subscribe(ctx, RiskPolicyChannel)
 }
 
 // GetCachedBytes retrieves cached raw bytes (used for Tavily responses and hot RustFS Base64 hydration).

@@ -16,24 +16,19 @@ import (
 )
 
 // Service coordinates tamper-evident low-frequency PG control-plane audit logging,
-// high-volume Outbox -> Kafka telemetry, and Claim-Check raw LLM JSON archiving (Base64 stripped).
+// high-volume PG outbox telemetry archiving, and Claim-Check raw LLM JSON archiving (Base64 stripped).
 type Service struct {
-	repo       Repository
-	rawStore   RawPayloadStore
-	auditTopic string
-	nowFunc    func() time.Time
+	repo     Repository
+	rawStore RawPayloadStore
+	nowFunc  func() time.Time
 }
 
 // NewService constructs the Audit Service.
-func NewService(repo Repository, rawStore RawPayloadStore, auditTopic string) *Service {
-	if strings.TrimSpace(auditTopic) == "" {
-		auditTopic = DefaultAuditTopic
-	}
+func NewService(repo Repository, rawStore RawPayloadStore) *Service {
 	return &Service{
-		repo:       repo,
-		rawStore:   rawStore,
-		auditTopic: auditTopic,
-		nowFunc:    time.Now,
+		repo:     repo,
+		rawStore: rawStore,
+		nowFunc:  time.Now,
 	}
 }
 
@@ -55,17 +50,17 @@ func ComputeEventHash(prevHash string, ev Event) string {
 }
 
 // RecordControlPlane writes a low-frequency, hash-chained security event to PG audit_events
-// AND atomically emits it into audit_outbox_events for Kafka -> ClickHouse/RustFS mirroring.
+// AND atomically emits it into audit_outbox_events for asynchronous RustFS archiving.
 func (s *Service) RecordControlPlane(ctx context.Context, ev Event) (Event, error) {
 	if s == nil || s.repo == nil {
 		return ev, nil
 	}
 	ev = s.normalizeEvent(ev, CategoryControlPlane)
-	return s.repo.InsertControlPlaneWithOutbox(ctx, ev, s.auditTopic)
+	return s.repo.InsertControlPlaneWithOutbox(ctx, ev)
 }
 
 // RecordHighVolume emits high-frequency telemetry (tool_call_avc, sandbox_call, xray_egress)
-// strictly via audit_outbox_events -> Debezium -> Kafka -> ClickHouse/RustFS without bloating PG audit_events.
+// strictly via audit_outbox_events for batched RustFS cold archiving without bloating PG audit_events.
 func (s *Service) RecordHighVolume(ctx context.Context, ev Event) error {
 	if s == nil || s.repo == nil {
 		return nil
@@ -82,7 +77,7 @@ func (s *Service) RecordHighVolume(ctx context.Context, ev Event) error {
 	if routingKey == "" {
 		routingKey = ev.ID.String()
 	}
-	return s.repo.InsertOutboxEvent(ctx, ev.ID, s.auditTopic, routingKey, ev.Category, payload)
+	return s.repo.InsertOutboxEvent(ctx, ev.ID, routingKey, ev.Category, payload)
 }
 
 // RecordLLMRawExchange archives an upstream OpenAI Responses API raw request + response JSON

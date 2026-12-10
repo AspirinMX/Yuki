@@ -124,14 +124,14 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	riskRepo := postgres.NewRiskRepository(db)
 	creditRepo := postgres.NewCreditRepository(db)
 
-	auditSvc := audit.NewService(auditRepo, rfs, cfg.KafkaAuditTopic)
-	riskSvc := risk.NewService(riskRepo, cfg.KafkaAuditTopic, cfg.KafkaRiskPolicyTopic)
+	auditSvc := audit.NewService(auditRepo, rfs)
+	riskSvc := risk.NewService(riskRepo, rdb)
 	if pol, err := riskSvc.LoadInitial(ctx); err != nil {
 		logger.Warn("load initial risk policy on worker failed; using default baseline", "error", err)
 	} else {
 		logger.Info("worker loaded active risk control policy", "version", pol.Version)
 	}
-	stopPolicyWatcher := startRiskPolicyWatcher(cfg, riskSvc, logger)
+	stopPolicyWatcher := startRiskPolicyWatcher(rdb, riskSvc, logger, nil)
 
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:     cfg.JWTSecret,

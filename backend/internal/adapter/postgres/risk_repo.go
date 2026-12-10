@@ -81,17 +81,13 @@ func (r *RiskRepository) ListPolicies(ctx context.Context, limit int) ([]risk.Po
 }
 
 // DispatchPolicy atomically allocates the next monotonic risk_policies version, marks it active,
-// appends a hash-chained control-plane audit_events record, and emits BOTH Debezium outbox events:
-//   - yuki.risk.policy.v1 (compacted Kafka topic for real-time api/worker/external Xray propagation)
-//   - yuki.audit.events.v1 (high-volume ClickHouse/RustFS audit mirror)
+// and appends a hash-chained control-plane audit_events record (plus audit_outbox_events row).
 func (r *RiskRepository) DispatchPolicy(
 	ctx context.Context,
 	spec risk.PolicySpec,
 	note string,
 	actorID uuid.UUID,
 	auditEvent audit.Event,
-	auditTopic string,
-	riskTopic string,
 ) (risk.Policy, audit.Event, error) {
 	specBytes, err := json.Marshal(spec)
 	if err != nil {
@@ -132,18 +128,9 @@ func (r *RiskRepository) DispatchPolicy(
 			return fmt.Errorf("insert risk policy v%d: %w", nextVer, err)
 		}
 
-		// 1. Emit compacted risk policy snapshot to yuki.risk.policy.v1 (routing_key="global").
-		policyPayload, err := json.Marshal(savedPolicy)
-		if err != nil {
-			return fmt.Errorf("marshal policy outbox payload: %w", err)
-		}
-		if err := insertOutboxInTx(ctx, tx, riskTopic, "global", "risk.policy.updated", policyPayload); err != nil {
-			return err
-		}
-
-		// 2. Append tamper-evident control-plane audit record + yuki.audit.events.v1 outbox event.
+		// Append tamper-evident control-plane audit record + audit_outbox_events archive mirror.
 		auditEvent.ResourceID = fmt.Sprintf("v%d", nextVer)
-		savedAudit, err = insertControlPlaneInTx(ctx, tx, auditEvent, auditTopic)
+		savedAudit, err = insertControlPlaneInTx(ctx, tx, auditEvent)
 		if err != nil {
 			return err
 		}

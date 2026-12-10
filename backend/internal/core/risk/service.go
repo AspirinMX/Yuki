@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
@@ -14,30 +13,22 @@ import (
 	"github.com/AspirinMX/yuki/pkg/pagination"
 )
 
-// Service manages risk policy lifecycle, Admin dispatch (via PG + Outbox -> Kafka compacted topic),
-// Kafka hot-reload cache synchronization, and runtime Tool AVC / LLM audit checks.
+// Service manages risk policy lifecycle, Admin dispatch (PG + Redis Pub/Sub broadcast),
+// hot-reload cache synchronization, and runtime Tool AVC / LLM audit checks.
 type Service struct {
-	repo       Repository
-	cache      *PolicyCache
-	auditTopic string
-	riskTopic  string
-	nowFunc    func() time.Time
+	repo        Repository
+	broadcaster PolicyBroadcaster
+	cache       *PolicyCache
+	nowFunc     func() time.Time
 }
 
 // NewService constructs a risk control Service backed by an in-memory PolicyCache.
-func NewService(repo Repository, auditTopic, riskTopic string) *Service {
-	if strings.TrimSpace(auditTopic) == "" {
-		auditTopic = audit.DefaultAuditTopic
-	}
-	if strings.TrimSpace(riskTopic) == "" {
-		riskTopic = audit.DefaultRiskPolicyTopic
-	}
+func NewService(repo Repository, broadcaster PolicyBroadcaster) *Service {
 	return &Service{
-		repo:       repo,
-		cache:      NewPolicyCache(),
-		auditTopic: auditTopic,
-		riskTopic:  riskTopic,
-		nowFunc:    time.Now,
+		repo:        repo,
+		broadcaster: broadcaster,
+		cache:       NewPolicyCache(),
+		nowFunc:     time.Now,
 	}
 }
 
@@ -59,7 +50,27 @@ func (s *Service) LoadInitial(ctx context.Context) (Policy, error) {
 	return s.cache.Current(), nil
 }
 
-// ApplyStreamedPolicy applies a policy pushed from Kafka (yuki.risk.policy.v1) if its version is newer.
+// RefreshFromStore loads the latest active policy from PostgreSQL and applies it
+// if its version is newer than the currently cached version.
+func (s *Service) RefreshFromStore(ctx context.Context) (Policy, bool, error) {
+	if s.repo == nil {
+		return s.cache.Current(), false, nil
+	}
+	p, err := s.repo.GetActivePolicy(ctx)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return s.cache.Current(), false, nil
+		}
+		return Policy{}, false, err
+	}
+	applied, err := s.cache.Apply(p)
+	if err != nil {
+		return Policy{}, false, fmt.Errorf("apply active risk policy v%d: %w", p.Version, err)
+	}
+	return s.cache.Current(), applied, nil
+}
+
+// ApplyStreamedPolicy applies a policy snapshot if its version is newer.
 func (s *Service) ApplyStreamedPolicy(p Policy) (bool, error) {
 	return s.cache.Apply(p)
 }
@@ -89,9 +100,8 @@ func (s *Service) ListPolicies(ctx context.Context, limit int) ([]Policy, error)
 }
 
 // DispatchPolicy validates and persists a new monotonic risk policy version in PostgreSQL,
-// records a hash-chained control-plane audit event, emits BOTH Kafka outbox events
-// (yuki.risk.policy.v1 for real-time cluster sync and yuki.audit.events.v1 for ClickHouse/RustFS),
-// and immediately updates this node's local cache.
+// records a hash-chained control-plane audit event, updates this node's local cache, and
+// broadcasts the new version via Redis Pub/Sub so peer nodes reload immediately.
 func (s *Service) DispatchPolicy(ctx context.Context, req DispatchRequest) (Policy, error) {
 	if err := req.Spec.Validate(); err != nil {
 		return Policy{}, fmt.Errorf("%w: %v", domain.ErrInvalidInput, err)
@@ -127,10 +137,13 @@ func (s *Service) DispatchPolicy(ctx context.Context, req DispatchRequest) (Poli
 		Metadata:     metaBytes,
 	}
 
-	pol, _, err := s.repo.DispatchPolicy(ctx, req.Spec, req.Note, req.ActorID, auditEv, s.auditTopic, s.riskTopic)
+	pol, _, err := s.repo.DispatchPolicy(ctx, req.Spec, req.Note, req.ActorID, auditEv)
 	if err != nil {
 		return Policy{}, err
 	}
 	_, _ = s.cache.Apply(pol)
+	if s.broadcaster != nil {
+		_ = s.broadcaster.PublishRiskPolicyVersion(ctx, pol.Version)
+	}
 	return pol, nil
 }

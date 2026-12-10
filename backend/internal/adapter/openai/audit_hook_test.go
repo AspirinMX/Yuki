@@ -28,13 +28,13 @@ type spyAuditRepo struct {
 	outbox []string
 }
 
-func (r *spyAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.Event, _ string) (audit.Event, error) {
+func (r *spyAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.Event) (audit.Event, error) {
 	return ev, nil
 }
-func (r *spyAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, topic, _, eventType string, _ []byte) error {
+func (r *spyAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, _, eventType string, _ []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.outbox = append(r.outbox, topic+":"+eventType)
+	r.outbox = append(r.outbox, eventType)
 	return nil
 }
 func (r *spyAuditRepo) ListControlPlane(_ context.Context, _ audit.ListFilter) ([]audit.Event, error) {
@@ -75,7 +75,7 @@ func TestStreamResponseSendsRealBase64UpstreamWhileAuditingBase64StrippedCopy(t 
 	repo := &spyAuditRepo{}
 	putter := &spyObjectPutter{}
 	archiveStore := rustfs.NewAuditArchiveSink(putter, "audit/archive")
-	auditSvc := audit.NewService(repo, archiveStore, "yuki.audit.events.v1")
+	auditSvc := audit.NewService(repo, archiveStore)
 
 	client := openai.NewClient(openai.Config{
 		APIKey:  "sk-test",
@@ -111,7 +111,7 @@ func TestStreamResponseSendsRealBase64UpstreamWhileAuditingBase64StrippedCopy(t 
 	require.Contains(t, upstreamRawBody, realBase64)
 
 	// 2. Audit Outbox MUST receive llm_raw_request event.
-	require.Equal(t, []string{"yuki.audit.events.v1:llm_raw_request"}, repo.outbox)
+	require.Equal(t, []string{"llm_raw_request"}, repo.outbox)
 
 	// 3. RustFS gzipped raw LLM archive MUST NOT contain the Base64 image bytes!
 	require.Len(t, putter.objects, 1)
