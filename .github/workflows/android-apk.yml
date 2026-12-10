@@ -147,7 +147,7 @@ jobs:
           cache-dependency-path: frontend/app/pnpm-lock.yaml
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "21"
@@ -155,7 +155,7 @@ jobs:
       - name: Accept Android SDK licenses
         run: |
           SDKMANAGER="$(ls -d "${ANDROID_HOME}/cmdline-tools/"*/bin/sdkmanager | sort -V | tail -n 1)"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          (yes 2>/dev/null || true) | "$SDKMANAGER" --licenses >/dev/null || true
 
       - name: Setup Gradle caching
         uses: gradle/actions/setup-gradle@v4
@@ -183,7 +183,8 @@ jobs:
             echo "CCACHE_NOHASHDIR=true"
             echo "CCACHE_COMPRESS=true"
             echo "CCACHE_COMPRESSLEVEL=6"
-            echo "CCACHE_MAXSIZE=1G"
+            echo "CCACHE_MAXSIZE=2G"
+            echo "CCACHE_COMPILERCHECK=%compiler% --version"
             echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime"
             echo "CCACHE_PCH_EXTSUM=true"
             echo "EXPO_FORCE_PCH_CCACHE_SUM=1"
@@ -194,9 +195,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}
+          key: android-ccache-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml', 'frontend/app/app.json', 'frontend/app/plugins/**', 'frontend/app/modules/**') }}
           restore-keys: |
-            android-ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-
+            android-ccache-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-
 
       - name: Restore Metro transform cache
         id: metro-cache
@@ -332,7 +333,7 @@ jobs:
 
       - name: Show native compilation cache statistics
         if: always() && steps.ccache.outcome == 'success'
-        run: ccache --show-stats
+        run: ccache --show-stats --verbose
 
       - name: Save native compilation cache
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.ccache.outputs.cache-hit != 'true'
