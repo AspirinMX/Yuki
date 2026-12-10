@@ -224,10 +224,10 @@ export function CreditsView() {
     },
     {
       title: '操作',
-      width: 240,
+      width: 272,
       fixed: 'right',
       render: (_, record) => (
-        <Space>
+        <Space size={6}>
           <Button size="small" icon={<IconPlus />} onClick={() => openAdjust(record, 'grant')}>
             发放
           </Button>
@@ -343,7 +343,7 @@ export function CreditsView() {
               setPage(next);
             },
           }}
-          scroll={{ x: 1100 }}
+          scroll={{ x: 'max(100%, 1060px)' }}
         />
       </Card>
 
@@ -460,7 +460,7 @@ export function CreditsView() {
             data={ledgerEntries}
             pagination={false}
             size="small"
-            scroll={{ x: 600 }}
+            scroll={{ x: 'max(100%, 600px)' }}
           />
         )}
       </Drawer>

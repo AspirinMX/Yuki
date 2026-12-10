@@ -175,7 +175,7 @@ export function ToolCallsView() {
           loading={loading}
           columns={columns}
           data={items}
-          scroll={{ x: 1240 }}
+          scroll={{ x: 'max(100%, 1240px)' }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,

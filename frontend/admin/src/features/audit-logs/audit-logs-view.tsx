@@ -263,7 +263,7 @@ export function AuditLogsView() {
           loading={loading}
           columns={columns}
           data={items}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 'max(100%, 1200px)' }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,

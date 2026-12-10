@@ -201,10 +201,10 @@ export function WebhooksView() {
     },
     {
       title: '操作',
-      width: 220,
+      width: 260,
       fixed: 'right',
       render: (_, row) => (
-        <Space size={4}>
+        <Space size={6}>
           <Button size="small" icon={<IconEye />} onClick={() => setDetailTarget(row)}>
             详情
           </Button>
@@ -281,7 +281,7 @@ export function WebhooksView() {
           columns={columns}
           data={items}
           loading={loading}
-          scroll={{ x: 1180 }}
+          scroll={{ x: 'max(100%, 1200px)' }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,

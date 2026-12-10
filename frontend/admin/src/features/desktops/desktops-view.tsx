@@ -186,7 +186,7 @@ export function DesktopsView() {
               setPage(next);
             },
           }}
-          scroll={{ x: 960 }}
+          scroll={{ x: 'max(100%, 960px)' }}
         />
       </Card>
 

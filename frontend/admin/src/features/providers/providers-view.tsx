@@ -822,7 +822,7 @@ export function ProvidersView() {
               loading={loading}
               columns={llmColumns}
               data={llmProviders}
-              scroll={{ x: 1120 }}
+              scroll={{ x: 'max(100%, 1120px)' }}
               pagination={false}
               noDataElement={<Empty description="暂未配置大模型服务商" />}
             />
@@ -852,7 +852,7 @@ export function ProvidersView() {
               loading={loading}
               columns={modelColumns}
               data={filteredModels}
-              scroll={{ x: 1200 }}
+              scroll={{ x: 'max(100%, 1200px)' }}
               pagination={false}
               noDataElement={<Empty description="暂未配置模型" />}
             />
@@ -864,7 +864,7 @@ export function ProvidersView() {
               loading={loading}
               columns={searchColumns}
               data={searchProviders}
-              scroll={{ x: 1080 }}
+              scroll={{ x: 'max(100%, 1080px)' }}
               pagination={false}
               noDataElement={<Empty description="暂未配置联网搜索服务" />}
             />

@@ -333,7 +333,7 @@ export function TemplatesView() {
           loading={loading}
           columns={columns}
           data={items}
-          scroll={{ x: 1080 }}
+          scroll={{ x: 'max(100%, 1080px)' }}
           pagination={false}
         />
       </Card>

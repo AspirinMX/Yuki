@@ -386,7 +386,7 @@ export function UsersView() {
               data={users}
               loading={userLoading}
               border={false}
-              scroll={{ x: 860 }}
+              scroll={{ x: 'max(100%, 860px)' }}
               pagination={{
                 total: userTotal,
                 current: userPage,
@@ -440,7 +440,7 @@ export function UsersView() {
               data={admins}
               loading={adminLoading}
               border={false}
-              scroll={{ x: 960 }}
+              scroll={{ x: 'max(100%, 960px)' }}
               pagination={{
                 total: adminTotal,
                 current: adminPage,

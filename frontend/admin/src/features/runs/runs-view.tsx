@@ -296,7 +296,7 @@ export function RunsView() {
           loading={loading}
           columns={columns}
           data={items}
-          scroll={{ x: 1180 }}
+          scroll={{ x: 'max(100%, 1180px)' }}
           pagination={{
             current: page,
             pageSize: PAGE_SIZE,
