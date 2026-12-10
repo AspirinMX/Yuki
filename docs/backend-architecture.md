@@ -45,7 +45,7 @@
 
 ```mermaid
 flowchart TB
-    CMD["cmd/api · cmd/worker · cmd/pipeline · cmd/migrate (进程入口)"]
+    CMD["cmd/api · cmd/worker · cmd/migrate (进程入口)"]
     APP["internal/app (装配层 Composition Root: 配置与依赖注入接线)"]
 
     subgraph CoreBoundary["核心业务与边界"]
@@ -67,7 +67,7 @@ flowchart TB
   - 编排域：`agent`（直接负责上下文列表组装/压缩，并组合基础域运行 6 步 Codex 循环、审核 Agent 与记忆整理 Agent）
 - **`internal/delivery`（入站适配层）**：只做 HTTP 路由/鉴权/参数校验（`httpapi`）、客户端 WebSocket 推送（`ws`）以及 Temporal Workflow 外壳与信号收件箱（`temporal`），调用 `core` 完成业务。
 - **`internal/adapter`（出站适配层）**：实现 `core` 定义的外部端口接口（Postgres、Redis、RustFS、OpenAI HTTP SSE、Tavily、Temporal Client、Expo Push），绝不反过来依赖 `delivery`。
-- **`internal/app`（装配层）**：唯一同时知晓 `delivery`、`core`、`adapter` 的位置，负责加载配置并分别组装 `cmd/api`、`cmd/worker`、`cmd/pipeline` 依赖树。
+- **`internal/app`（装配层）**：唯一同时知晓 `delivery`、`core`、`adapter` 的位置，负责加载配置并分别组装 `cmd/api`、`cmd/worker`、`cmd/migrate` 依赖树。
 
 ### 2.2 对齐 Monorepo 的完整目录树
 
@@ -76,10 +76,10 @@ yuki/
 ├── AGENTS.md                        # Coding Agent 执行规范与上下文指针
 ├── CLAUDE.md                        # 指向 AGENTS.md
 ├── CONTRIBUTING.md                  # 参与开发流程与多行原子化提交规范
-├── docker-compose.yaml              # Postgres 17 (pgvector) + Redis 7 + Temporal(+UI) + RustFS
-├── .env.example                     # OpenAI / Tavily / RustFS / PG / Redis / Temporal / JWT / 初始 Admin
+├── docker-compose.yaml              # Postgres 17 + Redis 7 + Temporal(+UI) + RustFS + Elasticsearch 8 + NewsNow
+├── .env.example                     # OpenAI / Tavily / RustFS / PG / Redis / Temporal / ES / JWT / 初始 Admin
 ├── infra/
-│   ├── postgres/init.sql            # 启用 pg_trgm（预留 vector）
+│   ├── postgres/init.sql            # 启用 pg_trgm
 │   └── temporal/                    # Temporal 初始化配置
 ├── docs/
 │   ├── backend-architecture.md      # 后端架构与 API 规范（本文档）
@@ -93,8 +93,7 @@ yuki/
     ├── go.mod                       # module github.com/AspirinMX/yuki (go 1.27.4)
     ├── cmd/
     │   ├── api/main.go              # HTTP REST + Admin API + Client WS Hub
-    │   ├── worker/main.go           # agent Temporal Worker + L3 summary Temporal Worker（同进程、独立 queue）
-    │   ├── pipeline/main.go         # memory indexer + audit sink（两个 Kafka consumer）
+    │   ├── worker/main.go           # Agent/L3 Summary Temporal Worker + PG Outbox ES Indexer / RustFS Audit Archiver
     │   └── migrate/main.go          # goose 数据库迁移 CLI
     ├── migrations/                  # goose SQL 迁移脚本（PostgreSQL Schema 演进）
     ├── pkg/                         # 零业务依赖通用基础包（id UUIDv7 / pagination / tokens / redact）
@@ -102,8 +101,7 @@ yuki/
         ├── app/                     # 【装配层】配置解析、校验与各进程依赖接线
         │   ├── config.go            # 含 1M/128k、6 档推理强度枚举校验
         │   ├── wire_api.go / wire_worker.go / wire_summarizer.go
-        │   ├── run_indexer.go / run_audit.go
-        │   └── pipeline.go          # indexer + audit consumer 并发编排
+        │   └── outbox_workers.go    # PG Outbox -> ES 索引器与 RustFS 审计归档协程（及 --reindex / --replay-dlq）
         │
         ├── delivery/                # 【接入层 Inbound】
         │   ├── httpapi/             # Gin 路由、Auth/RBAC 中间件、User/Admin/Media Handlers
@@ -142,7 +140,6 @@ yuki/
             ├── rustfs/              # S3 Path-Style 对象存储客户端（aws-sdk-go-v2/service/s3）
             ├── openai/              # OpenAI Responses API HTTP SSE 客户端（禁 WS / 禁 compact 端点 / 禁 previous_response_id）
             ├── elasticsearch/       # L2/L3 检索索引（BM25 + kNN；summary chunks / context items）
-            ├── kafka/               # Outbox CDC 消费与批量索引写入（memory/audit/risk）
             ├── tavily/              # Tavily HTTP 客户端
             ├── temporal/            # Temporal Client 出站适配器（SignalWithStart / Cancel / Schedule CRUD）
             ├── push/                # Expo Push 通知适配器
@@ -153,9 +150,8 @@ yuki/
 
 | 进程 | 组成 | 说明 |
 | :--- | :--- | :--- |
-| `cmd/api` | HTTP / Admin / WS / noVNC Gateway | 请求路径；不承载长任务。 |
-| `cmd/worker` | `yuki-agent-queue` + `yuki-summary-queue` | Agent Loop、Curator、Schedules、Sweeps；L3 summary 仍异步，独立 queue 与并发限制。 |
-| `cmd/pipeline` | memory indexer + audit sink | 两个 Kafka consumer，分别保留 `yuki-memory-indexer` 与 `yuki-audit-sink` consumer group。 |
+| `cmd/api` | HTTP / Admin / WS / noVNC Gateway | 请求路径；不承载长任务；风控策略经 Redis Pub/Sub + 30s PG 兜底热更新。 |
+| `cmd/worker` | `yuki-agent-queue` + `yuki-summary-queue` + PG Outbox 消费协程 | Agent Loop、Curator、Schedules、Sweeps、L3 Summary，以及故障隔离的 `memory_outbox → ES` 与 `audit_outbox → RustFS` 协程（支持 `--reindex`、`--replay-dlq`、`--backfill-summaries`）。 |
 | `cmd/migrate` | goose + bootstrap admin | 一次性 Job。 |
 | `js-worker` | Rust + deno_core + `runsc` | 独立语言/安全边界，不合并。 |
 
@@ -225,7 +221,7 @@ flowchart TD
 
 ## 四、记忆子系统设计与工具生态
 
-> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。旧 archive 表、接口和工具已删除；Summary Worker 保留独立 Temporal task queue，但由 `cmd/worker` 进程托管；当前 epoch 不入 L3。旧 ES 索引可用 `cmd/pipeline --reindex --drop-legacy-archive` 显式删除。
+> **2026-12 记忆架构重构**：L3 从「文档 chunk RAG」改为「epoch summary + 两阶段上下文召回」。旧 archive 表、接口和工具已删除；Summary Worker 保留独立 Temporal task queue，由 `cmd/worker` 进程托管；当前 epoch 不入 L3。旧 ES 索引可用 `cmd/worker --reindex --drop-legacy-archive` 显式删除。
 
 ### 4.1 核心记忆（`core/memory/core`，概念对应 L1）
 

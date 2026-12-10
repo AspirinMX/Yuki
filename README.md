@@ -109,7 +109,7 @@ This starts the shared services, pulls the prebuilt backend and Admin Console im
 To build the images from source instead of pulling them:
 
 ```bash
-for service in migrate api worker pipeline; do
+for service in migrate api worker; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -126,11 +126,10 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket (:8080)
-go -C backend run ./cmd/worker     # Agent loop, schedules & async L3 summary worker
-go -C backend run ./cmd/pipeline   # Optional: memory indexer + ClickHouse/RustFS audit sink
+go -C backend run ./cmd/worker     # Agent loop, schedules, L3 summary, ES indexer & RustFS audit archiver
 ```
 
-`worker` hosts the agent queue and the L3 summary queue (`yuki-summary-queue`) in one process; summary generation remains asynchronous. `pipeline` runs the memory indexer and audit sink as two Kafka consumers in one process.
+`worker` hosts the Temporal queues (`yuki-agent-queue` and `yuki-summary-queue`) alongside the PostgreSQL outbox consumers for Elasticsearch memory indexing and RustFS audit archiving in one process. Use `go -C backend run ./cmd/worker --reindex` to rebuild Elasticsearch from PostgreSQL or `--replay-dlq` to retry dead-lettered outbox rows.
 
 ### 3. Admin Console
 
