@@ -6,8 +6,12 @@
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
-    <a href="README_ja.md">日本語</a> ·
     <a href="README_zh-TW.md">繁體中文</a> ·
+    <a href="README_ja.md">日本語</a> ·
+    <a href="README_ko.md">한국어</a> ·
+    <a href="README_fr.md">Français</a> ·
+    <a href="README_de.md">Deutsch</a> ·
+    <a href="README_ru.md">Русский</a> ·
     <a href="https://yuki.pagefault.app">官网</a>
   </p>
   <p>
@@ -151,10 +155,11 @@ App 默认连接的后端地址为 **`https://yuki-api.pagefault.app`**，自部
 3. 输入你的自部署后端地址（如 `https://yuki-api.example.com`），点击**「测试连接」**确认延迟与连通性后点击**「保存」**即可（随时可一键「恢复默认地址」）。
 
 #### 方式二：自行编译定制 APK
-- **GitHub Actions 云编译（推荐）**：Fork 仓库后进入 **Actions → Build Android APK → Run workflow**：
-  - 可直接填写自定义默认 `api_url`、`build_type`（`release` / `debug`）与架构（默认仅打包 `arm64-v8a`，也可显式指定其他 ABI）；
-  - 可选配置仓库 Secrets：`ANDROID_KEYSTORE_*`（自定义正式签名）、`GOOGLE_SERVICES_JSON_BASE64` + `EXPO_EAS_PROJECT_ID`（开启 Android 离线 FCM 推送）。
+
 - **本地编译安装**：
+
+  需要安装 Android Studio 或者 Android SDK、Android NDK
+
   ```bash
   cp frontend/app/.env.example frontend/app/.env.local
   # 按需在 frontend/app/.env.local 中设置 EXPO_PUBLIC_API_URL=https://yuki-api.example.com

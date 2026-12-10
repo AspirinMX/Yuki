@@ -6,8 +6,12 @@
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
-    <a href="README_ja.md">日本語</a> ·
     <a href="README_zh-TW.md">繁體中文</a> ·
+    <a href="README_ja.md">日本語</a> ·
+    <a href="README_ko.md">한국어</a> ·
+    <a href="README_fr.md">Français</a> ·
+    <a href="README_de.md">Deutsch</a> ·
+    <a href="README_ru.md">Русский</a> ·
     <a href="https://yuki.pagefault.app">公式サイト</a>
   </p>
   <p>
@@ -154,10 +158,9 @@ pnpm --dir frontend/admin start
 
 #### 方法 B. カスタム APK をビルドする
 
-- **GitHub Actions でビルド（推奨）**。リポジトリをフォークし、**Actions → Build Android APK → Run workflow** を選びます。
-  - 既定の接続先 `api_url`、`build_type`（`release` または `debug`）、対象 ABI を指定できます。既定の ABI は `arm64-v8a` です。
-  - 必要に応じてリポジトリの Secrets を設定します。独自のリリース署名には `ANDROID_KEYSTORE_*`、FCM と Expo Push によるバックグラウンド通知には `GOOGLE_SERVICES_JSON_BASE64` と `EXPO_EAS_PROJECT_ID` を使います。
 - **ローカルでビルドしてインストール**する場合は、次のコマンドを実行します。
+
+  Android Studio、またはAndroid SDKおよびAndroid NDKをインストールする必要があります。
 
   ```bash
   cp frontend/app/.env.example frontend/app/.env.local

@@ -6,8 +6,12 @@
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
-    <a href="README_ja.md">日本語</a> ·
     <a href="README_zh-TW.md">繁體中文</a> ·
+    <a href="README_ja.md">日本語</a> ·
+    <a href="README_ko.md">한국어</a> ·
+    <a href="README_fr.md">Français</a> ·
+    <a href="README_de.md">Deutsch</a> ·
+    <a href="README_ru.md">Русский</a> ·
     <a href="https://yuki.pagefault.app">Website</a>
   </p>
   <p>
@@ -151,10 +155,10 @@ The app defaults to **`https://yuki-api.pagefault.app`**. For self-hosted instan
 3. Enter your backend URL (e.g. `https://yuki-api.example.com`), tap **Test Connection** to verify latency, and tap **Save** (you can reset to the default address anytime).
 
 #### Option B: Build a Custom APK Yourself
-- **Via GitHub Actions (Recommended)**: Fork the repository and run **Actions → Build Android APK → Run workflow**:
-  - Optionally customize `api_url`, `build_type` (`release` / `debug`), and target ABIs (`arm64-v8a` by default; other ABIs can be set explicitly).
-  - Optional repository secrets: `ANDROID_KEYSTORE_*` for custom release signing, and `GOOGLE_SERVICES_JSON_BASE64` + `EXPO_EAS_PROJECT_ID` to enable background Android push notifications via FCM / Expo Push.
 - **Locally**:
+
+  You need to install Android Studio, or the Android SDK and Android NDK.
+
   ```bash
   cp frontend/app/.env.example frontend/app/.env.local
   # Optionally set EXPO_PUBLIC_API_URL=https://yuki-api.example.com in .env.local

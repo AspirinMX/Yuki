@@ -5,9 +5,13 @@
   <p>午睡醒來打開手機，除了平常的通知，還有朋友傳訊息來找你聊聊。</p>
   <p>
     <a href="README.md">English</a> ·
-    <a href="README_zh-CN.md">簡體中文</a> ·
-    <a href="README_ja.md">日本語</a> ·
+    <a href="README_zh-CN.md">简体中文</a> ·
     <a href="README_zh-TW.md">繁體中文</a> ·
+    <a href="README_ja.md">日本語</a> ·
+    <a href="README_ko.md">한국어</a> ·
+    <a href="README_fr.md">Français</a> ·
+    <a href="README_de.md">Deutsch</a> ·
+    <a href="README_ru.md">Русский</a> ·
     <a href="https://yuki.pagefault.app">官網</a>
   </p>
   <p>
@@ -153,10 +157,10 @@ App 預設連線至 **`https://yuki-api.pagefault.app`**。你可以直接在 Ap
 
 #### 方式二：自行建置自訂 APK
 
-- **透過 GitHub Actions 建置（推薦）**。Fork 儲存庫後，選擇 **Actions → Build Android APK → Run workflow**。
-  - 可以指定預設連線位址 `api_url`、`build_type`（`release` 或 `debug`）與目標 ABI。預設的 ABI 是 `arm64-v8a`。
-  - 可依需要設定儲存庫的 Secrets。若要使用自訂的發行簽署金鑰，設定 `ANDROID_KEYSTORE_*`。若要啟用 Android 的背景推播，設定 `GOOGLE_SERVICES_JSON_BASE64` 和 `EXPO_EAS_PROJECT_ID`。
 - **在本機建置並安裝**。
+
+  需安裝 Android Studio 或 Android SDK、Android NDK。
+
   ```bash
   cp frontend/app/.env.example frontend/app/.env.local
   # 按需在 frontend/app/.env.local 中設定 EXPO_PUBLIC_API_URL=https://yuki-api.example.com
