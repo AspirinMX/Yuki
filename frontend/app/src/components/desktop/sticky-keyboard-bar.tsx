@@ -10,8 +10,7 @@ import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { useIme } from '@/components/ui/ime-provider';
 import { hapticLongPress, hapticTap, hapticToggle } from '@/lib/haptics';
 import { useAppTranslation } from '@/lib/i18n/provider';
-import { useAppTheme } from '@/theme/theme-provider';
-import { concentric, Radii } from '@/theme/tokens';
+import { concentric, PALETTES, Radii } from '@/theme/tokens';
 import {
   buildKeySymEvents,
   consumeLatchedModifiers,
@@ -24,6 +23,8 @@ import {
   type ModifierStates,
   type StickyModifier,
 } from './keysym';
+
+const HUD = PALETTES.dark;
 
 const IME_SENTINEL = '\u200B';
 const DOUBLE_TAP_WINDOW_MS = 380;
@@ -72,7 +73,6 @@ export function StickyKeyboardBar({
   onInjectText,
 }: StickyKeyboardBarProps) {
   const { t } = useAppTranslation();
-  const { palette } = useAppTheme();
   const insets = useSafeAreaInsets();
   const { height: imeHeight } = useIme();
 
@@ -198,27 +198,19 @@ export function StickyKeyboardBar({
     const state = modifiers[mod];
     const isLatched = state === 'latched';
     const isLocked = state === 'locked';
-    const bg = isLocked
-      ? palette.accent
-      : isLatched
-        ? palette.accentSoft
-        : palette.fillSubtle;
-    const borderColor = isLocked || isLatched ? palette.accent : 'transparent';
-    const textColor = isLocked ? '#FFFFFF' : isLatched ? palette.accent : palette.text;
+    const bg = isLocked ? HUD.accent : isLatched ? HUD.accentSoft : HUD.fillSubtle;
+    const textColor = isLocked ? '#FFFFFF' : isLatched ? HUD.accent : HUD.text;
 
     return (
       <JellyPressable
         key={mod}
+        compact
         onPress={() => handleModifierPress(mod)}
         onLongPress={() => handleModifierLongPress(mod)}
         accessibilityRole="button"
         accessibilityState={{ selected: state !== 'off' }}
         accessibilityLabel={`${label} ${state}`}
-        style={[
-          styles.keyChip,
-          styles.modChip,
-          { backgroundColor: bg, borderColor },
-        ]}
+        style={[styles.keyChip, styles.modChip, { backgroundColor: bg }]}
       >
         <Text style={[styles.keyText, { color: textColor }]}>{label}</Text>
         {isLocked ? <View style={styles.lockDot} /> : null}
@@ -229,16 +221,13 @@ export function StickyKeyboardBar({
   const renderActionChip = (keyId: string, label: string, keysym: number, wide = false) => (
     <JellyPressable
       key={keyId}
+      compact
       onPress={() => sendSpecialKey(keysym)}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={[
-        styles.keyChip,
-        wide && styles.modChip,
-        { backgroundColor: palette.fillSubtle, borderColor: 'transparent' },
-      ]}
+      style={[styles.keyChip, wide && styles.modChip, { backgroundColor: HUD.fillSubtle }]}
     >
-      <Text style={[styles.keyText, { color: palette.text }]}>{label}</Text>
+      <Text style={[styles.keyText, { color: HUD.text }]}>{label}</Text>
     </JellyPressable>
   );
 
@@ -260,7 +249,13 @@ export function StickyKeyboardBar({
         style={styles.hiddenBridge}
       />
 
-      <LiquidGlassSurface variant="island" floating radius={Radii.card} style={styles.barSurface}>
+      <LiquidGlassSurface
+        variant="island"
+        tone="dark"
+        floating
+        radius={Radii.card}
+        contentStyle={styles.barSurface}
+      >
         {showFnRow ? (
           <ScrollView
             horizontal
@@ -269,17 +264,14 @@ export function StickyKeyboardBar({
             contentContainerStyle={styles.rowContent}
           >
             <JellyPressable
+              compact
               onPress={handlePasteClipboard}
               accessibilityRole="button"
               accessibilityLabel={t('desktop.pasteClipboard')}
-              style={[
-                styles.keyChip,
-                styles.modChip,
-                { backgroundColor: palette.accentSoft, borderColor: palette.accent },
-              ]}
+              style={[styles.keyChip, styles.modChip, { backgroundColor: HUD.accentSoft }]}
             >
-              <AppIcon name="copy" size={13} color={palette.accent} />
-              <Text style={[styles.keyText, { color: palette.accent }]}>
+              <AppIcon name="copy" size={13} color={HUD.accent} />
+              <Text style={[styles.keyText, { color: HUD.accent }]}>
                 {t('desktop.paste')}
               </Text>
             </JellyPressable>
@@ -307,6 +299,7 @@ export function StickyKeyboardBar({
           {renderActionChip('bs', '⌫', XK.BackSpace)}
           {renderActionChip('ret', '⏎', XK.Return)}
           <JellyPressable
+            compact
             onPress={() => {
               hapticTap();
               setExtraRowOpen((prev) => !prev);
@@ -315,22 +308,20 @@ export function StickyKeyboardBar({
             accessibilityLabel={t('desktop.moreKeys')}
             style={[
               styles.keyChip,
-              {
-                backgroundColor: showFnRow ? palette.accentSoft : palette.fillSubtle,
-                borderColor: showFnRow ? palette.accent : 'transparent',
-              },
+              { backgroundColor: showFnRow ? HUD.accentSoft : HUD.fillSubtle },
             ]}
           >
             <Text
               style={[
                 styles.keyText,
-                { color: showFnRow ? palette.accent : palette.textSecondary },
+                { color: showFnRow ? HUD.accent : HUD.textSecondary },
               ]}
             >
               {showFnRow ? 'F1–12 ▾' : 'F1–12 ▴'}
             </Text>
           </JellyPressable>
           <JellyPressable
+            compact
             onPress={() => {
               hapticTap();
               if (imeFocused) {
@@ -346,16 +337,13 @@ export function StickyKeyboardBar({
             style={[
               styles.keyChip,
               styles.modChip,
-              {
-                backgroundColor: imeFocused ? palette.accent : palette.fillSubtle,
-                borderColor: imeFocused ? palette.accent : 'transparent',
-              },
+              { backgroundColor: imeFocused ? HUD.accent : HUD.fillSubtle },
             ]}
           >
             <AppIcon
               name="keyboard"
               size={15}
-              color={imeFocused ? '#FFFFFF' : palette.text}
+              color={imeFocused ? '#FFFFFF' : HUD.text}
             />
           </JellyPressable>
         </ScrollView>
@@ -380,22 +368,20 @@ const styles = StyleSheet.create({
     top: 0,
   },
   barSurface: {
-    paddingVertical: 6,
-    paddingHorizontal: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
     gap: 6,
   },
   rowContent: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 2,
   },
   keyChip: {
     minWidth: 36,
     height: 34,
     paddingHorizontal: 9,
     borderRadius: concentric(Radii.card, 8),
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

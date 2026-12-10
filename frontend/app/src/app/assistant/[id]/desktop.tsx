@@ -41,8 +41,10 @@ import {
 } from '@/lib/vnc';
 import { useChat } from '@/stores/chat-store';
 import { SPRING_ISLAND_MORPH } from '@/theme/motion';
-import { useAppTheme } from '@/theme/theme-provider';
-import { Radii, Typography } from '@/theme/tokens';
+import { concentric, PALETTES, Radii, Typography } from '@/theme/tokens';
+
+const HUD = PALETTES.dark;
+const STATUS_BTN_RADIUS = concentric(Radii.modal, 16);
 
 type PointerMode = 'touchpad' | 'direct';
 type ConnectionPhase = 'starting' | 'connecting' | 'connected' | 'error';
@@ -203,7 +205,6 @@ export default function AssistantDesktopScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
-  const { palette } = useAppTheme();
   const reducedMotion = useReducedMotion();
   const { assistants } = useChat();
   const assistant = assistants.find((a) => a.id === assistantId);
@@ -783,42 +784,54 @@ export default function AssistantDesktopScreen() {
       {/* Connecting / Error overlay */}
       {phase !== 'connected' ? (
         <View style={styles.overlayCenter} pointerEvents="box-none">
-          <LiquidGlassSurface variant="sheet" floating radius={Radii.modal} style={styles.statusCard}>
+          <LiquidGlassSurface
+            variant="sheet"
+            tone="dark"
+            floating
+            radius={Radii.modal}
+            style={styles.statusCardOuter}
+            contentStyle={styles.statusCardContent}
+          >
             {phase === 'error' ? (
               <>
-                <AppIcon name="desktop" size={32} color={palette.danger} />
-                <Text style={[styles.statusTitle, { color: palette.text }]}>
+                <View style={[styles.statusIconBadge, { backgroundColor: HUD.dangerSoft }]}>
+                  <AppIcon name="desktop" size={26} color={HUD.danger} />
+                </View>
+                <Text style={[styles.statusTitle, { color: HUD.text }]}>
                   {t('desktop.connectionError')}
                 </Text>
-                <Text style={[styles.statusSubtitle, { color: palette.textSecondary }]}>
+                <Text style={[styles.statusSubtitle, { color: HUD.textSecondary }]}>
                   {errorMsg ?? t('assistant.desktopFailed')}
                 </Text>
                 <View style={styles.statusActions}>
                   <JellyPressable
                     onPress={() => router.back()}
-                    style={[styles.statusBtn, { backgroundColor: palette.fillSubtle }]}
+                    style={styles.statusBtnFlex}
                   >
-                    <Text style={[styles.statusBtnText, { color: palette.text }]}>
-                      {t('common.back')}
-                    </Text>
+                    <View style={[styles.statusBtn, { backgroundColor: HUD.fillSubtle }]}>
+                      <Text style={[styles.statusBtnText, { color: HUD.text }]}>
+                        {t('common.back')}
+                      </Text>
+                    </View>
                   </JellyPressable>
-                  <JellyPressable
-                    onPress={handleRetry}
-                    style={[styles.statusBtn, { backgroundColor: palette.accent }]}
-                  >
-                    <Text style={[styles.statusBtnText, { color: '#FFFFFF' }]}>
-                      {t('common.retry')}
-                    </Text>
+                  <JellyPressable onPress={handleRetry} style={styles.statusBtnFlex}>
+                    <View style={[styles.statusBtn, { backgroundColor: HUD.accent }]}>
+                      <Text style={[styles.statusBtnText, { color: '#FFFFFF' }]}>
+                        {t('common.retry')}
+                      </Text>
+                    </View>
                   </JellyPressable>
                 </View>
               </>
             ) : (
               <>
-                <ActivityIndicator size="large" color={palette.accent} />
-                <Text style={[styles.statusTitle, { color: palette.text }]}>
+                <View style={[styles.statusIconBadge, { backgroundColor: HUD.accentSoft }]}>
+                  <ActivityIndicator size="small" color={HUD.accent} />
+                </View>
+                <Text style={[styles.statusTitle, { color: HUD.text }]}>
                   {phase === 'starting' ? t('desktop.startingVm') : t('desktop.connectingRfb')}
                 </Text>
-                <Text style={[styles.statusSubtitle, { color: palette.textSecondary }]}>
+                <Text style={[styles.statusSubtitle, { color: HUD.textSecondary }]}>
                   {assistant?.name ?? t('assistant.desktop')}
                 </Text>
               </>
@@ -827,13 +840,19 @@ export default function AssistantDesktopScreen() {
         </View>
       ) : null}
 
-      {/* Top collapsible Liquid Glass Control Island */}
+      {/* Top collapsible Dark Liquid Glass Control Island */}
       <View
-        style={[styles.topBarWrap, { top: Math.max(insets.top, 10) + 6 }]}
+        style={[styles.topBarWrap, { top: Math.max(insets.top, 12) + 8 }]}
         pointerEvents="box-none"
       >
         {islandCollapsed ? (
-          <LiquidGlassSurface variant="chip" floating radius={Radii.pill} style={styles.collapsedPill}>
+          <LiquidGlassSurface
+            variant="chip"
+            tone="dark"
+            floating
+            radius={Radii.pill}
+            style={styles.collapsedPill}
+          >
             <JellyPressable
               onPress={() => {
                 hapticTap();
@@ -848,19 +867,33 @@ export default function AssistantDesktopScreen() {
                   styles.statusDot,
                   {
                     backgroundColor:
-                      phase === 'connected' ? palette.success : palette.warning,
+                      phase === 'connected'
+                        ? HUD.success
+                        : phase === 'error'
+                          ? HUD.danger
+                          : HUD.warning,
                   },
                 ]}
               />
-              <Text style={[styles.timerText, { color: lowTimeWarning ? palette.danger : palette.text }]}>
+              <Text
+                style={[styles.timerText, { color: lowTimeWarning ? HUD.danger : HUD.text }]}
+              >
                 {formatCountdown(remainingSec)}
               </Text>
-              <AppIcon name="chevron-down" size={14} color={palette.textSecondary} />
+              <AppIcon name="chevron-down" size={15} color={HUD.textSecondary} />
             </JellyPressable>
           </LiquidGlassSurface>
         ) : (
-          <LiquidGlassSurface variant="island" floating radius={Radii.pill} style={styles.topIsland}>
+          <LiquidGlassSurface
+            variant="island"
+            tone="dark"
+            floating
+            radius={Radii.pill}
+            style={styles.topIslandOuter}
+            contentStyle={styles.topIslandContent}
+          >
             <JellyPressable
+              compact
               onPress={() => {
                 hapticTap();
                 router.back();
@@ -869,7 +902,7 @@ export default function AssistantDesktopScreen() {
               accessibilityLabel={t('common.back')}
               style={styles.islandIconBtn}
             >
-              <AppIcon name="back" size={18} color={palette.text} />
+              <AppIcon name="back" size={20} color={HUD.text} />
             </JellyPressable>
 
             <View style={styles.statusPill}>
@@ -879,17 +912,17 @@ export default function AssistantDesktopScreen() {
                   {
                     backgroundColor:
                       phase === 'connected'
-                        ? palette.success
+                        ? HUD.success
                         : phase === 'error'
-                          ? palette.danger
-                          : palette.warning,
+                          ? HUD.danger
+                          : HUD.warning,
                   },
                 ]}
               />
               <Text
                 style={[
                   styles.timerText,
-                  { color: lowTimeWarning ? palette.danger : palette.text },
+                  { color: lowTimeWarning ? HUD.danger : HUD.text },
                 ]}
               >
                 {formatCountdown(remainingSec)}
@@ -898,12 +931,13 @@ export default function AssistantDesktopScreen() {
 
             {zoomLabel ? (
               <JellyPressable
+                compact
                 onPress={resetZoom}
                 accessibilityRole="button"
                 accessibilityLabel={t('desktop.resetZoom')}
-                style={[styles.modePill, { backgroundColor: palette.accentSoft }]}
+                style={[styles.modePill, { backgroundColor: HUD.accentSoft }]}
               >
-                <Text style={[styles.modeText, { color: palette.accent }]}>{zoomLabel}</Text>
+                <Text style={[styles.modeText, { color: HUD.accent }]}>{zoomLabel}</Text>
               </JellyPressable>
             ) : null}
 
@@ -911,6 +945,7 @@ export default function AssistantDesktopScreen() {
 
             {/* Touchpad vs Direct Touch toggle */}
             <JellyPressable
+              compact
               onPress={() => {
                 const next: PointerMode = pointerMode === 'touchpad' ? 'direct' : 'touchpad';
                 hapticToggle(next === 'direct');
@@ -925,28 +960,30 @@ export default function AssistantDesktopScreen() {
               accessibilityLabel={t('desktop.togglePointerMode')}
               style={[
                 styles.islandIconBtn,
-                pointerMode === 'direct' && { backgroundColor: palette.accentSoft },
+                pointerMode === 'direct' && { backgroundColor: HUD.accentSoft },
               ]}
             >
               <AppIcon
-                name="hand"
-                size={16}
-                color={pointerMode === 'direct' ? palette.accent : palette.text}
+                name={pointerMode === 'direct' ? 'hand' : 'cursor'}
+                size={18}
+                color={pointerMode === 'direct' ? HUD.accent : HUD.text}
               />
             </JellyPressable>
 
             {/* Resolution orientation resize */}
             <JellyPressable
+              compact
               onPress={handleToggleResolution}
               accessibilityRole="button"
               accessibilityLabel={t('desktop.toggleResolution')}
               style={styles.islandIconBtn}
             >
-              <AppIcon name="expand" size={16} color={palette.text} />
+              <AppIcon name="rotate" size={18} color={HUD.text} />
             </JellyPressable>
 
             {/* Keyboard & Sticky-key bar toggle */}
             <JellyPressable
+              compact
               onPress={() => {
                 const next = !keyboardBarOpen;
                 hapticToggle(next);
@@ -957,18 +994,19 @@ export default function AssistantDesktopScreen() {
               accessibilityLabel={t('desktop.toggleKeyboard')}
               style={[
                 styles.islandIconBtn,
-                keyboardBarOpen && { backgroundColor: palette.accentSoft },
+                keyboardBarOpen && { backgroundColor: HUD.accentSoft },
               ]}
             >
               <AppIcon
                 name="keyboard"
-                size={16}
-                color={keyboardBarOpen ? palette.accent : palette.text}
+                size={18}
+                color={keyboardBarOpen ? HUD.accent : HUD.text}
               />
             </JellyPressable>
 
             {/* Pause & Backup */}
             <JellyPressable
+              compact
               onPress={() => {
                 hapticTap();
                 setPauseModalOpen(true);
@@ -977,11 +1015,12 @@ export default function AssistantDesktopScreen() {
               accessibilityLabel={t('desktop.pauseSave')}
               style={styles.islandIconBtn}
             >
-              <AppIcon name="pause" size={17} color={palette.warning} />
+              <AppIcon name="pause" size={18} color={HUD.warning} />
             </JellyPressable>
 
             {/* Collapse toolbar */}
             <JellyPressable
+              compact
               onPress={() => {
                 hapticTap();
                 setIslandCollapsed(true);
@@ -990,7 +1029,7 @@ export default function AssistantDesktopScreen() {
               accessibilityLabel={t('desktop.collapseToolbar')}
               style={styles.islandIconBtn}
             >
-              <AppIcon name="contract" size={15} color={palette.textSecondary} />
+              <AppIcon name="chevron-up" size={18} color={HUD.textSecondary} />
             </JellyPressable>
           </LiquidGlassSurface>
         )}
@@ -1066,36 +1105,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: 28,
     zIndex: 20,
   },
-  statusCard: {
+  statusCardOuter: {
     width: '100%',
-    maxWidth: 320,
-    paddingVertical: 24,
-    paddingHorizontal: 20,
+    maxWidth: 300,
+  },
+  statusCardContent: {
+    paddingVertical: 28,
+    paddingHorizontal: 24,
     alignItems: 'center',
     gap: 10,
   },
+  statusIconBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
   statusTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '700',
     textAlign: 'center',
   },
   statusSubtitle: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 19,
     textAlign: 'center',
   },
   statusActions: {
     flexDirection: 'row',
+    width: '100%',
     gap: 10,
-    marginTop: 8,
+    marginTop: 10,
+  },
+  statusBtnFlex: {
+    flex: 1,
   },
   statusBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: Radii.pill,
+    height: 44,
+    borderRadius: STATUS_BTN_RADIUS,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusBtnText: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '600',
   },
   topBarWrap: {
@@ -1105,11 +1159,13 @@ const styles = StyleSheet.create({
     zIndex: 40,
     alignItems: 'center',
   },
-  topIsland: {
+  topIslandOuter: {
     width: '100%',
     maxWidth: 520,
-    height: 44,
-    paddingHorizontal: 8,
+  },
+  topIslandContent: {
+    height: 46,
+    paddingHorizontal: 6,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1121,13 +1177,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    height: 34,
+    paddingHorizontal: 13,
+    height: 36,
   },
   islandIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },

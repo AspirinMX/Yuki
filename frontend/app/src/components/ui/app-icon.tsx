@@ -48,6 +48,7 @@ export type AppIconName =
   | 'reply'
   | 'copy'
   | 'chevron-down'
+  | 'chevron-up'
   | 'code'
   | 'phone'
   | 'trending'
@@ -65,7 +66,9 @@ export type AppIconName =
   | 'expand'
   | 'contract'
   | 'pause'
-  | 'hand';
+  | 'hand'
+  | 'cursor'
+  | 'rotate';
 
 interface IconEntry {
   mci: MCIName;
@@ -116,6 +119,7 @@ const ICON_MAP: Record<AppIconName, IconEntry> = {
   reply: { mci: 'reply-outline', sf: 'arrowshape.turn.up.left' },
   copy: { mci: 'content-copy', sf: 'doc.on.doc' },
   'chevron-down': { mci: 'chevron-down', sf: 'chevron.down' },
+  'chevron-up': { mci: 'chevron-up', sf: 'chevron.up' },
   code: { mci: 'code-tags', sf: 'chevron.left.forwardslash.chevron.right' },
   phone: { mci: 'cellphone', sf: 'iphone' },
   trending: { mci: 'trending-up', sf: 'chart.line.uptrend.xyaxis' },
@@ -134,6 +138,8 @@ const ICON_MAP: Record<AppIconName, IconEntry> = {
   contract: { mci: 'arrow-collapse', sf: 'arrow.down.right.and.arrow.up.left' },
   pause: { mci: 'pause-circle-outline', sf: 'pause.circle' },
   hand: { mci: 'hand-back-left-outline', sf: 'hand.point.up.left' },
+  cursor: { mci: 'cursor-default-outline', sf: 'cursorarrow' },
+  rotate: { mci: 'screen-rotation', sf: 'rectangle.landscape.rotate' },
 };
 
 interface AppIconProps {

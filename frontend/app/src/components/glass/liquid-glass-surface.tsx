@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useGlassTarget } from '@/components/glass/glass-stage';
 import { useAppTheme } from '@/theme/theme-provider';
-import { Radii } from '@/theme/tokens';
+import { PALETTES, Radii } from '@/theme/tokens';
 
 export type GlassVariant = 'island' | 'bento' | 'chip' | 'sheet';
 
@@ -14,6 +14,8 @@ interface LiquidGlassSurfaceProps {
   interactive?: boolean;
   /** 仅悬浮于 BlurTargetView 之上（即 overlay 层）时开启实时背景模糊；普通内容卡走无边框纯净实体卡 */
   floating?: boolean;
+  /** 沉浸式深色舞台（如云桌面 HUD）强制使用深色液态玻璃 */
+  tone?: 'auto' | 'dark';
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   children: ReactNode;
@@ -31,11 +33,14 @@ export function LiquidGlassSurface({
   radius,
   interactive = false,
   floating = false,
+  tone = 'auto',
   style,
   contentStyle,
   children,
 }: LiquidGlassSurfaceProps) {
-  const { palette, mode } = useAppTheme();
+  const { palette: themePalette, mode: themeMode } = useAppTheme();
+  const palette = tone === 'dark' ? PALETTES.dark : themePalette;
+  const mode = tone === 'dark' ? 'dark' : themeMode;
   const blurTarget = useGlassTarget();
   const preset = VARIANT_DEFAULTS[variant];
   const borderRadius = radius ?? preset.radius;
