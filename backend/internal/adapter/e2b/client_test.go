@@ -83,6 +83,51 @@ func TestRunParsesConnectFrames(t *testing.T) {
 	require.Equal(t, "/home/user", process["cwd"])
 }
 
+func TestRunParsesConnectCamelCaseNonZeroExit(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/connect+json")
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"start": map[string]any{"pid": 99}}})
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"data": map[string]any{"stdout": base64.StdEncoding.EncodeToString([]byte("partial\n"))}}})
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"data": map[string]any{"stderr": base64.StdEncoding.EncodeToString([]byte("URLError: Connection refused\n"))}}})
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"end": map[string]any{
+			"exited":   true,
+			"exitCode": 1,
+			"status":   "exit status 1",
+			"error":    "exit status 1",
+		}}})
+		writeFrame(w, 2, map[string]any{})
+	}))
+	defer api.Close()
+
+	client := e2b.New(e2b.Config{APIURL: api.URL, SandboxURL: api.URL, APIKey: "test-key"})
+	res, err := client.Run(context.Background(), "sbx-1", "envd-token", "false", "/home/user", nil)
+	require.NoError(t, err)
+	require.Equal(t, 99, res.PID)
+	require.Equal(t, 1, res.ExitCode)
+	require.Equal(t, "exit status 1", res.Status)
+	require.Equal(t, "partial\n", res.Stdout)
+	require.Equal(t, "URLError: Connection refused\n", res.Stderr)
+}
+
+func TestRunPreservesOutputOnSignalError(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/connect+json")
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"data": map[string]any{"stderr": base64.StdEncoding.EncodeToString([]byte("killed\n"))}}})
+		writeFrame(w, 0, map[string]any{"event": map[string]any{"end": map[string]any{
+			"exited": false,
+			"error":  "signal: terminated",
+		}}})
+		writeFrame(w, 2, map[string]any{})
+	}))
+	defer api.Close()
+
+	client := e2b.New(e2b.Config{APIURL: api.URL, SandboxURL: api.URL, APIKey: "test-key"})
+	res, err := client.Run(context.Background(), "sbx-1", "envd-token", "pkill -f self", "/home/user", nil)
+	require.EqualError(t, err, "signal: terminated")
+	require.Equal(t, "killed\n", res.Stderr)
+	require.Equal(t, "signal: terminated", res.Status)
+}
+
 func TestFileReadWrite(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "/files", r.URL.Path)

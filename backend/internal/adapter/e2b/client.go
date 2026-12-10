@@ -338,10 +338,11 @@ func parseProcessStream(r io.Reader) (CommandResult, error) {
 					Stderr string `json:"stderr"`
 				} `json:"data"`
 				End *struct {
-					ExitCode int    `json:"exit_code"`
-					Exited   bool   `json:"exited"`
-					Status   string `json:"status"`
-					Error    string `json:"error"`
+					ExitCode      int    `json:"exitCode"`
+					ExitCodeSnake int    `json:"exit_code"`
+					Exited        bool   `json:"exited"`
+					Status        string `json:"status"`
+					Error         string `json:"error"`
 				} `json:"end"`
 			} `json:"event"`
 			Error *struct {
@@ -378,8 +379,15 @@ func parseProcessStream(r io.Reader) (CommandResult, error) {
 			}
 		}
 		if envelope.Event.End != nil {
-			out.ExitCode = envelope.Event.End.ExitCode
+			exitCode := envelope.Event.End.ExitCode
+			if exitCode == 0 && envelope.Event.End.ExitCodeSnake != 0 {
+				exitCode = envelope.Event.End.ExitCodeSnake
+			}
+			out.ExitCode = exitCode
 			out.Status = envelope.Event.End.Status
+			if out.Status == "" && envelope.Event.End.Error != "" {
+				out.Status = envelope.Event.End.Error
+			}
 			if envelope.Event.End.Error != "" && out.ExitCode == 0 {
 				return out, errors.New(envelope.Event.End.Error)
 			}
