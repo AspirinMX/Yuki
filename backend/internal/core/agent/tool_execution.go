@@ -37,7 +37,7 @@ func (e *Engine) executeTool(ctx context.Context, execCtx ToolExecContext, rec *
 		return ToolResult{}
 	}
 
-	// Step 5a: Static Tool AVC pre-gate (centrally dispatched via Kafka yuki.risk.policy.v1).
+	// Step 5a: Static Tool AVC pre-gate (centrally dispatched via PostgreSQL + Redis Pub/Sub).
 	callIndex := nextCallIndex()
 	forceReviewByPolicy := false
 	if e.toolAVC != nil {

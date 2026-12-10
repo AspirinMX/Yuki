@@ -25,7 +25,7 @@ type Policy struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
-// PolicySpec defines all centrally-dispatched runtime risk policies distributed over Kafka (yuki.risk.policy.v1).
+// PolicySpec defines all centrally-dispatched runtime risk policies synced via PostgreSQL + Redis Pub/Sub.
 type PolicySpec struct {
 	ToolAVC       ToolAVCConfig           `json:"tool_avc"`
 	SandboxEgress SandboxEgressConfig     `json:"sandbox_egress"`

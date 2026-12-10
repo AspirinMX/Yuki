@@ -49,20 +49,10 @@ func (w *stubWriter) BulkApply(_ context.Context, ops []indexer.BulkOp) ([]index
 	return nil, nil
 }
 
-type stubDLQ struct {
-	items []indexer.FailedOp
-}
-
-func (d *stubDLQ) PublishDLQ(_ context.Context, failed []indexer.FailedOp) error {
-	d.items = append(d.items, failed...)
-	return nil
-}
-
-func TestProcessorSkipsEmbeddingForStatePatchAndDeletesAndRoutesDLQ(t *testing.T) {
+func TestProcessorSkipsEmbeddingForStatePatchAndDeletesAndReturnsFailures(t *testing.T) {
 	emb := &stubEmbedder{}
 	writer := &stubWriter{failFirst: true}
-	dlq := &stubDLQ{}
-	proc := indexer.NewProcessor(emb, writer, dlq)
+	proc := indexer.NewProcessor(emb, writer)
 
 	uid := id.New()
 	aid := id.New()
@@ -95,7 +85,8 @@ func TestProcessorSkipsEmbeddingForStatePatchAndDeletesAndRoutesDLQ(t *testing.T
 		},
 	}
 
-	require.NoError(t, proc.ProcessBatch(context.Background(), events))
+	failed, err := proc.ProcessBatch(context.Background(), events)
+	require.NoError(t, err)
 	// Only 1 text-bearing event needed an embedding; patch_state and delete incurred ZERO embedding calls!
 	require.Equal(t, int32(1), emb.calls.Load())
 	require.Len(t, emb.texts, 1)
@@ -105,6 +96,6 @@ func TestProcessorSkipsEmbeddingForStatePatchAndDeletesAndRoutesDLQ(t *testing.T
 	require.NotEmpty(t, writer.lastOps[0].Embedding)
 	require.Empty(t, writer.lastOps[1].Embedding)
 	require.Empty(t, writer.lastOps[2].Embedding)
-	require.Len(t, dlq.items, 1)
-	require.Equal(t, "mapping rejected", dlq.items[0].Error)
+	require.Len(t, failed, 1)
+	require.Equal(t, "mapping rejected", failed[0].Error)
 }

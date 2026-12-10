@@ -103,7 +103,7 @@ func (r *AuditRepository) InsertOutboxEvent(ctx context.Context, eventID uuid.UU
 		INSERT INTO audit_outbox_events (id, topic_name, routing_key, event_type, payload)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
 		ON CONFLICT (id) DO NOTHING
-	`, eventID, audit.DefaultAuditTopic, routingKey, eventType, payload)
+	`, eventID, audit.OutboxStreamAudit, routingKey, eventType, payload)
 	if err != nil {
 		return fmt.Errorf("insert audit_outbox_events: %w", err)
 	}
@@ -114,7 +114,7 @@ func insertOutboxInTx(ctx context.Context, tx pgx.Tx, routingKey, eventType stri
 	_, err := tx.Exec(ctx, `
 		INSERT INTO audit_outbox_events (id, topic_name, routing_key, event_type, payload)
 		VALUES ($1, $2, $3, $4, $5::jsonb)
-	`, id.New(), audit.DefaultAuditTopic, routingKey, eventType, payload)
+	`, id.New(), audit.OutboxStreamAudit, routingKey, eventType, payload)
 	if err != nil {
 		return fmt.Errorf("insert audit_outbox_events in tx: %w", err)
 	}

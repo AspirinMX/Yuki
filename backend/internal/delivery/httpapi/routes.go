@@ -256,7 +256,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		adminGroup.GET("/settings", adm.getSettings)
 		adminGroup.PATCH("/settings", adm.updateSettings)
 
-		// Audit queries and Kafka risk policy dispatch
+		// Audit queries and risk policy dispatch
 		if deps.Audit != nil {
 			adminGroup.GET("/audit-logs", arh.listControlPlaneAuditLogs)
 		}

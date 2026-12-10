@@ -816,7 +816,7 @@ paths:
   /api/v1/admin/risk-policies/dispatch:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Persist and dispatch a new versioned risk policy via Outbox -> Kafka yuki.risk.policy.v1 (admin)
+      summary: Persist and dispatch a new versioned risk policy via PostgreSQL + Redis Pub/Sub (admin)
       responses: { "201": { description: Dispatched risk policy version } }
   # ===== Dynamic Providers (LLM & Tavily Search) & Model Catalog =====
   /api/v1/models:

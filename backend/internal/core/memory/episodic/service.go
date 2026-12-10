@@ -40,7 +40,7 @@ func NewService(repo Repository, index SearchIndex, embedder search.Embedder) *S
 }
 
 // Record persists a new L2 episodic memory (or atomically supersedes an older conflicting memory)
-// and writes the matching Transactional Outbox events for Debezium -> Kafka -> Elasticsearch sync.
+// and writes the matching Transactional Outbox events for PostgreSQL -> Elasticsearch sync.
 func (s *Service) Record(ctx context.Context, in RecordInput) (Memory, error) {
 	content := strings.TrimSpace(in.Content)
 	if content == "" {

@@ -29,13 +29,13 @@ func (r *memAuditRepo) InsertControlPlaneWithOutbox(_ context.Context, ev audit.
 	ev.EventHash = audit.ComputeEventHash(prev, ev)
 	r.controlPlane = append(r.controlPlane, ev)
 	b, _ := json.Marshal(ev)
-	r.outboxTopics = append(r.outboxTopics, audit.DefaultAuditTopic)
+	r.outboxTopics = append(r.outboxTopics, audit.OutboxStreamAudit)
 	r.outboxBodies = append(r.outboxBodies, b)
 	return ev, nil
 }
 
 func (r *memAuditRepo) InsertOutboxEvent(_ context.Context, _ uuid.UUID, _, _ string, payload []byte) error {
-	r.outboxTopics = append(r.outboxTopics, audit.DefaultAuditTopic)
+	r.outboxTopics = append(r.outboxTopics, audit.OutboxStreamAudit)
 	r.outboxBodies = append(r.outboxBodies, payload)
 	return nil
 }

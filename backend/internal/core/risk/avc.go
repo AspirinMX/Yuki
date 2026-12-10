@@ -13,7 +13,7 @@ type compiledPattern struct {
 }
 
 // PolicyCache holds the active versioned risk policy in memory with pre-compiled regexes
-// and guarantees monotonic version progression under concurrent Kafka/HTTP updates.
+// and guarantees monotonic version progression under concurrent Redis/HTTP updates.
 type PolicyCache struct {
 	mu       sync.RWMutex
 	current  Policy
@@ -27,7 +27,7 @@ func NewPolicyCache() *PolicyCache {
 			Version: 0,
 			Active:  true,
 			Spec:    DefaultPolicySpec(),
-			Note:    "in-memory baseline before PG/Kafka sync",
+			Note:    "in-memory baseline before PostgreSQL sync",
 		},
 	}
 }

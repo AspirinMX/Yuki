@@ -82,7 +82,7 @@ func (s *Service) RecordHighVolume(ctx context.Context, ev Event) error {
 
 // RecordLLMRawExchange archives an upstream OpenAI Responses API raw request + response JSON
 // into RustFS AFTER stripping ALL inline Base64 data URIs and secrets (Claim-Check pattern),
-// then emits a lightweight llm_raw_request event to Outbox -> Kafka -> ClickHouse.
+// then emits a lightweight llm_raw_request event to PostgreSQL audit_outbox_events -> RustFS.
 func (s *Service) RecordLLMRawExchange(ctx context.Context, meta LLMRawAuditMeta, rawReqJSON, rawRespJSON []byte) (Event, error) {
 	if s == nil {
 		return Event{}, nil

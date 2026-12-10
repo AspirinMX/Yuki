@@ -126,7 +126,7 @@ go -C backend run ./cmd/api        # HTTP API & WebSocket (:8080)
 go -C backend run ./cmd/worker     # Agent loop, schedules, L3 summary, ES indexer & RustFS audit archiver
 ```
 
-`worker` hosts the Temporal agent queue (`yuki-agent-queue`) alongside PostgreSQL background worker pools for L3 epoch summarization, Elasticsearch memory indexing, and RustFS audit archiving in one process. Use `go -C backend run ./cmd/worker --reindex` to rebuild Elasticsearch from PostgreSQL or `--replay-dlq` to retry dead-lettered outbox rows.
+`worker` hosts the Temporal agent queue (`yuki-agent-queue`) alongside PostgreSQL background worker pools for L3 epoch summarization, Elasticsearch memory indexing, and RustFS audit archiving in one process. Use `go -C backend run ./cmd/worker --reindex` to rebuild Elasticsearch from PostgreSQL or `--retry-failed-outbox` to retry parked failed outbox rows.
 
 ### 3. Admin Console
 

@@ -14,14 +14,16 @@ import (
 func TestProcessorEmbedsSummaryChunksButNotContextChunks(t *testing.T) {
 	emb := &stubEmbedder{}
 	writer := &stubWriter{}
-	proc := indexer.NewProcessor(emb, writer, nil)
+	proc := indexer.NewProcessor(emb, writer)
 	uid, aid := id.New(), id.New()
 	summaryID := id.New()
 	events := []search.OutboxEvent{
 		{EventID: id.New(), EventType: search.EventSummaryChunkUpsert, ID: id.New(), UserID: uid, AssistantID: aid, SummaryID: &summaryID, Content: "fixed API", IsActive: true},
 		{EventID: id.New(), EventType: search.EventContextChunkUpsert, ID: id.New(), UserID: uid, AssistantID: aid, ItemID: 7, Content: "raw tool output", IsActive: true},
 	}
-	require.NoError(t, proc.ProcessBatch(context.Background(), events))
+	failed, err := proc.ProcessBatch(context.Background(), events)
+	require.NoError(t, err)
+	require.Empty(t, failed)
 	require.Equal(t, int32(1), emb.calls.Load())
 	require.Len(t, emb.texts, 1)
 	require.Contains(t, emb.texts[0], "fixed API")

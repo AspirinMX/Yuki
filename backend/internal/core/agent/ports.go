@@ -186,7 +186,7 @@ type ToolAVCEvaluator interface {
 	EvaluateTool(userID, toolName, argsJSON string, callsInRun int) risk.ToolAVCDecision
 }
 
-// AuditRecorder emits high-volume audit telemetry (e.g., tool_call_avc) into Outbox -> Kafka -> ClickHouse/RustFS.
+// AuditRecorder emits high-volume audit telemetry (e.g., tool_call_avc) into PostgreSQL audit_outbox_events -> RustFS.
 type AuditRecorder interface {
 	RecordHighVolume(ctx context.Context, ev audit.Event) error
 }

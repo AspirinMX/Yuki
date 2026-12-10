@@ -71,8 +71,8 @@ func (b summaryLLMBridge) Generate(ctx context.Context, req summary.LLMRequest) 
 }
 
 // buildLLMAuditHook connects openai.Client raw request/response telemetry to audit.Service
-// (Base64 stripped + gzipped to RustFS Claim-Check + Outbox -> Kafka -> ClickHouse),
-// dynamically gated by the active Kafka-synced risk policy.
+// (Base64 stripped + gzipped to RustFS Claim-Check + PostgreSQL audit_outbox_events -> RustFS),
+// dynamically gated by the active risk policy.
 func buildLLMAuditHook(auditSvc *audit.Service, riskSvc *risk.Service, logger *slog.Logger) openai.LLMAuditHook {
 	if auditSvc == nil {
 		return nil

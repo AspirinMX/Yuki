@@ -30,13 +30,12 @@ const (
 	ActorSandbox = "sandbox"
 	ActorSystem  = "system"
 
-	DefaultAuditTopic      = "yuki.audit.events.v1"
-	DefaultRiskPolicyTopic = "yuki.risk.policy.v1"
+	OutboxStreamAudit = "audit_events"
 )
 
 // Event is the canonical audit & security telemetry envelope persisted in PG audit_events
-// (for low-frequency control-plane events) and streamed via Outbox -> Debezium -> Kafka
-// into ClickHouse + RustFS cold archive (for all categories).
+// (for low-frequency control-plane events) and buffered in PostgreSQL audit_outbox_events
+// for RustFS cold archiving (for all categories).
 type Event struct {
 	Seq          int64           `json:"seq,omitempty"`
 	ID           uuid.UUID       `json:"event_id"`
@@ -65,7 +64,7 @@ type Event struct {
 	EventHash    string          `json:"event_hash,omitempty"`
 }
 
-// LLMRawAuditMeta captures structured metadata for ClickHouse yuki_audit.llm_request_logs
+// LLMRawAuditMeta captures structured metadata for archived LLM request telemetry
 // while the Base64-stripped raw request/response JSON lives compressed in RustFS (Claim-Check).
 type LLMRawAuditMeta struct {
 	UserID          string `json:"user_id"`

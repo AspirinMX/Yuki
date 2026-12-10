@@ -241,7 +241,7 @@ func TestChunkTextPreservesMarkdownAndCodeFences(t *testing.T) {
 		strings.Repeat("Golang Gin backend with PostgreSQL and Elasticsearch. ", 25) +
 		"\n\n```go\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n```\n\n" +
 		"## Deployment\n\n" +
-		strings.Repeat("Debezium streams transactional outbox events to Kafka KRaft. ", 25)
+		strings.Repeat("PostgreSQL transactional outbox feeds Elasticsearch indexing workers. ", 25)
 
 	chunks := search.ChunkText(doc, 120, 20)
 	require.GreaterOrEqual(t, len(chunks), 2)

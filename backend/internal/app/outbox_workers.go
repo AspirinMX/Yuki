@@ -85,76 +85,48 @@ func RunMemoryReindex(ctx context.Context, cfg Config, opts ReindexOptions) erro
 	accountRepo := postgres.NewAccountRepository(db)
 	embedder := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
 
-	proc := indexer.NewProcessor(embedder, esClient, nil)
+	proc := indexer.NewProcessor(embedder, esClient)
 	epRepo := postgres.NewEpisodicRepository(db)
 	sumRepo := postgres.NewSummaryRepository(db)
 
+	reindexBatch := func(batch []search.OutboxEvent) error {
+		failed, err := proc.ProcessBatch(ctx, batch)
+		if err != nil {
+			return err
+		}
+		if len(failed) > 0 {
+			return fmt.Errorf("%d bulk items failed during reindex (first: %s)", len(failed), failed[0].Error)
+		}
+		return nil
+	}
+
 	logger.Info("starting full memory reindex from PostgreSQL to Elasticsearch")
-	if err := epRepo.ScanAllForReindex(ctx, filterUID, memoryOutboxBatchSize, func(batch []search.OutboxEvent) error {
-		return proc.ProcessBatch(ctx, batch)
-	}); err != nil {
+	if err := epRepo.ScanAllForReindex(ctx, filterUID, memoryOutboxBatchSize, reindexBatch); err != nil {
 		return fmt.Errorf("episodic reindex: %w", err)
 	}
-	if err := sumRepo.ScanSummariesForReindex(ctx, filterUID, memoryOutboxBatchSize, func(batch []search.OutboxEvent) error {
-		return proc.ProcessBatch(ctx, batch)
-	}); err != nil {
+	if err := sumRepo.ScanSummariesForReindex(ctx, filterUID, memoryOutboxBatchSize, reindexBatch); err != nil {
 		return fmt.Errorf("summary reindex: %w", err)
 	}
-	if err := sumRepo.ScanContextItemsForReindex(ctx, filterUID, memoryOutboxBatchSize, func(batch []search.OutboxEvent) error {
-		return proc.ProcessBatch(ctx, batch)
-	}); err != nil {
+	if err := sumRepo.ScanContextItemsForReindex(ctx, filterUID, memoryOutboxBatchSize, reindexBatch); err != nil {
 		return fmt.Errorf("context item reindex: %w", err)
 	}
 	logger.Info("memory reindex completed")
 	return nil
 }
 
-// ReplayOutboxDeadLetters resets all dead-lettered rows in memory_outbox_events and
+// RetryFailedOutbox resets all parked failed rows in memory_outbox_events and
 // audit_outbox_events so yuki-worker retries them immediately.
-func ReplayOutboxDeadLetters(ctx context.Context, db *postgres.DB) (memCount, auditCount int64, err error) {
+func RetryFailedOutbox(ctx context.Context, db *postgres.DB) (memCount, auditCount int64, err error) {
 	repo := postgres.NewOutboxRepository(db)
-	memCount, err = repo.ReplayDeadLetterMemory(ctx)
+	memCount, err = repo.RetryFailedMemoryEvents(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	auditCount, err = repo.ReplayDeadLetterAudit(ctx)
+	auditCount, err = repo.RetryFailedAuditEvents(ctx)
 	if err != nil {
 		return memCount, 0, err
 	}
 	return memCount, auditCount, nil
-}
-
-type batchFailureCollector struct {
-	mu       sync.Mutex
-	failures map[uuid.UUID]string
-}
-
-func (c *batchFailureCollector) PublishDLQ(_ context.Context, failed []indexer.FailedOp) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.failures == nil {
-		c.failures = make(map[uuid.UUID]string, len(failed))
-	}
-	for _, f := range failed {
-		c.failures[f.Event.EventID] = f.Error
-	}
-	return nil
-}
-
-func (c *batchFailureCollector) reset() {
-	c.mu.Lock()
-	c.failures = make(map[uuid.UUID]string)
-	c.mu.Unlock()
-}
-
-func (c *batchFailureCollector) snapshot() map[uuid.UUID]string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make(map[uuid.UUID]string, len(c.failures))
-	for k, v := range c.failures {
-		out[k] = v
-	}
-	return out
 }
 
 // startMemoryIndexerLoop drains PostgreSQL memory_outbox_events via FOR UPDATE SKIP LOCKED,
@@ -183,8 +155,7 @@ func startMemoryIndexerLoop(
 			logger.Warn("ensure elasticsearch indices failed (will retry on writes)", "error", err)
 		}
 
-		collector := &batchFailureCollector{}
-		proc := indexer.NewProcessor(embedder, esClient, collector)
+		proc := indexer.NewProcessor(embedder, esClient)
 		errBackoff := time.Second
 
 		if logger != nil {
@@ -216,7 +187,7 @@ func startMemoryIndexerLoop(
 				ev, decErr := postgres.DecodeMemoryOutboxRow(row)
 				if decErr != nil {
 					if logger != nil {
-						logger.Warn("dead-lettering malformed memory outbox row", "id", row.ID, "error", decErr)
+						logger.Warn("parking malformed memory outbox row as failed", "id", row.ID, "error", decErr)
 					}
 					_ = outboxRepo.FailMemoryEvent(loopCtx, row.ID, postgres.DefaultOutboxMaxAttempts, postgres.DefaultOutboxMaxAttempts, decErr.Error())
 					continue
@@ -229,8 +200,8 @@ func startMemoryIndexerLoop(
 				continue
 			}
 
-			collector.reset()
-			if err := proc.ProcessBatch(loopCtx, events); err != nil {
+			failedOps, err := proc.ProcessBatch(loopCtx, events)
+			if err != nil {
 				if loopCtx.Err() != nil {
 					return
 				}
@@ -247,7 +218,10 @@ func startMemoryIndexerLoop(
 			}
 
 			errBackoff = time.Second
-			failedMap := collector.snapshot()
+			failedMap := make(map[uuid.UUID]string, len(failedOps))
+			for _, f := range failedOps {
+				failedMap[f.Event.EventID] = f.Error
+			}
 			ackIDs := make([]uuid.UUID, 0, len(events))
 			for _, ev := range events {
 				row := rowByID[ev.EventID]

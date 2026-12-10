@@ -127,7 +127,7 @@ go -C backend run ./cmd/api        # HTTP API & WebSocket（預設 :8080）
 go -C backend run ./cmd/worker     # 助理對話迴圈、定時提醒、L3 摘要、ES 索引與 RustFS 稽核歸檔
 ```
 
-`worker` 在同一程序內執行 Temporal agent 佇列（`yuki-agent-queue`）以及基於 PostgreSQL 的背景工作池（L3 摘要、Elasticsearch 記憶索引、RustFS 稽核歸檔）。可使用 `go -C backend run ./cmd/worker --reindex` 重建 ES 索引，或 `--replay-dlq` 重放死信。
+`worker` 在同一程序內執行 Temporal agent 佇列（`yuki-agent-queue`）以及基於 PostgreSQL 的背景工作池（L3 摘要、Elasticsearch 記憶索引、RustFS 稽核歸檔）。可使用 `go -C backend run ./cmd/worker --reindex` 重建 ES 索引，或 `--retry-failed-outbox` 重試失敗的 outbox 記錄。
 
 ### 第三步：管理後台
 

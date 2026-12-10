@@ -15,7 +15,7 @@ import (
 
 const (
 	// DefaultOutboxMaxAttempts is the maximum number of delivery attempts before an outbox
-	// row is marked dead-lettered (dead_lettered_at IS NOT NULL) for manual replay.
+	// row is parked as permanently failed (dead_lettered_at IS NOT NULL) until manually retried.
 	DefaultOutboxMaxAttempts = 10
 )
 
@@ -157,7 +157,7 @@ func (r *OutboxRepository) AckMemoryBatch(ctx context.Context, ids []uuid.UUID) 
 	return nil
 }
 
-// FailMemoryEvent schedules exponential retry or marks the row dead-lettered once attempts >= maxAttempts.
+// FailMemoryEvent schedules exponential retry or parks the row as failed once attempts >= maxAttempts.
 func (r *OutboxRepository) FailMemoryEvent(ctx context.Context, id uuid.UUID, attempts, maxAttempts int, errMsg string) error {
 	if maxAttempts <= 0 {
 		maxAttempts = DefaultOutboxMaxAttempts
@@ -181,8 +181,8 @@ func (r *OutboxRepository) FailMemoryEvent(ctx context.Context, id uuid.UUID, at
 	return err
 }
 
-// ReplayDeadLetterMemory resets all dead-lettered memory_outbox_events rows for reprocessing.
-func (r *OutboxRepository) ReplayDeadLetterMemory(ctx context.Context) (int64, error) {
+// RetryFailedMemoryEvents resets all parked failed memory_outbox_events rows for reprocessing.
+func (r *OutboxRepository) RetryFailedMemoryEvents(ctx context.Context) (int64, error) {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE memory_outbox_events
 		SET dead_lettered_at = NULL,
@@ -192,7 +192,7 @@ func (r *OutboxRepository) ReplayDeadLetterMemory(ctx context.Context) (int64, e
 		WHERE dead_lettered_at IS NOT NULL
 	`)
 	if err != nil {
-		return 0, fmt.Errorf("replay dead-letter memory_outbox_events: %w", err)
+		return 0, fmt.Errorf("retry failed memory_outbox_events: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }
@@ -257,7 +257,7 @@ func (r *OutboxRepository) AckAuditBatch(ctx context.Context, ids []uuid.UUID) e
 	return nil
 }
 
-// FailAuditEvent schedules exponential retry or marks the audit row dead-lettered.
+// FailAuditEvent schedules exponential retry or parks the audit row as failed.
 func (r *OutboxRepository) FailAuditEvent(ctx context.Context, id uuid.UUID, attempts, maxAttempts int, errMsg string) error {
 	if maxAttempts <= 0 {
 		maxAttempts = DefaultOutboxMaxAttempts
@@ -281,8 +281,8 @@ func (r *OutboxRepository) FailAuditEvent(ctx context.Context, id uuid.UUID, att
 	return err
 }
 
-// ReplayDeadLetterAudit resets all dead-lettered audit_outbox_events rows for reprocessing.
-func (r *OutboxRepository) ReplayDeadLetterAudit(ctx context.Context) (int64, error) {
+// RetryFailedAuditEvents resets all parked failed audit_outbox_events rows for reprocessing.
+func (r *OutboxRepository) RetryFailedAuditEvents(ctx context.Context) (int64, error) {
 	tag, err := r.db.Pool.Exec(ctx, `
 		UPDATE audit_outbox_events
 		SET dead_lettered_at = NULL,
@@ -292,7 +292,7 @@ func (r *OutboxRepository) ReplayDeadLetterAudit(ctx context.Context) (int64, er
 		WHERE dead_lettered_at IS NOT NULL
 	`)
 	if err != nil {
-		return 0, fmt.Errorf("replay dead-letter audit_outbox_events: %w", err)
+		return 0, fmt.Errorf("retry failed audit_outbox_events: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }

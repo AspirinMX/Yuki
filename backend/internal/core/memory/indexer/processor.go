@@ -13,7 +13,7 @@ type BulkOp struct {
 	Embedding []float32 // Populated ONLY when Event.NeedsEmbedding() is true
 }
 
-// FailedOp reports a single bulk item failure for DLQ routing.
+// FailedOp reports a single bulk item failure for retry scheduling in PostgreSQL.
 type FailedOp struct {
 	Event search.OutboxEvent
 	Error string
@@ -24,33 +24,27 @@ type BulkWriter interface {
 	BulkApply(ctx context.Context, ops []BulkOp) ([]FailedOp, error)
 }
 
-// DLQPublisher writes unrecoverable events to yuki.memory.index.dlq for alerting and replay.
-type DLQPublisher interface {
-	PublishDLQ(ctx context.Context, failed []FailedOp) error
-}
-
-// Processor batches CDC outbox events from Kafka, computes OpenAI Embeddings ONLY for
-// events whose searchable text changed (skipping state-only patches and deletes),
-// writes to Elasticsearch via Bulk API, and routes failed items to the DLQ.
+// Processor batches PostgreSQL memory_outbox_events rows, computes OpenAI Embeddings
+// ONLY for events whose searchable text changed (skipping state-only patches and deletes),
+// writes to Elasticsearch via Bulk API, and returns any per-item failures to the caller.
 type Processor struct {
 	embedder search.Embedder
 	writer   BulkWriter
-	dlq      DLQPublisher
 }
 
 // NewProcessor constructs a batch indexing Processor.
-func NewProcessor(embedder search.Embedder, writer BulkWriter, dlq DLQPublisher) *Processor {
+func NewProcessor(embedder search.Embedder, writer BulkWriter) *Processor {
 	return &Processor{
 		embedder: embedder,
 		writer:   writer,
-		dlq:      dlq,
 	}
 }
 
-// ProcessBatch processes one Kafka batch (typically <= 64 events) in a single EmbedBatch + BulkApply round.
-func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEvent) error {
+// ProcessBatch processes one outbox batch (typically <= 64 events) in a single
+// EmbedBatch + BulkApply round, returning any per-item ES bulk failures.
+func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEvent) ([]FailedOp, error) {
 	if len(events) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	embedIndices := make([]int, 0, len(events))
@@ -69,14 +63,14 @@ func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEven
 
 	if len(embedTexts) > 0 {
 		if p.embedder == nil {
-			return fmt.Errorf("indexer embedder is nil for %d text-bearing events", len(embedTexts))
+			return nil, fmt.Errorf("indexer embedder is nil for %d text-bearing events", len(embedTexts))
 		}
 		vecs, err := p.embedder.EmbedBatch(ctx, embedTexts)
 		if err != nil {
-			return fmt.Errorf("embed batch: %w", err)
+			return nil, fmt.Errorf("embed batch: %w", err)
 		}
 		if len(vecs) != len(embedIndices) {
-			return fmt.Errorf("embedding vector count mismatch: expected %d, got %d", len(embedIndices), len(vecs))
+			return nil, fmt.Errorf("embedding vector count mismatch: expected %d, got %d", len(embedIndices), len(vecs))
 		}
 		for k, idx := range embedIndices {
 			ops[idx].Embedding = vecs[k]
@@ -85,16 +79,7 @@ func (p *Processor) ProcessBatch(ctx context.Context, events []search.OutboxEven
 
 	failedOps, err := p.writer.BulkApply(ctx, ops)
 	if err != nil {
-		return fmt.Errorf("es bulk apply: %w", err)
+		return nil, fmt.Errorf("es bulk apply: %w", err)
 	}
-
-	if len(failedOps) > 0 {
-		if p.dlq == nil {
-			return fmt.Errorf("dead-letter publisher is unavailable for %d failed operations", len(failedOps))
-		}
-		if dlqErr := p.dlq.PublishDLQ(ctx, failedOps); dlqErr != nil {
-			return fmt.Errorf("publish %d failed ops to dlq: %w", len(failedOps), dlqErr)
-		}
-	}
-	return nil
+	return failedOps, nil
 }

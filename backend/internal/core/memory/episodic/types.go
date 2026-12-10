@@ -12,7 +12,7 @@ const (
 )
 
 // Memory represents one streamlined L2 episodic memory record stored authoritatively in PostgreSQL
-// and synced asynchronously to Elasticsearch via Transactional Outbox + Debezium + Kafka.
+// and synced asynchronously to Elasticsearch via PostgreSQL Transactional Outbox.
 type Memory struct {
 	ID             uuid.UUID  `json:"id"`
 	UserID         uuid.UUID  `json:"user_id"`

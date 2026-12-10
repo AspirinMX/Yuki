@@ -127,7 +127,7 @@ go -C backend run ./cmd/api        # HTTP API と WebSocket（既定は :8080）
 go -C backend run ./cmd/worker     # アシスタント会話ループ、リマインダー、L3 要約、ES インデックス、RustFS 監査アーカイブ
 ```
 
-`worker` は Temporal agent キュー（`yuki-agent-queue`）と PostgreSQL ベースのバックグラウンドワーカー（L3 要約、Elasticsearch 記憶インデックス、RustFS 監査アーカイブ）を同じプロセスで実行します。`go -C backend run ./cmd/worker --reindex` で ES インデックスを再構築でき、`--replay-dlq` でデッドレターを再試行できます。
+`worker` は Temporal agent キュー（`yuki-agent-queue`）と PostgreSQL ベースのバックグラウンドワーカー（L3 要約、Elasticsearch 記憶インデックス、RustFS 監査アーカイブ）を同じプロセスで実行します。`go -C backend run ./cmd/worker --reindex` で ES インデックスを再構築でき、`--retry-failed-outbox` で失敗した outbox レコードを再試行できます。
 
 ### 3. 管理コンソールを設定する
 
