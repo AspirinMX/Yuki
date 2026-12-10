@@ -43,6 +43,7 @@ export default function AssistantDetailScreen() {
   const { assistants, upsertAssistantLocal, removeAssistantLocal } = useChat();
 
   const [scheduleCount, setScheduleCount] = useState<number>(0);
+  const [webhookCount, setWebhookCount] = useState<number>(0);
   const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
   const [mcpSheetOpen, setMcpSheetOpen] = useState(false);
   const [savingMcp, setSavingMcp] = useState(false);
@@ -62,8 +63,9 @@ export default function AssistantDetailScreen() {
       Promise.all([
         yukiApi.getAssistant(assistantId).catch(() => null),
         yukiApi.listSchedules(assistantId).catch(() => ({ items: [] })),
+        yukiApi.listWebhooks(assistantId).catch(() => ({ items: [] })),
         yukiApi.listMCPServers().catch(() => ({ items: [] })),
-      ]).then(([asst, schedRes, mcpRes]) => {
+      ]).then(([asst, schedRes, webhookRes, mcpRes]) => {
         if (!active) return;
         if (asst) {
           setLoadFailed(false);
@@ -73,6 +75,10 @@ export default function AssistantDetailScreen() {
         }
         const activeScheds = (schedRes.items ?? []).filter((s) => s.enabled).length;
         setScheduleCount(activeScheds);
+        const activeWebhooks = (webhookRes.items ?? []).filter(
+          (w) => w.enabled && !w.disabled_by_admin,
+        ).length;
+        setWebhookCount(activeWebhooks);
         setMcpServers(mcpRes.items ?? []);
       });
 
@@ -387,20 +393,49 @@ export default function AssistantDetailScreen() {
             </View>
           </View>
 
-          {/* 云桌面入口：在 App 内打开原生 RFB 全屏云桌面 */}
-          <BentoCard padding={CARD_PAD} onPress={handleOpenDesktop} contentStyle={styles.desktopTile}>
-            <View style={styles.switchHeader}>
-              <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
-                <AppIcon name="desktop" size={20} color={palette.accent} />
-              </View>
-              <View style={styles.desktopText}>
-                <Text style={[styles.tileTitleStrong, { color: palette.text }]}>
-                  {t('assistant.desktop')}
-                </Text>
-              </View>
-              <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
+          {/* Bento 第三行：入站 Webhook + 云桌面 */}
+          <View style={styles.bentoRow}>
+            <View style={styles.bentoHalf}>
+              <BentoCard
+                padding={CARD_PAD}
+                onPress={() =>
+                  router.push({
+                    pathname: '/assistant/[id]/webhooks',
+                    params: { id: assistant.id },
+                  })
+                }
+                contentStyle={styles.squareTile}
+              >
+                <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
+                  <AppIcon name="link" size={20} color={palette.accent} />
+                </View>
+                <View>
+                  <Text style={[styles.tileMetric, { color: palette.text }]}>{webhookCount}</Text>
+                  <Text style={[styles.tileTitle, { color: palette.textSecondary }]}>
+                    {t('webhook.title')}
+                  </Text>
+                </View>
+              </BentoCard>
             </View>
-          </BentoCard>
+
+            <View style={styles.bentoHalf}>
+              <BentoCard
+                padding={CARD_PAD}
+                onPress={handleOpenDesktop}
+                contentStyle={styles.squareTile}
+              >
+                <View style={[styles.tileIconBox, { backgroundColor: palette.accentSoft }]}>
+                  <AppIcon name="desktop" size={20} color={palette.accent} />
+                </View>
+                <View style={styles.memoryFooter}>
+                  <Text style={[styles.tileTitleStrong, { color: palette.text }]}>
+                    {t('assistant.desktop')}
+                  </Text>
+                  <AppIcon name="chevron-right" size={16} color={palette.textTertiary} />
+                </View>
+              </BentoCard>
+            </View>
+          </View>
 
           {/* 底部危险动作卡 */}
           <BentoCard padding={0} radius={Radii.card}>

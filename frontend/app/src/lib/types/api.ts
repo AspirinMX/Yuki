@@ -279,6 +279,25 @@ export interface CoreMemoryTree {
   sections: CoreMemorySection[];
 }
 
+export interface AssistantWebhook {
+  id: string;
+  user_id: string;
+  assistant_id: string;
+  name: string;
+  description: string;
+  token?: string;
+  token_prefix: string;
+  path?: string;
+  enabled: boolean;
+  disabled_by_admin: boolean;
+  trigger_count: number;
+  last_triggered_at?: string | null;
+  last_status: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface WSEnvelope {
   id?: string;
   type: string;

@@ -12,6 +12,7 @@ import type {
   DesktopStartResult,
   AssistantSchedule,
   AssistantTemplate,
+  AssistantWebhook,
   AuthTokens,
   BootstrapPayload,
   CreditAccount,
@@ -313,6 +314,38 @@ export const yukiApi = {
 
   deleteSchedule: (scheduleId: string) =>
     apiRequest<void>(`/schedules/${scheduleId}`, { method: 'DELETE' }),
+
+  // 入站 Webhook（每个助手支持多个）
+  listWebhooks: (assistantId: string) =>
+    apiRequest<{ items: AssistantWebhook[] }>(`/assistants/${assistantId}/webhooks`),
+
+  createWebhook: (
+    assistantId: string,
+    payload: {
+      name: string;
+      description?: string;
+      enabled?: boolean;
+    },
+  ) =>
+    apiRequest<AssistantWebhook>(`/assistants/${assistantId}/webhooks`, {
+      method: 'POST',
+      body: payload,
+    }),
+
+  updateWebhook: (
+    webhookId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      enabled?: boolean;
+    },
+  ) => apiRequest<AssistantWebhook>(`/webhooks/${webhookId}`, { method: 'PATCH', body: payload }),
+
+  rotateWebhook: (webhookId: string) =>
+    apiRequest<AssistantWebhook>(`/webhooks/${webhookId}/rotate`, { method: 'POST' }),
+
+  deleteWebhook: (webhookId: string) =>
+    apiRequest<void>(`/webhooks/${webhookId}`, { method: 'DELETE' }),
 
   // 助手记忆（仅保留轻列表查看与删除）
   getCoreMemory: (assistantId: string) =>

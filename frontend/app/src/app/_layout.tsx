@@ -130,6 +130,7 @@ function RootNavigator() {
       <Stack.Screen name="assistant/[id]/desktop" options={{ animation: 'fade' }} />
       <Stack.Screen name="assistant/[id]/edit" />
       <Stack.Screen name="assistant/[id]/schedules" />
+      <Stack.Screen name="assistant/[id]/webhooks" />
       <Stack.Screen name="assistant/[id]/memory" />
       <Stack.Screen name="schedule/editor" options={{ presentation: 'modal' }} />
       <Stack.Screen name="mcp/index" />
