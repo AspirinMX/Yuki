@@ -15,6 +15,7 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   type TableColumnProps,
 } from '@arco-design/web-react';
@@ -25,13 +26,15 @@ import {
   IconRefresh,
 } from '@arco-design/web-react/icon';
 import { useSearchParams } from 'next/navigation';
+import { PricingPanel } from '@/features/credits/pricing-panel';
 import { adminApi } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
 import {
   formatCreditAccountStatus,
   formatCreditLedgerKind,
   formatDateTime,
-  formatNumber,
+  formatUsdMicros,
+  usdToMicros,
 } from '@/lib/formatters/labels';
 import type { CreditAccount, CreditLedgerEntry } from '@/lib/types/admin';
 
@@ -41,7 +44,7 @@ const LEDGER_PAGE_SIZE = 30;
 type AdjustMode = 'grant' | 'deduct';
 
 interface AdjustFormValues {
-  amount: number;
+  amountUsd: number;
   reason: string;
 }
 
@@ -56,7 +59,9 @@ export function CreditsView() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams.get('q') ?? '';
   const initialStatus = searchParams.get('status') ?? '';
+  const initialTab = searchParams.get('tab') === 'pricing' ? 'pricing' : 'accounts';
 
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
   const [items, setItems] = useState<CreditAccount[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -119,7 +124,7 @@ export function CreditsView() {
       setTarget(account);
       setMode(nextMode);
       form.resetFields();
-      form.setFieldsValue({ amount: 100, reason: '' });
+      form.setFieldsValue({ amountUsd: 10, reason: '' });
     },
     [form],
   );
@@ -135,7 +140,7 @@ export function CreditsView() {
       });
       setLedgerEntries(res.items ?? []);
     } catch (err) {
-      Message.error(err instanceof ApiError ? err.message : '加载额度流水失败');
+      Message.error(err instanceof ApiError ? err.message : '加载余额流水失败');
     } finally {
       setLedgerLoading(false);
     }
@@ -149,24 +154,24 @@ export function CreditsView() {
     } catch {
       return;
     }
-    const cleanAmount = Math.trunc(values.amount);
-    if (!Number.isInteger(cleanAmount) || cleanAmount <= 0) {
-      Message.error('请输入正整数额度');
+    const micros = usdToMicros(values.amountUsd);
+    if (micros === null || micros <= 0) {
+      Message.error('请输入大于 0 的美元金额（最多 6 位小数）');
       return;
     }
     setSubmitting(true);
     try {
       await adminApi.adjustCredit(target.user_id, {
-        delta: mode === 'deduct' ? -cleanAmount : cleanAmount,
+        delta_usd_micros: mode === 'deduct' ? -micros : micros,
         kind: mode === 'deduct' ? 'adjustment' : 'grant',
         reason: values.reason.trim(),
         request_id: requestIdRef.current || generateRequestId(),
       });
-      Message.success(mode === 'deduct' ? '额度已扣减' : '额度已发放');
+      Message.success(mode === 'deduct' ? '余额已扣减' : '余额已发放');
       setTarget(null);
       triggerReload();
     } catch (err) {
-      Message.error(err instanceof ApiError ? err.message : '调整额度失败');
+      Message.error(err instanceof ApiError ? err.message : '调整余额失败');
     } finally {
       setSubmitting(false);
     }
@@ -189,21 +194,21 @@ export function CreditsView() {
       ),
     },
     {
-      title: '可用额度',
-      dataIndex: 'available',
-      width: 140,
+      title: '可用余额',
+      dataIndex: 'available_usd_micros',
+      width: 150,
       render: (value: number) => (
         <span className={`tabular-nums ${value < 0 ? 'text-[rgb(var(--red-6))]' : ''}`}>
-          {formatNumber(value)}
+          {formatUsdMicros(value)}
         </span>
       ),
     },
     {
       title: '余额 / 预占',
-      width: 180,
+      width: 210,
       render: (_, record) => (
         <span className="tabular-nums">
-          {formatNumber(record.balance)} / {formatNumber(record.reserved)}
+          {formatUsdMicros(record.balance_usd_micros)} / {formatUsdMicros(record.reserved_usd_micros)}
         </span>
       ),
     },
@@ -251,8 +256,8 @@ export function CreditsView() {
     {
       title: '时间',
       dataIndex: 'created_at',
-      width: 165,
-      render: (val: string) => <span className="tabular-nums">{formatDateTime(val)}</span>,
+      width: 170,
+      render: (value: string) => <span className="tabular-nums">{formatDateTime(value)}</span>,
     },
     {
       title: '类型',
@@ -264,91 +269,103 @@ export function CreditsView() {
       },
     },
     {
-      title: '变动额度',
-      dataIndex: 'delta',
-      width: 110,
-      render: (delta: number) => (
+      title: '变动金额',
+      dataIndex: 'delta_usd_micros',
+      width: 130,
+      render: (value: number) => (
         <span
           className={`tabular-nums font-medium ${
-            delta > 0 ? 'text-[rgb(var(--green-6))]' : 'text-[rgb(var(--red-6))]'
+            value > 0 ? 'text-[rgb(var(--green-6))]' : 'text-[rgb(var(--red-6))]'
           }`}
         >
-          {delta > 0 ? `+${formatNumber(delta)}` : formatNumber(delta)}
+          {formatUsdMicros(value, { signed: true })}
         </span>
       ),
     },
     {
       title: '变动后余额',
-      dataIndex: 'balance_after',
-      width: 110,
-      render: (val: number) => <span className="tabular-nums">{formatNumber(val)}</span>,
+      dataIndex: 'balance_after_usd_micros',
+      width: 130,
+      render: (value: number) => (
+        <span className="tabular-nums">{formatUsdMicros(value)}</span>
+      ),
     },
     {
-      title: '原因',
+      title: '备注',
       dataIndex: 'reason',
-      render: (val: string) => val || '—',
+      render: (value: string) => value || '—',
     },
   ];
 
   return (
     <div>
       <div className="admin-page-header">
-        <h1 className="admin-page-title">额度管理</h1>
-        <Button icon={<IconRefresh />} loading={loading} onClick={triggerReload}>
-          刷新
-        </Button>
+        <h1 className="admin-page-title">额度与定价</h1>
+        {activeTab === 'accounts' ? (
+          <Button icon={<IconRefresh />} loading={loading} onClick={triggerReload}>
+            刷新
+          </Button>
+        ) : null}
       </div>
 
-      <Card>
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Input.Search
-            allowClear
-            searchButton
-            placeholder="搜索账号或邮箱"
-            value={searchDraft}
-            onChange={(val) => {
-              setSearchDraft(val);
-              if (val === '') {
-                handleSearch('');
-              }
-            }}
-            onSearch={(val) => handleSearch(val)}
-            style={{ width: 280 }}
-          />
-          <Select
-            allowClear
-            placeholder="账户状态"
-            value={statusFilter || undefined}
-            onChange={(val) => setStatusFilter(val ?? '')}
-            style={{ width: 140 }}
-            options={[
-              { value: 'active', label: '正常' },
-              { value: 'frozen', label: '已冻结' },
-            ]}
-          />
-        </div>
+      <Tabs activeTab={activeTab} onChange={setActiveTab} type="rounded">
+        <Tabs.TabPane key="accounts" title="用户账户余额">
+          <Card>
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <Input.Search
+                allowClear
+                searchButton
+                placeholder="搜索账号或邮箱"
+                value={searchDraft}
+                onChange={(val) => {
+                  setSearchDraft(val);
+                  if (val === '') {
+                    handleSearch('');
+                  }
+                }}
+                onSearch={(val) => handleSearch(val)}
+                style={{ width: 280 }}
+              />
+              <Select
+                allowClear
+                placeholder="账户状态"
+                value={statusFilter || undefined}
+                onChange={(val) => setStatusFilter(val ?? '')}
+                style={{ width: 140 }}
+                options={[
+                  { value: 'active', label: '正常' },
+                  { value: 'frozen', label: '已冻结' },
+                ]}
+              />
+            </div>
 
-        <Table
-          rowKey="user_id"
-          loading={loading}
-          columns={columns}
-          data={filteredItems}
-          pagination={{
-            current: page,
-            pageSize: PAGE_SIZE,
-            total: statusFilter ? filteredItems.length : total,
-            showTotal: true,
-            onChange: (next) => {
-              setLoading(true);
-              setPage(next);
-            },
-          }}
-          scroll={{ x: 'max(100%, 1060px)' }}
-        />
-      </Card>
+            <Table
+              rowKey="user_id"
+              loading={loading}
+              columns={columns}
+              data={filteredItems}
+              pagination={{
+                current: page,
+                pageSize: PAGE_SIZE,
+                total: statusFilter ? filteredItems.length : total,
+                showTotal: true,
+                onChange: (next) => {
+                  setLoading(true);
+                  setPage(next);
+                },
+              }}
+              scroll={{ x: 'max(100%, 1060px)' }}
+            />
+          </Card>
+        </Tabs.TabPane>
+
+        <Tabs.TabPane key="pricing" title="操作定价配置">
+          <PricingPanel />
+        </Tabs.TabPane>
+      </Tabs>
 
       <Modal
-        title={mode === 'deduct' ? '扣减额度' : '发放额度'}
+        title={mode === 'deduct' ? '扣减余额' : '发放余额'}
         visible={target !== null}
         onCancel={() => setTarget(null)}
         onOk={() => void handleSubmit()}
@@ -366,47 +383,57 @@ export function CreditsView() {
               { label: '用户', value: target.username || target.email || '平台用户' },
               {
                 label: '当前可用',
-                value: <span className="tabular-nums">{formatNumber(target.available)}</span>,
-              },
-              {
-                label: '余额 / 预占',
                 value: (
                   <span className="tabular-nums">
-                    {formatNumber(target.balance)} / {formatNumber(target.reserved)}
+                    {formatUsdMicros(target.available_usd_micros)}
                   </span>
                 ),
+              },
+              {
+                label: '账户状态',
+                value: (() => {
+                  const meta = formatCreditAccountStatus(target.status, target.frozen_reason);
+                  return <Tag color={meta.color}>{meta.label}</Tag>;
+                })(),
               },
             ]}
           />
         ) : null}
 
-        {mode === 'deduct' ? (
-          <p className="mb-4 mt-0 text-sm text-[rgb(var(--red-6))]">
-            扣减后将立即减少该用户的可用额度，若余额不足可能导致进行中对话或后续任务受限。
-          </p>
-        ) : null}
-
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" autoComplete="off">
           <Form.Item
-            field="amount"
-            label="额度数量"
+            label={mode === 'deduct' ? '扣减金额（USD）' : '发放金额（USD）'}
+            field="amountUsd"
             rules={[
-              { required: true, message: '请输入额度数量' },
-              { type: 'number', min: 1, message: '请输入大于 0 的正整数' },
+              { required: true, message: '请输入金额' },
+              {
+                validator: (val, cb) => {
+                  const m = usdToMicros(val);
+                  if (m === null || m <= 0) {
+                    cb('请输入大于 0 的美元金额（最多 6 位小数）');
+                    return;
+                  }
+                  cb();
+                },
+              },
             ]}
           >
-            <InputNumber min={1} precision={0} placeholder="输入正整数" style={{ width: '100%' }} />
+            <InputNumber
+              prefix="$"
+              min={0.000001}
+              precision={6}
+              step={0.5}
+              placeholder="如 10 或 0.5"
+              style={{ width: '100%' }}
+            />
           </Form.Item>
 
           <Form.Item
+            label="备注"
             field="reason"
-            label="调整原因"
             rules={[{ required: true, message: '请填写调整原因' }]}
           >
-            <Input.TextArea
-              placeholder={mode === 'deduct' ? '例如：回收误发放额度' : '例如：内测额度发放'}
-              autoSize={{ minRows: 3, maxRows: 5 }}
-            />
+            <Input placeholder={mode === 'deduct' ? '如：误发冲正' : '如：内测体验金'} />
           </Form.Item>
         </Form>
       </Modal>
@@ -414,11 +441,11 @@ export function CreditsView() {
       <Drawer
         title={
           ledgerAccount
-            ? `额度流水 · ${ledgerAccount.username || ledgerAccount.email || '平台用户'}`
-            : '额度流水'
+            ? `余额流水 · ${ledgerAccount.username || ledgerAccount.email || '平台用户'}`
+            : '余额流水'
         }
-        visible={ledgerAccount !== null}
         width={680}
+        visible={ledgerAccount !== null}
         footer={null}
         onCancel={() => setLedgerAccount(null)}
       >
@@ -429,29 +456,35 @@ export function CreditsView() {
             className="mb-4"
             data={[
               {
-                label: '可用额度',
-                value: <span className="tabular-nums">{formatNumber(ledgerAccount.available)}</span>,
+                label: '当前余额',
+                value: (
+                  <span className="tabular-nums">
+                    {formatUsdMicros(ledgerAccount.balance_usd_micros)}
+                  </span>
+                ),
               },
               {
-                label: '账户余额',
-                value: <span className="tabular-nums">{formatNumber(ledgerAccount.balance)}</span>,
+                label: '预占金额',
+                value: (
+                  <span className="tabular-nums">
+                    {formatUsdMicros(ledgerAccount.reserved_usd_micros)}
+                  </span>
+                ),
               },
               {
-                label: '状态',
-                value: (() => {
-                  const meta = formatCreditAccountStatus(
-                    ledgerAccount.status,
-                    ledgerAccount.frozen_reason,
-                  );
-                  return <Tag color={meta.color}>{meta.label}</Tag>;
-                })(),
+                label: '当前可用',
+                value: (
+                  <span className="tabular-nums">
+                    {formatUsdMicros(ledgerAccount.available_usd_micros)}
+                  </span>
+                ),
               },
             ]}
           />
         ) : null}
 
-        {!ledgerLoading && ledgerEntries.length === 0 ? (
-          <Empty description="暂无额度变动记录" />
+        {ledgerEntries.length === 0 && !ledgerLoading ? (
+          <Empty description="暂无余额变动记录" />
         ) : (
           <Table
             rowKey="id"
@@ -460,7 +493,7 @@ export function CreditsView() {
             data={ledgerEntries}
             pagination={false}
             size="small"
-            scroll={{ x: 'max(100%, 600px)' }}
+            scroll={{ x: 'max(100%, 620px)' }}
           />
         )}
       </Drawer>

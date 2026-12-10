@@ -83,7 +83,7 @@ export interface AdminAuthTokens {
 export interface AdminOverview {
   total_users: number;
   active_users: number;
-  total_credits: number;
+  total_balance_usd_micros: number;
   frozen_credit_accounts: number;
   total_assistants: number;
   running_loops: number;
@@ -96,9 +96,9 @@ export interface CreditAccount {
   user_id: string;
   username?: string;
   email?: string;
-  balance: number;
-  reserved: number;
-  available: number;
+  balance_usd_micros: number;
+  reserved_usd_micros: number;
+  available_usd_micros: number;
   status: 'active' | 'frozen';
   frozen_reason?: string;
   frozen_at?: string;
@@ -108,8 +108,8 @@ export interface CreditAccount {
 export interface CreditLedgerEntry {
   id: number;
   user_id: string;
-  delta: number;
-  balance_after: number;
+  delta_usd_micros: number;
+  balance_after_usd_micros: number;
   kind: 'grant' | 'usage' | 'adjustment' | 'reversal';
   reason: string;
   actor_id?: string;
@@ -125,7 +125,27 @@ export interface CreditPriceBook {
   version: number;
   status: 'draft' | 'active' | 'retired';
   effective_from: string;
+  created_by?: string | null;
   created_at: string;
+}
+
+export interface CreditPrice {
+  id: string;
+  price_book_id: string;
+  product_key: string;
+  meter: string;
+  dimensions: Record<string, string>;
+  unit_size: number;
+  usd_micros_per_unit: number;
+}
+
+export interface CreditPriceInput {
+  product_key: string;
+  meter: string;
+  dimensions?: Record<string, string>;
+  unit_size: number;
+  usd_micros_per_unit?: number;
+  usd_per_unit?: number | string;
 }
 
 export interface ModelConfig {

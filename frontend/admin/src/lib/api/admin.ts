@@ -14,6 +14,9 @@ import type {
   CreateProviderPayload,
   CreditAccount,
   CreditLedgerEntry,
+  CreditPrice,
+  CreditPriceBook,
+  CreditPriceInput,
   ProviderCategory,
   ProviderItem,
   ProviderModel,
@@ -127,7 +130,8 @@ export const adminApi = {
   adjustCredit: (
     userId: string,
     payload: {
-      delta: number;
+      delta_usd_micros?: number;
+      delta_usd?: number | string;
       reason: string;
       request_id: string;
       kind?: 'grant' | 'adjustment' | 'reversal';
@@ -144,6 +148,34 @@ export const adminApi = {
     adminRequest<{ items: CreditLedgerEntry[] }>('/admin/credits/accounts/' + userId + '/ledger', {
       query: params,
     }),
+
+  listPriceBooks: () =>
+    adminRequest<{
+      items: CreditPriceBook[];
+      active?: CreditPriceBook;
+      active_prices?: CreditPrice[];
+    }>('/admin/credits/price-books'),
+
+  getPriceBook: (id: string) =>
+    adminRequest<{ book: CreditPriceBook; prices: CreditPrice[] }>(
+      `/admin/credits/price-books/${id}`,
+    ),
+
+  createPriceBook: (payload: {
+    version?: number;
+    publish?: boolean;
+    prices: CreditPriceInput[];
+  }) =>
+    adminRequest<{ book: CreditPriceBook; prices: CreditPrice[] }>('/admin/credits/price-books', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  publishPriceBook: (id: string) =>
+    adminRequest<{ book: CreditPriceBook; prices: CreditPrice[] }>(
+      `/admin/credits/price-books/${id}/publish`,
+      { method: 'POST' },
+    ),
 
   listTemplates: () =>
     adminRequest<{ items: AssistantTemplate[] }>('/admin/assistant-templates'),

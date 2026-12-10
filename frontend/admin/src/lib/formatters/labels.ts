@@ -102,6 +102,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'admin.model.deleted': '删除模型配置',
   'admin.webhook.updated': '调整 Webhook 启用状态',
   'admin.webhook.deleted': '删除 Webhook',
+  'admin.credit.adjusted': '调整用户账户余额',
+  'admin.price_book.published': '发布计费价格表',
 };
 
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({
@@ -120,6 +122,8 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   provider: '上游服务商',
   provider_model: '模型配置',
   assistant_webhook: '入站 Webhook',
+  credit_account: '额度账户',
+  credit_price_book: '计费价格表',
 };
 
 export const PROVIDER_DRIVER_LABEL: Record<string, string> = {
@@ -312,6 +316,58 @@ export function formatDurationMs(ms?: number | null): string {
 export function formatNumber(n?: number | null): string {
   if (n == null || Number.isNaN(n)) return '0';
   return new Intl.NumberFormat('zh-CN').format(n);
+}
+
+export const USD_MICROS_PER_DOLLAR = 1_000_000;
+
+/**
+ * Formats integer USD micros (1 USD = 1,000,000 micros) as a clean USD currency string
+ * with at least 2 decimal places and up to 6 significant fractional digits (no float drift).
+ */
+export function formatUsdMicros(
+  micros?: number | null,
+  options?: { signed?: boolean; minDecimals?: number },
+): string {
+  const n = typeof micros === 'number' && Number.isFinite(micros) ? Math.trunc(micros) : 0;
+  const minDecimals = options?.minDecimals ?? 2;
+  const neg = n < 0;
+  const abs = Math.abs(n);
+  const whole = Math.floor(abs / USD_MICROS_PER_DOLLAR);
+  const fracRaw = String(abs % USD_MICROS_PER_DOLLAR).padStart(6, '0');
+  let frac = fracRaw.replace(/0+$/, '');
+  if (frac.length < minDecimals) {
+    frac = frac.padEnd(minDecimals, '0');
+  }
+  const wholeStr = whole.toLocaleString('en-US');
+  const sign = neg ? '-' : options?.signed && n > 0 ? '+' : '';
+  return frac.length > 0 ? `${sign}$${wholeStr}.${frac}` : `${sign}$${wholeStr}`;
+}
+
+/**
+ * Converts a decimal USD value (up to 6 decimal places) into exact integer USD micros.
+ */
+export function usdToMicros(input: number | string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  const raw =
+    typeof input === 'number'
+      ? input.toFixed(6).replace(/\.?0+$/, '')
+      : String(input).trim();
+  if (!raw) return null;
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(raw);
+  if (!match) return null;
+  const [, signStr, wholePart, fracPart = ''] = match;
+  if (!wholePart && !fracPart) return null;
+  if (fracPart.length > 6) return null;
+  const whole = Number(wholePart || '0');
+  const frac = Number(fracPart.padEnd(6, '0'));
+  const total = whole * USD_MICROS_PER_DOLLAR + frac;
+  if (!Number.isSafeInteger(total)) return null;
+  return signStr === '-' ? -total : total;
+}
+
+export function microsToUsdNumber(micros?: number | null): number {
+  if (typeof micros !== 'number' || !Number.isFinite(micros)) return 0;
+  return Number((Math.trunc(micros) / USD_MICROS_PER_DOLLAR).toFixed(6));
 }
 
 export function formatAuditSummary(action: string, metadata?: Record<string, unknown>): string {

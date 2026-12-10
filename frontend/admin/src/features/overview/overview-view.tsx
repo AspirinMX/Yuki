@@ -28,7 +28,7 @@ import {
 } from '@arco-design/web-react/icon';
 import { adminApi } from '@/lib/api/admin';
 import { ApiError } from '@/lib/api/client';
-import { formatPercent } from '@/lib/formatters/labels';
+import { formatPercent, formatUsdMicros } from '@/lib/formatters/labels';
 import type { AdminOverview } from '@/lib/types/admin';
 
 const { Row, Col } = Grid;
@@ -124,10 +124,8 @@ export function OverviewView() {
           <Card hoverable onClick={() => router.push('/credits')} style={{ cursor: 'pointer' }}>
             <Skeleton loading={loading && !data} text={{ rows: 2 }} animation>
               <Statistic
-                title="平台额度"
-                value={data?.total_credits ?? 0}
-                suffix="点"
-                groupSeparator
+                title="平台余额总计"
+                value={formatUsdMicros(data?.total_balance_usd_micros ?? 0)}
                 styleValue={{ fontVariantNumeric: 'tabular-nums' }}
               />
               <div className="mt-2 text-xs text-[var(--color-text-3)] tabular-nums">
