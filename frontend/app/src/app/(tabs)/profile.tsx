@@ -425,38 +425,21 @@ export default function ProfileScreen() {
         <Text style={[styles.groupLabel, { color: palette.textSecondary }]}>{t('profile.features')}</Text>
         <BentoCard padding={0} radius={Radii.card} contentStyle={styles.groupCardInner}>
           {creditAccount ? (
-            <View style={styles.listRow}>
-              <View
-                style={[
-                  styles.iconBadge,
-                  {
-                    backgroundColor:
-                      creditAccount.status === 'frozen' || creditAccount.available_usd_micros <= 0
-                        ? palette.danger
-                        : palette.success,
-                  },
-                ]}
-              >
-                <AppIcon name="wallet" size={17} color="#FFFFFF" />
-              </View>
-              <Text style={[styles.rowTitle, { color: palette.text }]}>{t('profile.credits')}</Text>
-              <Text
-                style={[
-                  styles.rowValue,
-                  Typography.tabular,
-                  {
-                    color:
-                      creditAccount.status === 'frozen' || creditAccount.available_usd_micros <= 0
-                        ? palette.danger
-                        : palette.textSecondary,
-                  },
-                ]}
-              >
-                {creditAccount.status === 'frozen'
+            <SettingsLinkRow
+              icon="wallet"
+              badgeColor={
+                creditAccount.status === 'frozen' || creditAccount.available_usd_micros <= 0
+                  ? palette.danger
+                  : palette.success
+              }
+              title={t('profile.credits')}
+              value={
+                creditAccount.status === 'frozen'
                   ? t('profile.creditsFrozen')
-                  : formatUsdMicros(creditAccount.available_usd_micros)}
-              </Text>
-            </View>
+                  : formatUsdMicros(creditAccount.available_usd_micros)
+              }
+              onPress={() => router.push('/credits')}
+            />
           ) : null}
           <SettingsLinkRow
             icon="extension"

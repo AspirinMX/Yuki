@@ -16,6 +16,9 @@ import type {
   AuthTokens,
   BootstrapPayload,
   CreditAccount,
+  CreditLedgerCategory,
+  CreditLedgerEntry,
+  CreditMonthlySummary,
   InterestTopic,
   MCPServer,
   MediaDownloadURLs,
@@ -180,6 +183,28 @@ export const yukiApi = {
   getMe: () => apiRequest<User>('/me'),
 
   getCreditAccount: () => apiRequest<CreditAccount>('/credits/account'),
+
+  getCreditSummary: (month: string, tzOffsetMinutes: number) =>
+    apiRequest<CreditMonthlySummary>('/credits/summary', {
+      query: { month, tz_offset: tzOffsetMinutes },
+    }),
+
+  listCreditLedger: (params: {
+    month?: string;
+    tz_offset?: number;
+    category?: CreditLedgerCategory;
+    limit?: number;
+    offset?: number;
+  }) =>
+    apiRequest<{ items: CreditLedgerEntry[] }>('/credits/ledger', {
+      query: {
+        ...(params.month ? { month: params.month } : {}),
+        ...(typeof params.tz_offset === 'number' ? { tz_offset: params.tz_offset } : {}),
+        ...(params.category ? { category: params.category } : {}),
+        limit: params.limit ?? 30,
+        offset: params.offset ?? 0,
+      },
+    }),
 
   updateMe: (payload: {
     display_name?: string;

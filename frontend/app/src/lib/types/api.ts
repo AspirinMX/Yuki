@@ -71,6 +71,63 @@ export interface CreditAccount {
   updated_at: string;
 }
 
+export interface CreditUsageLine {
+  meter: string;
+  quantity: number;
+  unit_size: number;
+  usd_micros_per_unit: number;
+  usd_micros: number;
+  dimensions?: Record<string, string>;
+}
+
+export interface CreditLedgerEntry {
+  id: number;
+  user_id: string;
+  delta_usd_micros: number;
+  balance_after_usd_micros: number;
+  kind: 'grant' | 'usage' | 'adjustment' | 'reversal' | string;
+  reason: string;
+  reference_type?: string;
+  reference_id?: string;
+  reverses_entry_id?: number | null;
+  created_at: string;
+  assistant_id?: string | null;
+  assistant_name?: string;
+  source_type?: 'llm' | 'sandbox' | 'search' | string;
+  product_key?: string;
+  usage_lines?: CreditUsageLine[];
+}
+
+export interface CreditDailyBucket {
+  date: string;
+  spend_usd_micros: number;
+  total_tokens: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  sandbox_seconds: number;
+  search_calls: number;
+}
+
+export interface CreditMonthlySummaryTotals {
+  spend_usd_micros: number;
+  total_tokens: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  sandbox_seconds: number;
+  search_calls: number;
+}
+
+export interface CreditMonthlySummary {
+  month: string;
+  account: CreditAccount;
+  totals: CreditMonthlySummaryTotals;
+  days: CreditDailyBucket[];
+}
+
+export type CreditLedgerCategory = '' | 'llm' | 'sandbox' | 'search' | 'adjustment';
+
 export interface AuthTokens {
   access_token: string;
   refresh_token: string;

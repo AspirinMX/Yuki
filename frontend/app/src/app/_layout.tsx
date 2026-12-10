@@ -135,6 +135,7 @@ function RootNavigator() {
       <Stack.Screen name="schedule/editor" options={{ presentation: 'modal' }} />
       <Stack.Screen name="mcp/index" />
       <Stack.Screen name="security/index" />
+      <Stack.Screen name="credits/index" />
     </Stack>
   );
 }
