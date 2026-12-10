@@ -38,7 +38,7 @@ const FOOTER_LINKS = [
   { label: '开源协议', href: `${REPO_URL}/blob/main/LICENSE` },
   {
     label: '部署文档',
-    href: `${REPO_URL}/blob/main/README_zh-CN.md#%E5%BF%AB%E9%80%9F%E4%BD%93%E9%AA%8C`,
+    href: `${REPO_URL}/blob/main/README_zh-CN.md#%E8%87%AA%E9%83%A8%E7%BD%B2%E6%8C%87%E5%8D%97`,
   },
   { label: '问题反馈', href: `${REPO_URL}/issues` },
 ] as const;
@@ -75,21 +75,21 @@ export default function App() {
             aria-labelledby="hero-heading"
             className="relative z-10 flex flex-1 flex-col items-center justify-center py-6 text-center"
           >
-            <div className="hero-glare-wrap animate-hero-1 max-w-[760px]">
+            <div className="hero-glare-wrap animate-hero-1 max-w-[680px]">
               <div aria-hidden="true" className="heading-1 hero-glare-bloom-soft">
-                你的下一个 AI 助手，
+                开源、可自部署的
                 <br />
-                何必是 AI 助手
+                Muse / Grok Bot
               </div>
               <h1 id="hero-heading" className="heading-1 hero-glare-text">
-                你的下一个 AI 助手，
+                开源、可自部署的
                 <br />
-                何必是 AI 助手
+                Muse / Grok Bot
               </h1>
             </div>
 
             <p className="title-2 hero-subtitle-glare animate-hero-2 mt-4 max-w-[680px] sm:mt-6">
-              午睡醒来点亮屏幕，除了公众号推送，总该有个朋友找你聊聊。
+              不再是像 ChatGPT 那样的一问一答：能在云端沙箱里操作浏览器与代码完成复杂任务，持续记住你的习惯与上下文，还能主动找你聊天。
             </p>
 
             <div className="animate-hero-3 mt-8 flex flex-col items-center gap-3 sm:mt-10">
@@ -107,7 +107,7 @@ export default function App() {
                 className="caption-2 text-white/85"
                 style={{ textShadow: '0 0 12px rgba(255, 255, 255, 0.36)' }}
               >
-                MIT 开源 · v1.0
+                MIT 开源 · 支持自部署
               </p>
             </div>
           </section>

@@ -15,7 +15,7 @@ const NAV_LINKS: readonly NavLinkItem[] = [
   { label: '开源仓库', href: REPO_URL, external: true },
   {
     label: '部署文档',
-    href: `${REPO_URL}/blob/main/README_zh-CN.md#%E5%BF%AB%E9%80%9F%E4%BD%93%E9%AA%8C`,
+    href: `${REPO_URL}/blob/main/README_zh-CN.md#%E8%87%AA%E9%83%A8%E7%BD%B2%E6%8C%87%E5%8D%97`,
     external: true,
   },
   { label: '问题反馈', href: `${REPO_URL}/issues`, external: true },
