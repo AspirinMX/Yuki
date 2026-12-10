@@ -37,7 +37,7 @@ func (r *CreditRepository) GetAccount(ctx context.Context, userID uuid.UUID) (cr
 		return credit.Account{}, err
 	}
 	return scanCreditAccount(r.db.Pool.QueryRow(ctx, `
-		SELECT u.username, u.email, a.status, a.frozen_reason, a.frozen_at, a.updated_at,
+		SELECT a.user_id, u.username, u.email, a.status, a.frozen_reason, a.frozen_at, a.updated_at,
 		       COALESCE((SELECT balance_after FROM credit_ledger_entries
 		           WHERE user_id = a.user_id ORDER BY id DESC LIMIT 1), 0),
 		       COALESCE((SELECT SUM(amount) FROM credit_holds
@@ -57,18 +57,19 @@ func (r *CreditRepository) ListAccounts(ctx context.Context, query string, limit
 	q := strings.TrimSpace(query)
 	where := `WHERE ($1 = '' OR u.username ILIKE '%' || $1 || '%' OR u.email ILIKE '%' || $1 || '%')`
 	var total int
-	if err := r.db.Pool.QueryRow(ctx, `SELECT count(*) FROM credit_accounts a JOIN users u ON u.id = a.user_id `+where, q).Scan(&total); err != nil {
+	if err := r.db.Pool.QueryRow(ctx, `SELECT count(*) FROM users u LEFT JOIN credit_accounts a ON a.user_id = u.id `+where, q).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT u.username, u.email, a.status, a.frozen_reason, a.frozen_at, a.updated_at,
+		SELECT u.id, u.username, u.email,
+		       COALESCE(a.status, 'active'), COALESCE(a.frozen_reason, ''), a.frozen_at, COALESCE(a.updated_at, u.updated_at),
 		       COALESCE((SELECT balance_after FROM credit_ledger_entries
-		           WHERE user_id = a.user_id ORDER BY id DESC LIMIT 1), 0),
+		           WHERE user_id = u.id ORDER BY id DESC LIMIT 1), 0),
 		       COALESCE((SELECT SUM(amount) FROM credit_holds
-		           WHERE user_id = a.user_id AND status = 'active' AND expires_at > now()), 0)
-		FROM credit_accounts a JOIN users u ON u.id = a.user_id
+		           WHERE user_id = u.id AND status = 'active' AND expires_at > now()), 0)
+		FROM users u LEFT JOIN credit_accounts a ON a.user_id = u.id
 		`+where+`
-		ORDER BY a.updated_at DESC LIMIT $2 OFFSET $3
+		ORDER BY COALESCE(a.updated_at, u.updated_at) DESC LIMIT $2 OFFSET $3
 	`, q, limit, offset)
 	if err != nil {
 		return nil, 0, err
@@ -405,7 +406,7 @@ func (r *CreditRepository) listCreditPrices(ctx context.Context, bookID uuid.UUI
 
 func scanCreditAccount(scanner rowScanner) (credit.Account, error) {
 	var a credit.Account
-	if err := scanner.Scan(&a.Username, &a.Email, &a.Status, &a.FrozenReason, &a.FrozenAt, &a.UpdatedAt,
+	if err := scanner.Scan(&a.UserID, &a.Username, &a.Email, &a.Status, &a.FrozenReason, &a.FrozenAt, &a.UpdatedAt,
 		&a.Balance, &a.Reserved); err != nil {
 		return credit.Account{}, err
 	}
