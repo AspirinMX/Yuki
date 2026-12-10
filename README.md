@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" alt="Yuki Logo" width="88" height="88" style="border-radius: 22px;" />
   <h1>Yuki</h1>
-  <p><strong>Your next AI assistant doesn't have to feel like an AI assistant.</strong></p>
-  <p>Wake up from an afternoon nap to a real friend checking in—not just another wall of newsletter notifications.</p>
+  <p><strong>An open-source, self-hostable Muse / Grok Bot.</strong></p>
+  <p>No longer one-question, one-answer like ChatGPT: it completes complex tasks in a cloud sandbox, remembers your context over time, and even reaches out to chat on its own.</p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
@@ -23,7 +23,7 @@
   </p>
 </div>
 
-**Yuki** is an open-source, self-hostable personal AI assistant. Unlike session-based chat products, each assistant is a long-lived contact rather than a chat you open: it keeps one continuous history, remembers your preferences and ongoing work, can start conversations on its own schedule, shares topics you follow, and uses tools, code execution, and schedules to act on your behalf. The key difference is initiative: the assistant does not wait for your next prompt.
+**Yuki** is an open-source, self-hostable **Muse / Grok Bot**. Rather than another request-and-reply chat window like ChatGPT, each assistant runs as a persistent personal agent: it can run shell commands, drive a real browser, execute code, and call custom MCP tools inside an isolated cloud sandbox to finish complex tasks; it continuously remembers your preferences, ongoing projects, and context; and with schedules and webhooks, it can proactively reach out to chat, share updates, and follow up when it matters.
 
 > [!NOTE]
 > The project is currently in an early stage of development and may contain a number of bugs. If you encounter any issues, please report them in issues, and I will do my best to fix them.

@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" alt="Yuki Logo" width="88" height="88" style="border-radius: 22px;" />
   <h1>Yuki</h1>
-  <p><strong>Dein nächster KI-Assistent muss sich nicht wie ein KI-Assistent anfühlen.</strong></p>
-  <p>Wach nach dem Mittagsschlaf auf und finde eine Nachricht von einem echten Freund – nicht nur die nächste Flut an Newsletter-Benachrichtigungen.</p>
+  <p><strong>Ein Open-Source-, selbst hostbarer Muse / Grok Bot.</strong></p>
+  <p>Kein bloßes Frage-und-Antwort-Spiel wie bei ChatGPT: Er erledigt komplexe Aufgaben in einer Cloud-Sandbox, merkt sich dauerhaft deinen Kontext und meldet sich sogar von selbst zum Chatten.</p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
@@ -23,7 +23,7 @@
   </p>
 </div>
 
-**Yuki** ist ein Open-Source-, selbst hostbarer persönlicher KI-Assistent. Anders als sitzungsbasierte Chat-Produkte ist jeder Assistent ein dauerhafter Kontakt statt nur ein Chatfenster: Er führt einen fortlaufenden Verlauf, merkt sich deine Vorlieben und laufenden Projekte, kann von sich aus Gespräche nach eigenem Zeitplan beginnen, teilt Themen, denen du folgst, und nutzt Werkzeuge, Code-Ausführung sowie geplante Aufgaben, um für dich aktiv zu werden. Der entscheidende Unterschied ist Eigeninitiative: Der Assistent wartet nicht auf deinen nächsten Prompt.
+**Yuki** ist ein Open-Source-, selbst hostbarer **Muse / Grok Bot**. Statt wie bei ChatGPT in einem kurzlebigen Frage-Antwort-Fenster stehen zu bleiben, läuft jeder Assistent als dauerhafter persönlicher Agent: Er führt Shell-Befehle aus, steuert einen echten Browser, startet Code und nutzt eigene MCP-Werkzeuge in einer isolierten Cloud-Sandbox für komplexe Aufgaben, merkt sich fortlaufend deine Vorlieben, laufenden Projekte und Zusammenhänge und kann sich über Zeitpläne und Webhooks auch eigenständig bei dir melden, Updates teilen und mit dir chatten.
 
 > [!NOTE]
 > Das Projekt befindet sich derzeit in einem frühen Entwicklungsstadium und kann noch verschiedene Fehler enthalten. Wenn du auf Probleme stößt, melde sie bitte in den Issues – ich gebe mein Bestes, sie zu beheben.

@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" alt="Yuki Logo" width="88" height="88" style="border-radius: 22px;" />
   <h1>Yuki</h1>
-  <p><strong>你需要的下一位 AI 助理，可以更像朋友。</strong></p>
-  <p>午睡醒來打開手機，除了平常的通知，還有朋友傳訊息來找你聊聊。</p>
+  <p><strong>開源、可自部署的 Muse / Grok Bot。</strong></p>
+  <p>不再是像 ChatGPT 那樣的一問一答：能在雲端沙箱裡完成複雜任務，持續記住你的習慣與上下文，還能主動找你聊天。</p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
@@ -23,7 +23,7 @@
   </p>
 </div>
 
-**Yuki** 是一款可自行部署的開源個人 AI 助理。每位助理都像一位長期聯絡的朋友。你們的對話一直延續，助理記得你的偏好和手邊正在做的事，也會主動跟你聊天，分享你感興趣的話題。助理還能呼叫工具、執行程式碼，以及設定定時提醒。
+**Yuki** 是一款開源、可自部署的 **Muse / Grok Bot**。它不再是像 ChatGPT 那樣停留在暫時對話框裡的一問一答，而是一位長期在線的個人 Agent：能幫你在隔離的雲端沙箱中執行 Shell、操作瀏覽器、執行程式碼並串接自訂 MCP 工具來完成複雜任務，能跨時間軸持續記住你的偏好、專案與上下文，還能透過排程任務與 Webhook 觸發，在合適的時候主動找你聊天、分享關注的話題並回報進度。
 
 > [!NOTE]
 > 專案仍在開發初期。遇到問題時，歡迎到 [Issues](https://github.com/AspirinMX/yuki/issues) 回報。

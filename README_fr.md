@@ -1,8 +1,8 @@
 <div align="center">
   <img src="assets/logo.svg" alt="Yuki Logo" width="88" height="88" style="border-radius: 22px;" />
   <h1>Yuki</h1>
-  <p><strong>Votre prochain assistant IA n'a pas à ressembler à un simple assistant IA.</strong></p>
-  <p>Réveillez-vous d'une sieste avec le message d'un vrai ami qui prend de vos nouvelles — et non un énième mur de notifications de newsletters.</p>
+  <p><strong>Un Muse / Grok Bot open source et auto-hébergeable.</strong></p>
+  <p>Fini le simple jeu de questions-réponses à la ChatGPT : il accomplit des tâches complexes dans un sandbox cloud, retient vos habitudes et votre contexte, et peut même venir vous parler de lui-même.</p>
   <p>
     <a href="README.md">English</a> ·
     <a href="README_zh-CN.md">简体中文</a> ·
@@ -23,7 +23,7 @@
   </p>
 </div>
 
-**Yuki** est un assistant IA personnel open source et auto-hébergeable. Contrairement aux outils de chat par sessions éphémères, chaque assistant est un contact durable plutôt qu'une simple fenêtre de discussion : il conserve un historique continu, mémorise vos préférences et vos travaux en cours, peut engager la conversation de sa propre initiative selon son calendrier, partage les sujets que vous suivez et utilise des outils, l'exécution de code ainsi que des tâches planifiées pour agir en votre nom. La différence clé réside dans l'initiative : l'assistant n'attend pas votre prochain prompt.
+**Yuki** est un **Muse / Grok Bot** open source et auto-hébergeable. Loin du simple échange question-réponse façon ChatGPT, chaque assistant fonctionne comme un agent personnel persistant : il peut exécuter des commandes shell, piloter un vrai navigateur, lancer du code et appeler vos outils MCP dans un sandbox cloud isolé pour mener à bien des tâches complexes ; il mémorise durablement vos préférences, vos projets et votre contexte ; et grâce aux tâches planifiées et aux webhooks, il peut aussi prendre l'initiative de venir discuter avec vous et vous tenir informé.
 
 > [!NOTE]
 > Le projet en est encore à un stade précoce de développement et peut contenir un certain nombre de bugs. Si vous rencontrez un problème, n'hésitez pas à le signaler dans les issues : je ferai de mon mieux pour le corriger.
