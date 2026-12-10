@@ -156,6 +156,9 @@ func (e *Engine) executeJournaledTool(ctx context.Context, scope ToolExecContext
 			},
 		}
 	}
+	if rec.ToolName == "send_message" && !scope.SuggestDesktopEntry && e.hasPendingSandboxActivity(ctx, scope.UserID, scope.RunID) {
+		scope.SuggestDesktopEntry = true
+	}
 	out := e.executeTool(ctx, scope, &rec, tool, goal, string(rec.Arguments), func() int { return index }, true)
 	rec.InspectAssets = append(assets, out.InspectAssets...)
 	// A cancelled Temporal/RPC context must not prevent writing the tool outcome.

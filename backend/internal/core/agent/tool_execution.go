@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/audit"
 	"github.com/AspirinMX/yuki/internal/core/domain"
@@ -250,6 +253,32 @@ func (e *Engine) executeTool(ctx context.Context, execCtx ToolExecContext, rec *
 	}
 
 	return execRes
+}
+
+func (e *Engine) hasPendingSandboxActivity(ctx context.Context, userID, runID uuid.UUID) bool {
+	if e.store == nil || runID == uuid.Nil {
+		return false
+	}
+	trace, err := e.store.GetRunTrace(ctx, userID, runID)
+	if err != nil {
+		return false
+	}
+	return hasPendingSandboxToolCalls(trace.ToolCalls)
+}
+
+func hasPendingSandboxToolCalls(calls []ToolCallRecord) bool {
+	pending := false
+	for _, tc := range calls {
+		if tc.Status != "succeeded" {
+			continue
+		}
+		if strings.HasPrefix(tc.ToolName, "sandbox_") {
+			pending = true
+		} else if tc.ToolName == "send_message" {
+			pending = false
+		}
+	}
+	return pending
 }
 
 func toolErrorJSON(err error) string {

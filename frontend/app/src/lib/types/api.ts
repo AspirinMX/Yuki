@@ -98,7 +98,7 @@ export interface ToolConfig {
 }
 
 export interface MessagePart {
-  type: 'text' | 'image' | 'file' | 'audio' | 'web_sources' | 'context_boundary';
+  type: 'text' | 'image' | 'file' | 'audio' | 'web_sources' | 'desktop_entry' | 'context_boundary';
   text?: string;
   asset_id?: string;
   mime_type?: string;

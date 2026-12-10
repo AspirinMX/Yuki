@@ -99,6 +99,8 @@ func (e *Engine) runStreamAndTools(
 		callOrder      []string
 		outcomes       = make(map[string]toolOutcome)
 		runCallCounter atomic.Int64
+		desktopPending = e.hasPendingSandboxActivity(ctx, userID, runID)
+		desktopClaimed atomic.Bool
 	)
 	runCallCounter.Store(int64(priorToolCalls))
 
@@ -137,7 +139,11 @@ func (e *Engine) runStreamAndTools(
 				StartedAt:      started,
 			}
 
-			execRes := e.executeTool(ctx, toolScope(assembled, runID, stepNo, tcID), &rec, toolMap[call.Name], recentGoal, call.Arguments, func() int {
+			scope := toolScope(assembled, runID, stepNo, tcID)
+			if call.Name == "send_message" && desktopPending && desktopClaimed.CompareAndSwap(false, true) {
+				scope.SuggestDesktopEntry = true
+			}
+			execRes := e.executeTool(ctx, scope, &rec, toolMap[call.Name], recentGoal, call.Arguments, func() int {
 				return int(runCallCounter.Add(1) - 1)
 			}, false)
 

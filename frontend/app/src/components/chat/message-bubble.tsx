@@ -449,9 +449,24 @@ interface WebSourceItem {
   url?: string;
 }
 
+interface DesktopEntryItem {
+  label?: string;
+}
+
 function parseWebSources(part: MessagePart): WebSourceItem[] {
   if (!Array.isArray(part.data)) return [];
   return (part.data as WebSourceItem[]).filter((s) => Boolean(s?.url));
+}
+
+function parseDesktopEntry(parts: MessagePart[] | undefined): DesktopEntryItem | null {
+  const part = (parts ?? []).find((p) => p.type === 'desktop_entry');
+  if (!part) return null;
+  if (part.data && typeof part.data === 'object' && !Array.isArray(part.data)) {
+    const rawLabel = (part.data as { label?: unknown }).label;
+    const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+    return { label: label || undefined };
+  }
+  return {};
 }
 
 interface MessageBubbleProps {
@@ -468,6 +483,7 @@ interface MessageBubbleProps {
   onQuickReply?: (message: Message) => void;
   onJumpToQuote?: (seq: number) => void;
   onOpenActions?: (message: Message) => void;
+  onOpenDesktop?: (assistantId: string) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -485,6 +501,7 @@ export const MessageBubble = memo(function MessageBubble({
   onQuickReply,
   onJumpToQuote,
   onOpenActions,
+  onOpenDesktop,
   onNotify,
 }: MessageBubbleProps) {
   const { t } = useAppTranslation();
@@ -570,6 +587,7 @@ export const MessageBubble = memo(function MessageBubble({
   const webSources = (message.parts ?? [])
     .filter((p) => p.type === 'web_sources')
     .flatMap(parseWebSources);
+  const desktopEntry = !isMine ? parseDesktopEntry(message.parts) : null;
 
   const textBody = message.content_text?.trim() ?? '';
   const hasImages = imageParts.length > 0;
@@ -788,8 +806,37 @@ export const MessageBubble = memo(function MessageBubble({
               </JellyPressable>
             </View>
 
-            {webSources.length > 0 ? (
+            {desktopEntry || webSources.length > 0 ? (
               <View style={styles.sourcesWrap}>
+                {desktopEntry && onOpenDesktop ? (
+                  <JellyPressable
+                    onPress={() => onOpenDesktop(message.assistant_id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={desktopEntry.label || t('chat.openDesktop')}
+                  >
+                    <View
+                      style={[
+                        styles.sourceChip,
+                        styles.desktopChip,
+                        { backgroundColor: palette.accentSoft },
+                      ]}
+                    >
+                      <AppIcon name="desktop" size={13} color={palette.accent} />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.sourceText,
+                          styles.desktopChipText,
+                          { color: palette.accent },
+                        ]}
+                      >
+                        {desktopEntry.label || t('chat.openDesktop')}
+                      </Text>
+                      <AppIcon name="chevron-right" size={12} color={palette.accent} />
+                    </View>
+                  </JellyPressable>
+                ) : null}
+
                 {webSources.slice(0, 4).map((src, idx) => (
                   <JellyPressable
                     key={`${src.url}-${idx}`}
@@ -983,6 +1030,13 @@ const styles = StyleSheet.create({
   sourceText: {
     fontSize: 12,
     flexShrink: 1,
+  },
+  desktopChip: {
+    gap: 5,
+    paddingHorizontal: 11,
+  },
+  desktopChipText: {
+    fontWeight: '600',
   },
   boundaryRow: {
     alignItems: 'center',

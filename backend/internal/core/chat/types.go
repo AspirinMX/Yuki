@@ -132,7 +132,7 @@ type AssistantTemplate struct {
 
 // MessagePart represents one typed block inside an atomic timeline message bubble.
 type MessagePart struct {
-	Type     string          `json:"type"` // text | image | file | audio | web_sources | context_boundary
+	Type     string          `json:"type"` // text | image | file | audio | web_sources | desktop_entry | context_boundary
 	Text     string          `json:"text,omitempty"`
 	AssetID  *uuid.UUID      `json:"asset_id,omitempty"`
 	MimeType string          `json:"mime_type,omitempty"`

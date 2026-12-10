@@ -71,6 +71,14 @@ func (t *SendMessageTool) Spec() agent.ToolSpec {
 						"required": ["url"],
 						"additionalProperties": false
 					}
+				},
+				"show_desktop": {
+					"type": "boolean",
+					"description": "Optional. Set true to display a clickable Cloud Desktop entry chip below this bubble so the user can jump straight into the assistant's desktop sandbox."
+				},
+				"desktop_label": {
+					"type": "string",
+					"description": "Optional short label for the Cloud Desktop entry chip (e.g. '打开云桌面', '查看浏览器')."
 				}
 			},
 			"required": ["content"],
@@ -88,6 +96,8 @@ func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 			Title string `json:"title"`
 			URL   string `json:"url"`
 		} `json:"web_sources"`
+		ShowDesktop  *bool  `json:"show_desktop"`
+		DesktopLabel string `json:"desktop_label"`
 	}
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return agent.ToolResult{IsError: true, Output: fmt.Sprintf(`{"error":"invalid arguments: %v"}`, err)}, nil
@@ -151,6 +161,24 @@ func (t *SendMessageTool) Execute(ctx context.Context, execCtx agent.ToolExecCon
 					Data: rawSources,
 				})
 			}
+		}
+	}
+
+	attachDesktop := (args.ShowDesktop != nil && *args.ShowDesktop) ||
+		(args.ShowDesktop == nil && execCtx.SuggestDesktopEntry)
+	if attachDesktop {
+		label := strings.TrimSpace(args.DesktopLabel)
+		if runes := []rune(label); len(runes) > 32 {
+			label = string(runes[:32])
+		}
+		payload := struct {
+			Label string `json:"label,omitempty"`
+		}{Label: label}
+		if rawDesktop, err := json.Marshal(payload); err == nil {
+			parts = append(parts, chat.MessagePart{
+				Type: "desktop_entry",
+				Data: rawDesktop,
+			})
 		}
 	}
 

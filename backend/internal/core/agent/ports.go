@@ -193,14 +193,15 @@ type AuditRecorder interface {
 
 // ToolExecContext carries execution scope into every tool handler.
 type ToolExecContext struct {
-	UserID      uuid.UUID
-	AssistantID uuid.UUID
-	RunID       uuid.UUID
-	Epoch       int
-	StepNo      int
-	ToolCallID  uuid.UUID
-	Assistant   chat.Assistant
-	Program     *codeexec.Program // Set solely when dispatching a top-level run_code call.
+	UserID              uuid.UUID
+	AssistantID         uuid.UUID
+	RunID               uuid.UUID
+	Epoch               int
+	StepNo              int
+	ToolCallID          uuid.UUID
+	Assistant           chat.Assistant
+	Program             *codeexec.Program // Set solely when dispatching a top-level run_code call.
+	SuggestDesktopEntry bool              // True when sandbox_* tools succeeded since the last send_message in this run.
 }
 
 // InspectAssetRef queues an uploaded image asset_id returned by media_inspect

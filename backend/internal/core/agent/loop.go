@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/AspirinMX/yuki/internal/core/chat"
 	"github.com/AspirinMX/yuki/internal/core/domain"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
@@ -334,7 +335,14 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 			if !sent {
 				if text := strings.TrimSpace(extractAssistantText(execRes.Response.OutputItems)); text != "" {
 					rID := in.RunID
-					if _, msgErr := e.chat.CreateAssistantMessage(ctx, in.UserID, in.AssistantID, &rID, nil, text, nil, nil); msgErr != nil {
+					var parts []chat.MessagePart
+					if hasPendingSandboxToolCalls(trace.ToolCalls) {
+						parts = []chat.MessagePart{
+							{Type: "text", Text: text},
+							{Type: "desktop_entry", Data: json.RawMessage(`{}`)},
+						}
+					}
+					if _, msgErr := e.chat.CreateAssistantMessage(ctx, in.UserID, in.AssistantID, &rID, nil, text, parts, nil); msgErr != nil {
 						return StepResult{}, fmt.Errorf("fallback final answer: %w", msgErr)
 					}
 				}
