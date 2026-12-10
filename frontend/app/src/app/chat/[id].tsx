@@ -21,8 +21,12 @@ import Animated, {
   FadeIn,
   FadeOut,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassComposer, type PendingAttachment } from '@/components/chat/glass-composer';
@@ -31,7 +35,6 @@ import { GlassModal } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
 import { JellyPressable } from '@/components/glass/jelly-pressable';
 import { LiquidGlassSurface } from '@/components/glass/liquid-glass-surface';
-import { LiveIsland } from '@/components/glass/live-island';
 import { AppIcon } from '@/components/ui/app-icon';
 import { AppText as Text, AppTextInput } from '@/components/ui/app-text';
 import { AvatarBadge } from '@/components/ui/avatar-badge';
@@ -637,21 +640,52 @@ export default function ChatScreen() {
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
   const liveLabel = formatAssistantLiveStatus(assistant?.status, activeRun?.toolName, t);
-  const islandVisible = Boolean(liveLabel) || wsState === 'reconnecting';
-  const islandText = liveLabel || t('chat.reconnecting');
-  const islandTone = liveLabel ? 'accent' : 'warning';
+  const canStopRun = Boolean(activeRun?.runId);
+  const reducedMotion = useReducedMotion();
+  const statusPulse = useSharedValue(1);
+  const showStatusPulse = Boolean(liveLabel) || wsState === 'reconnecting';
+
+  useEffect(() => {
+    if (!showStatusPulse || reducedMotion) {
+      statusPulse.set(1);
+      return;
+    }
+    statusPulse.set(
+      withRepeat(
+        withSequence(withTiming(0.38, { duration: 750 }), withTiming(1, { duration: 750 })),
+        -1,
+        false,
+      ),
+    );
+  }, [showStatusPulse, reducedMotion, statusPulse]);
+
+  const statusDotStyle = useAnimatedStyle(() => ({
+    opacity: statusPulse.value,
+    transform: [{ scale: 0.85 + statusPulse.value * 0.2 }],
+  }));
+
   const headerSubtitle =
     wsState === 'reconnecting'
       ? t('chat.reconnecting')
-      : wsState === 'disconnected'
-        ? t('chat.offline')
-        : t('chat.online');
+      : liveLabel
+        ? liveLabel
+        : wsState === 'disconnected'
+          ? t('chat.offline')
+          : t('chat.online');
+  const headerSubtitleColor =
+    wsState === 'reconnecting'
+      ? palette.warning
+      : liveLabel
+        ? palette.accent
+        : wsState === 'connected'
+          ? palette.textSecondary
+          : palette.textTertiary;
 
   const topHeaderHeight = insets.top + 68;
 
   const overlay = (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      {/* 顶部悬浮导航岛 + 灵动状态岛 */}
+      {/* 顶部悬浮导航岛 */}
       <View
         pointerEvents="box-none"
         style={[styles.topOverlay, { paddingTop: insets.top + 8 }]}
@@ -668,52 +702,80 @@ export default function ChatScreen() {
             </LiquidGlassSurface>
           </JellyPressable>
 
-          <JellyPressable
-            onPress={() => {
-              if (assistantId) {
-                router.push({ pathname: '/assistant/[id]', params: { id: assistantId } });
-              }
-            }}
-            style={styles.centerPillWrap}
-          >
+          <View style={styles.centerPillWrap}>
             <LiquidGlassSurface
               variant="island"
               radius={Radii.pill}
               floating
               interactive
-              contentStyle={styles.centerPillInner}
+              contentStyle={[
+                styles.centerPillInner,
+                canStopRun ? styles.centerPillInnerWithStop : null,
+              ]}
             >
-              <AvatarBadge
-                name={assistant?.name ?? t('chat.assistant')}
-                seed={assistantId}
-                assetId={assistant?.avatar_asset_id}
-                size={32}
-                online={Boolean(liveLabel)}
-                dotColor={palette.accent}
-              />
-              <View style={styles.titleMeta}>
-                <Text numberOfLines={1} style={[styles.navName, { color: palette.text }]}>
-                  {assistant?.name ?? t('chat.conversation')}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.navSub,
-                    {
-                      color:
-                        wsState === 'connected'
-                          ? palette.textSecondary
-                          : wsState === 'reconnecting'
-                            ? palette.warning
-                            : palette.textTertiary,
-                    },
-                  ]}
+              <JellyPressable
+                onPress={() => {
+                  if (assistantId) {
+                    router.push({ pathname: '/assistant/[id]', params: { id: assistantId } });
+                  }
+                }}
+                style={styles.centerPillMain}
+              >
+                <AvatarBadge
+                  name={assistant?.name ?? t('chat.assistant')}
+                  seed={assistantId}
+                  assetId={assistant?.avatar_asset_id}
+                  size={32}
+                  online={Boolean(liveLabel)}
+                  dotColor={palette.accent}
+                />
+                <View style={styles.titleMeta}>
+                  <Text numberOfLines={1} style={[styles.navName, { color: palette.text }]}>
+                    {assistant?.name ?? t('chat.conversation')}
+                  </Text>
+                  <View style={styles.navSubRow}>
+                    {showStatusPulse ? (
+                      <Animated.View
+                        style={[
+                          styles.navStatusDot,
+                          { backgroundColor: headerSubtitleColor },
+                          statusDotStyle,
+                        ]}
+                      />
+                    ) : null}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.navSub,
+                        liveLabel ? styles.navSubActive : null,
+                        { color: headerSubtitleColor },
+                      ]}
+                    >
+                      {headerSubtitle}
+                    </Text>
+                  </View>
+                </View>
+              </JellyPressable>
+
+              {canStopRun ? (
+                <JellyPressable
+                  compact
+                  disabled={stopping}
+                  haptic="medium"
+                  onPress={() => void handleStop()}
+                  accessibilityLabel={t('chat.stop')}
                 >
-                  {headerSubtitle}
-                </Text>
-              </View>
+                  <View style={[styles.headerStopBtn, { backgroundColor: palette.dangerSoft }]}>
+                    {stopping ? (
+                      <ActivityIndicator size="small" color={palette.danger} />
+                    ) : (
+                      <AppIcon name="stop" size={14} color={palette.danger} />
+                    )}
+                  </View>
+                </JellyPressable>
+              ) : null}
             </LiquidGlassSurface>
-          </JellyPressable>
+          </View>
 
           <View style={styles.rightActions}>
             <JellyPressable
@@ -814,15 +876,6 @@ export default function ChatScreen() {
             </LiquidGlassSurface>
           </View>
         ) : null}
-
-        <LiveIsland
-          visible={islandVisible}
-          label={islandText}
-          tone={islandTone}
-          canStop={Boolean(activeRun?.runId)}
-          stopping={stopping}
-          onStop={() => void handleStop()}
-        />
 
         {toastText ? (
           <View style={styles.toastWrap} pointerEvents="none">
@@ -1180,21 +1233,54 @@ const styles = StyleSheet.create({
   centerPillInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     paddingLeft: 6,
     paddingRight: 14,
     paddingVertical: 6,
   },
+  centerPillInnerWithStop: {
+    paddingRight: 7,
+  },
+  centerPillMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minWidth: 0,
+  },
   titleMeta: {
     flex: 1,
+    minWidth: 0,
   },
   navName: {
     fontSize: 15,
     fontWeight: '700',
   },
+  navSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minWidth: 0,
+  },
+  navStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   navSub: {
+    flexShrink: 1,
     fontSize: 11.5,
     fontWeight: '500',
+  },
+  navSubActive: {
+    fontWeight: '600',
+  },
+  headerStopBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   toastWrap: {
     alignItems: 'center',
