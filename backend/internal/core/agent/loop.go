@@ -228,7 +228,7 @@ func (e *Engine) ExecuteStep(ctx context.Context, in StepInput, onHeartbeat func
 	if plan == nil && len(in.Inbox.DueSchedules) > 0 {
 		due := make([]DueScheduleEvent, 0, len(in.Inbox.DueSchedules))
 		for _, event := range in.Inbox.DueSchedules {
-			if event.ScheduleID != uuid.Nil {
+			if event.Kind != ScheduleKindWebhook && event.ScheduleID != uuid.Nil {
 				err := e.chat.MarkScheduleTriggered(ctx, event.ScheduleID)
 				if errors.Is(err, domain.ErrNotFound) {
 					continue

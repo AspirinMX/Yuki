@@ -34,6 +34,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/webhook"
 	"github.com/AspirinMX/yuki/internal/delivery/desktopgateway"
 	"github.com/AspirinMX/yuki/internal/delivery/httpapi"
 	"github.com/AspirinMX/yuki/internal/delivery/ws"
@@ -145,6 +146,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 	auditRepo := postgres.NewAuditRepository(db)
 	riskRepo := postgres.NewRiskRepository(db)
 	creditRepo := postgres.NewCreditRepository(db)
+	webhookRepo := postgres.NewWebhookRepository(db)
 
 	// Core services
 	auditSvc := audit.NewService(auditRepo, rfs)
@@ -196,6 +198,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 
 	coreSvc := core.NewService(coreRepo, rdb)
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
+	webhookSvc := webhook.NewService(webhookRepo, dispatcher, cfg.EncryptionKey)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
 		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
@@ -312,6 +315,7 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Providers:      providerSvc,
 		Media:          mediaSvc,
 		MCP:            mcpSvc,
+		Webhooks:       webhookSvc,
 		Dispatcher:     dispatcher,
 		RateLimiter:    rdb,
 		WSHandler:      wsHub.HandleWS,

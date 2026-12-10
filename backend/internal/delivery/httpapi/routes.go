@@ -16,6 +16,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/core/memory/episodic"
 	"github.com/AspirinMX/yuki/internal/core/provider"
 	"github.com/AspirinMX/yuki/internal/core/risk"
+	"github.com/AspirinMX/yuki/internal/core/webhook"
 )
 
 // RoutesDeps holds all domain services and optional handlers mounted onto /api/v1.
@@ -32,6 +33,7 @@ type RoutesDeps struct {
 	Providers      *provider.Service
 	Media          *media.Service
 	MCP            *agent.MCPService
+	Webhooks       *webhook.Service
 	Dispatcher     chat.LoopDispatcher
 	RateLimiter    RateLimitStore
 	WSHandler      gin.HandlerFunc
@@ -58,6 +60,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	adm := &adminHandler{accounts: deps.Accounts, chat: deps.Chat, engine: deps.Agent, audit: deps.Audit}
 	arh := &auditRiskHandler{audit: deps.Audit, risk: deps.Risk}
 	prh := &providerHandler{svc: deps.Providers, audit: deps.Audit}
+	whh := &webhookHandler{svc: deps.Webhooks, audit: deps.Audit, rl: rl}
 
 	// Public end-user auth endpoints
 	authGroup := v1.Group("/auth")
@@ -92,6 +95,18 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 	if deps.DesktopGateway != nil {
 		v1.GET("/desktop/:ticket", deps.DesktopGateway)
 		v1.GET("/desktop/:ticket/*path", deps.DesktopGateway)
+	}
+
+	// Public inbound webhook endpoint (schema-less, token-addressed, IP + per-token rate limited).
+	if deps.Webhooks != nil {
+		whIn := v1.Group("/webhooks/in")
+		whIn.Use(rl.LimitByIP("webhook_in_ip", 120, time.Minute))
+		{
+			whIn.POST("/:token", whh.inbound)
+			whIn.PUT("/:token", whh.inbound)
+			whIn.PATCH("/:token", whh.inbound)
+			whIn.GET("/:token", whh.inbound)
+		}
 	}
 
 	// Authenticated User routes
@@ -188,6 +203,15 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		authed.PATCH("/schedules/:schedule_id", ch.updateSchedule)
 		authed.DELETE("/schedules/:schedule_id", ch.deleteSchedule)
 
+		// Per-assistant inbound webhooks
+		if deps.Webhooks != nil {
+			activeAssistant.GET("/webhooks", whh.listByAssistant)
+			activeAssistant.POST("/webhooks", whh.create)
+			authed.PATCH("/webhooks/:webhook_id", whh.update)
+			authed.POST("/webhooks/:webhook_id/rotate", whh.rotate)
+			authed.DELETE("/webhooks/:webhook_id", whh.delete)
+		}
+
 		// RustFS Media upload / presign / download
 		if deps.Media != nil {
 			authed.POST("/media/uploads/init", rl.LimitByUser("media_upload_init", 20, time.Minute), mh.initUpload)
@@ -226,6 +250,11 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 		adminGroup.GET("/overview", adm.overview)
 		if deps.Desktop != nil {
 			adminGroup.GET("/desktops", dadh.list)
+		}
+		if deps.Webhooks != nil {
+			adminGroup.GET("/webhooks", whh.adminList)
+			adminGroup.PATCH("/webhooks/:id", whh.adminUpdate)
+			adminGroup.DELETE("/webhooks/:id", whh.adminDelete)
 		}
 
 		if deps.Credit != nil {

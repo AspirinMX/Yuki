@@ -265,7 +265,18 @@ func AssistantLoopWorkflow(ctx workflow.Context, in LoopWorkflowInput) error {
 
 			triggerType := "user_message"
 			if len(inbox.DueSchedules) > 0 && len(inbox.NewUserMsgSeqs) == 0 {
-				triggerType = "schedule"
+				allWebhooks := true
+				for _, ds := range inbox.DueSchedules {
+					if ds.Kind != agent.ScheduleKindWebhook {
+						allWebhooks = false
+						break
+					}
+				}
+				if allWebhooks {
+					triggerType = "webhook"
+				} else {
+					triggerType = "schedule"
+				}
 			}
 
 			var run agent.Run

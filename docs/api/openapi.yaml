@@ -411,6 +411,46 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Soft-delete a proactive schedule and pause its Temporal schedule
       responses: { "204": { description: Deleted } }
+  /api/v1/assistants/{id}/webhooks:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List inbound webhooks configured for an assistant (includes owner token and inbound path)
+      responses: { "200": { description: Webhook list } }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a new inbound webhook for an assistant (multiple webhooks supported per assistant)
+      responses: { "201": { description: Created webhook with generated token and inbound path } }
+  /api/v1/webhooks/{webhook_id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update an owned inbound webhook name, handling hint, or enabled status
+      responses: { "200": { description: Updated webhook } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Soft-delete an owned inbound webhook
+      responses: { "204": { description: Deleted } }
+  /api/v1/webhooks/{webhook_id}/rotate:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Rotate an owned inbound webhook token immediately invalidating the previous URL
+      responses: { "200": { description: Updated webhook with new token } }
+  /api/v1/webhooks/in/{token}:
+    post:
+      summary: Public schema-less inbound webhook trigger forwarding arbitrary payload directly to the assistant agent
+      responses:
+        "202": { description: Event accepted and dispatched to assistant agent loop }
+        "403": { description: Webhook disabled by user or suspended by administrator }
+        "404": { description: Webhook token not found }
+        "429": { description: Rate limit exceeded }
+    put:
+      summary: Public schema-less inbound webhook trigger (PUT)
+      responses: { "202": { description: Event accepted } }
+    patch:
+      summary: Public schema-less inbound webhook trigger (PATCH)
+      responses: { "202": { description: Event accepted } }
+    get:
+      summary: Public schema-less inbound webhook trigger (GET query params)
+      responses: { "202": { description: Event accepted } }
   /api/v1/media/uploads/init:
     post:
       security: [{ bearerAuth: [] }]
@@ -802,6 +842,20 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: List E2B desktop lifecycle state for the admin console (admin)
       responses: { "200": { description: Desktop inventory with user/assistant display names } }
+  /api/v1/admin/webhooks:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List all assistant inbound webhooks across users with masked token prefixes (admin)
+      responses: { "200": { description: Paginated webhook inventory } }
+  /api/v1/admin/webhooks/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Suspend or restore an inbound webhook from the admin console (admin)
+      responses: { "200": { description: Updated webhook record } }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Soft-delete an inbound webhook from the admin console (admin)
+      responses: { "204": { description: Deleted } }
   # ===== Admin audit queries and risk policy dispatch =====
   /api/v1/admin/audit-logs:
     get:
