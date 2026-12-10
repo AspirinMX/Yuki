@@ -214,11 +214,12 @@ func (d *Dispatcher) EnsureDeactivationSchedule(ctx context.Context) error {
 // driving periodic WeChat-friend spontaneous chat & NewsNow interest share scans.
 func (d *Dispatcher) EnsureProactiveTickSchedule(ctx context.Context, interval time.Duration) error {
 	if interval <= 0 {
-		interval = 10 * time.Minute
+		interval = 5 * time.Minute
 	}
+	jitter := min(time.Minute, interval/5)
 	// The scan interval is configuration-driven. Replace an existing schedule so
 	// changing PROACTIVE_SCAN_INTERVAL takes effect on the next worker restart.
-	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, 2*time.Minute, true)
+	return d.ensurePeriodicSchedule(ctx, agent.ProactiveTickScheduleID, "proactive-tick", agent.ProactiveTickWorkflowName, interval, jitter, true)
 }
 
 func (d *Dispatcher) EnsureDesktopSweepSchedule(ctx context.Context) error {

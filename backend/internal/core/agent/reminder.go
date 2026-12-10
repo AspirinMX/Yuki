@@ -133,8 +133,9 @@ func (e *Engine) BuildStepReminder(
 		if len(proactiveChats) > 0 {
 			triggerKinds = append(triggerKinds, ScheduleKindProactiveChat)
 			sections = append(sections, "[Spontaneous Friend Check-in]\n"+
-				"This is a casual random moment to drop the user a message like a WeChat friend if it feels natural based on your conversation history. "+
-				"Send 1-2 short, relaxed bubbles via send_message, or stay completely silent if nothing feels natural right now.")
+				"Take the initiative to message the user like a close WeChat friend. "+
+				"Follow up on something from your recent conversation, share a quick thought/observation fitting your persona and the time of day, or casually check in. "+
+				"Send 1-2 short, lively bubbles via send_message (skip silently only if reaching out right now would clearly feel awkward or repetitive).")
 		}
 
 		// Interest-based NewsNow share: provide pre-fetched deduplicated headlines, zero Tavily calls.
@@ -143,7 +144,7 @@ func (e *Engine) BuildStepReminder(
 			var sb strings.Builder
 			sb.WriteString("[Interesting News to Share]\n")
 			sb.WriteString("Below are fresh trending items matching the user's chosen interests (already fetched from our shared NewsNow feed — do NOT call web_search). ")
-			sb.WriteString("Pick at most ONE item you think they'd genuinely enjoy, share it casually like a WeChat friend in 1-2 short bubbles via send_message (passing the link in web_sources), or finish silently if nothing looks interesting.\n")
+			sb.WriteString("Pick ONE item you think they'd enjoy and casually share it with a short personal reaction in 1-2 bubbles via send_message (passing the link in web_sources). Skip silently only if every item is clearly irrelevant.\n")
 			for _, ds := range proactiveNews {
 				if strings.TrimSpace(ds.PromptPayload) != "" {
 					sb.WriteString(strings.TrimSpace(ds.PromptPayload))
