@@ -43,6 +43,21 @@ func (h *creditHandler) getAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, acct)
 }
 
+func (h *creditHandler) getSummary(c *gin.Context) {
+	claims := mustClaims(c)
+	summary, err := h.svc.MonthlySummary(
+		c.Request.Context(),
+		claims.UserID,
+		strings.TrimSpace(c.Query("month")),
+		queryInt(c, "tz_offset", 0),
+	)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, summary)
+}
+
 func (h *creditHandler) listUsage(c *gin.Context) {
 	claims := mustClaims(c)
 	items, err := h.svc.ListUsage(c.Request.Context(), claims.UserID, queryInt(c, "limit", 50), queryInt(c, "offset", 0))
@@ -55,7 +70,15 @@ func (h *creditHandler) listUsage(c *gin.Context) {
 
 func (h *creditHandler) listLedger(c *gin.Context) {
 	claims := mustClaims(c)
-	items, err := h.svc.ListLedger(c.Request.Context(), claims.UserID, queryInt(c, "limit", 50), queryInt(c, "offset", 0))
+	items, err := h.svc.ListLedgerFiltered(
+		c.Request.Context(),
+		claims.UserID,
+		strings.TrimSpace(c.Query("month")),
+		queryInt(c, "tz_offset", 0),
+		strings.TrimSpace(c.Query("category")),
+		queryInt(c, "limit", 50),
+		queryInt(c, "offset", 0),
+	)
 	if err != nil {
 		writeError(c, err)
 		return

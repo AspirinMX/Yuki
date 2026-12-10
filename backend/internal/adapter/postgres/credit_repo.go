@@ -87,6 +87,10 @@ func (r *CreditRepository) ListAccounts(ctx context.Context, query string, limit
 }
 
 func (r *CreditRepository) ListLedger(ctx context.Context, userID uuid.UUID, limit, offset int) ([]credit.LedgerEntry, error) {
+	return r.ListLedgerFiltered(ctx, userID, credit.LedgerFilter{}, limit, offset)
+}
+
+func (r *CreditRepository) ListLedgerFiltered(ctx context.Context, userID uuid.UUID, filter credit.LedgerFilter, limit, offset int) ([]credit.LedgerEntry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
@@ -94,10 +98,31 @@ func (r *CreditRepository) ListLedger(ctx context.Context, userID uuid.UUID, lim
 		offset = 0
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, delta_usd_micros, balance_after_usd_micros, kind, reason, actor_id,
-		       reference_type, reference_id, reverses_entry_id, idempotency_key, created_at
-		FROM credit_ledger_entries WHERE user_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3
-	`, userID, limit, offset)
+		SELECT e.id, e.user_id, e.delta_usd_micros, e.balance_after_usd_micros, e.kind, e.reason, e.actor_id,
+		       e.reference_type, e.reference_id, e.reverses_entry_id, e.idempotency_key, e.created_at,
+		       u.assistant_id, COALESCE(a.name, ''), COALESCE(u.source_type, ''), COALESCE(u.product_key, ''), COALESCE(u.lines, '[]'::jsonb)
+		FROM credit_ledger_entries e
+		LEFT JOIN LATERAL (
+			SELECT assistant_id, source_type, product_key, lines
+			FROM credit_usage_events
+			WHERE ledger_entry_id = e.id
+			ORDER BY created_at DESC
+			LIMIT 1
+		) u ON true
+		LEFT JOIN assistants a ON a.id = u.assistant_id
+		WHERE e.user_id = $1
+		  AND ($2::timestamptz IS NULL OR e.created_at >= $2)
+		  AND ($3::timestamptz IS NULL OR e.created_at < $3)
+		  AND (
+			$4 = ''
+			OR ($4 = 'llm' AND u.source_type = 'llm')
+			OR ($4 = 'sandbox' AND u.source_type = 'sandbox')
+			OR ($4 = 'search' AND u.source_type = 'search')
+			OR ($4 = 'adjustment' AND e.kind IN ('grant', 'adjustment', 'reversal'))
+		  )
+		ORDER BY e.id DESC
+		LIMIT $5 OFFSET $6
+	`, userID, filter.From, filter.To, filter.Category, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -105,11 +130,86 @@ func (r *CreditRepository) ListLedger(ctx context.Context, userID uuid.UUID, lim
 	out := make([]credit.LedgerEntry, 0)
 	for rows.Next() {
 		var e credit.LedgerEntry
-		if err := rows.Scan(&e.ID, &e.UserID, &e.DeltaUSDMicros, &e.BalanceAfterUSDMicros, &e.Kind, &e.Reason, &e.ActorID,
-			&e.ReferenceType, &e.ReferenceID, &e.ReversesEntryID, &e.IdempotencyKey, &e.CreatedAt); err != nil {
+		var rawLines []byte
+		if err := rows.Scan(
+			&e.ID, &e.UserID, &e.DeltaUSDMicros, &e.BalanceAfterUSDMicros, &e.Kind, &e.Reason, &e.ActorID,
+			&e.ReferenceType, &e.ReferenceID, &e.ReversesEntryID, &e.IdempotencyKey, &e.CreatedAt,
+			&e.AssistantID, &e.AssistantName, &e.SourceType, &e.ProductKey, &rawLines,
+		); err != nil {
 			return nil, err
 		}
+		if len(rawLines) > 2 {
+			var lines []credit.UsageLine
+			if err := json.Unmarshal(rawLines, &lines); err == nil && len(lines) > 0 {
+				e.UsageLines = lines
+			}
+		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+func (r *CreditRepository) ListDailyUsage(ctx context.Context, userID uuid.UUID, fromUTC, toUTC time.Time, tzOffsetMinutes int) ([]credit.DailyUsageBucket, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		WITH filtered AS (
+			SELECT occurred_at, actual_usd_micros, lines
+			FROM credit_usage_events
+			WHERE user_id = $1
+			  AND status <> 'void'
+			  AND occurred_at >= $2
+			  AND occurred_at < $3
+		),
+		daily_spend AS (
+			SELECT
+				to_char((occurred_at + ($4::int * interval '1 minute')) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+				COALESCE(SUM(actual_usd_micros), 0)::bigint AS spend_usd_micros
+			FROM filtered
+			GROUP BY 1
+		),
+		daily_meters AS (
+			SELECT
+				to_char((f.occurred_at + ($4::int * interval '1 minute')) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+				COALESCE(SUM(CASE WHEN l->>'meter' = 'input_tokens' THEN (l->>'quantity')::bigint ELSE 0 END), 0)::bigint AS input_tokens,
+				COALESCE(SUM(CASE WHEN l->>'meter' = 'cached_input_tokens' THEN (l->>'quantity')::bigint ELSE 0 END), 0)::bigint AS cached_input_tokens,
+				COALESCE(SUM(CASE WHEN l->>'meter' = 'output_tokens' THEN (l->>'quantity')::bigint ELSE 0 END), 0)::bigint AS output_tokens,
+				COALESCE(SUM(CASE WHEN l->>'meter' = 'seconds' THEN (l->>'quantity')::bigint ELSE 0 END), 0)::bigint AS sandbox_seconds,
+				COALESCE(SUM(CASE WHEN l->>'meter' = 'calls' THEN (l->>'quantity')::bigint ELSE 0 END), 0)::bigint AS search_calls
+			FROM filtered f
+			CROSS JOIN LATERAL jsonb_array_elements(f.lines) AS l
+			GROUP BY 1
+		)
+		SELECT
+			COALESCE(s.day, m.day) AS day,
+			COALESCE(s.spend_usd_micros, 0)::bigint,
+			COALESCE(m.input_tokens, 0)::bigint,
+			COALESCE(m.cached_input_tokens, 0)::bigint,
+			COALESCE(m.output_tokens, 0)::bigint,
+			COALESCE(m.sandbox_seconds, 0)::bigint,
+			COALESCE(m.search_calls, 0)::bigint
+		FROM daily_spend s
+		FULL OUTER JOIN daily_meters m ON s.day = m.day
+		ORDER BY day ASC
+	`, userID, fromUTC, toUTC, tzOffsetMinutes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]credit.DailyUsageBucket, 0, 31)
+	for rows.Next() {
+		var d credit.DailyUsageBucket
+		if err := rows.Scan(
+			&d.Date,
+			&d.SpendUSDMicros,
+			&d.InputTokens,
+			&d.CachedInputTokens,
+			&d.OutputTokens,
+			&d.SandboxSeconds,
+			&d.SearchCalls,
+		); err != nil {
+			return nil, err
+		}
+		d.TotalTokens = d.InputTokens + d.CachedInputTokens + d.OutputTokens
+		out = append(out, d)
 	}
 	return out, rows.Err()
 }

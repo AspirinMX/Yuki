@@ -646,6 +646,20 @@ paths:
       security: [{ bearerAuth: [] }]
       summary: Get current user's USD micros balance, reserved amount, available amount, and status
       responses: { "200": { description: Credit account in usd_micros (1 USD = 1,000,000 usd_micros) } }
+  /api/v1/credits/summary:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Get monthly billing totals, account balance snapshot, and per-day usage heatmap buckets
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: "2026-12" }
+          description: Target local calendar month in YYYY-MM format (defaults to current month)
+        - name: tz_offset
+          in: query
+          schema: { type: integer, example: 480 }
+          description: Client timezone offset in minutes east of UTC (e.g. 480 for UTC+8)
+      responses: { "200": { description: Monthly summary with account, totals (spend_usd_micros, total_tokens, sandbox_seconds), and days array } }
   /api/v1/credits/usage:
     get:
       security: [{ bearerAuth: [] }]
@@ -654,8 +668,24 @@ paths:
   /api/v1/credits/ledger:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List current user's immutable USD micros ledger entries
-      responses: { "200": { description: Ledger entries } }
+      summary: List current user's immutable USD micros ledger entries with optional month/category filter and usage line breakdown
+      parameters:
+        - name: month
+          in: query
+          schema: { type: string, example: "2026-12" }
+        - name: tz_offset
+          in: query
+          schema: { type: integer, example: 480 }
+        - name: category
+          in: query
+          schema: { type: string, enum: [llm, sandbox, search, adjustment] }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses: { "200": { description: Ledger entries with optional assistant_name, source_type, product_key, and usage_lines } }
   /api/v1/admin/credits/accounts:
     get:
       security: [{ bearerAuth: [] }]

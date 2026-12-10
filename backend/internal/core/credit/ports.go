@@ -13,6 +13,8 @@ type Repository interface {
 	GetAccount(ctx context.Context, userID uuid.UUID) (Account, error)
 	ListAccounts(ctx context.Context, query string, limit, offset int) ([]Account, int, error)
 	ListLedger(ctx context.Context, userID uuid.UUID, limit, offset int) ([]LedgerEntry, error)
+	ListLedgerFiltered(ctx context.Context, userID uuid.UUID, filter LedgerFilter, limit, offset int) ([]LedgerEntry, error)
+	ListDailyUsage(ctx context.Context, userID uuid.UUID, fromUTC, toUTC time.Time, tzOffsetMinutes int) ([]DailyUsageBucket, error)
 	ListUsage(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UsageEvent, error)
 
 	ApplyDelta(ctx context.Context, in ApplyDeltaInput) (LedgerEntry, error)

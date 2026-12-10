@@ -136,6 +136,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 		if deps.Credit != nil {
 			authed.GET("/credits/account", crh.getAccount)
+			authed.GET("/credits/summary", crh.getSummary)
 			authed.GET("/credits/usage", crh.listUsage)
 			authed.GET("/credits/ledger", crh.listLedger)
 			authed.GET("/credits/price-books", crh.listPriceBooks)

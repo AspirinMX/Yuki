@@ -68,6 +68,99 @@ func (s *Service) ListLedger(ctx context.Context, userID uuid.UUID, limit, offse
 	return s.repo.ListLedger(ctx, userID, limit, offset)
 }
 
+// ListLedgerFiltered returns a user's ledger entries with optional month/category filtering
+// and associated usage details.
+func (s *Service) ListLedgerFiltered(ctx context.Context, userID uuid.UUID, month string, tzOffsetMinutes int, category string, limit, offset int) ([]LedgerEntry, error) {
+	tz := clampTZOffset(tzOffsetMinutes)
+	filter := LedgerFilter{Category: strings.TrimSpace(strings.ToLower(category))}
+	switch filter.Category {
+	case "", "llm", "sandbox", "search", "adjustment":
+	default:
+		return nil, fmt.Errorf("%w: unsupported category %q", ErrInvalidDelta, filter.Category)
+	}
+	if strings.TrimSpace(month) != "" {
+		_, fromUTC, toUTC, _, err := parseMonthWindow(month, tz, s.now())
+		if err != nil {
+			return nil, err
+		}
+		filter.From = &fromUTC
+		filter.To = &toUTC
+	}
+	return s.repo.ListLedgerFiltered(ctx, userID, filter, limit, offset)
+}
+
+// MonthlySummary returns the user's current account snapshot, monthly totals, and
+// per-day usage buckets for every calendar day of the requested month (in the client's timezone).
+func (s *Service) MonthlySummary(ctx context.Context, userID uuid.UUID, month string, tzOffsetMinutes int) (MonthlySummary, error) {
+	tz := clampTZOffset(tzOffsetMinutes)
+	normalizedMonth, fromUTC, toUTC, startLocal, err := parseMonthWindow(month, tz, s.now())
+	if err != nil {
+		return MonthlySummary{}, err
+	}
+	acct, err := s.Account(ctx, userID)
+	if err != nil {
+		return MonthlySummary{}, err
+	}
+	rawDays, err := s.repo.ListDailyUsage(ctx, userID, fromUTC, toUTC, tz)
+	if err != nil {
+		return MonthlySummary{}, err
+	}
+	byDate := make(map[string]DailyUsageBucket, len(rawDays))
+	for _, d := range rawDays {
+		byDate[d.Date] = d
+	}
+
+	daysInMonth := time.Date(startLocal.Year(), startLocal.Month()+1, 0, 0, 0, 0, 0, startLocal.Location()).Day()
+	days := make([]DailyUsageBucket, 0, daysInMonth)
+	var totals MonthlySummaryTotals
+	for day := 1; day <= daysInMonth; day++ {
+		dateStr := time.Date(startLocal.Year(), startLocal.Month(), day, 0, 0, 0, 0, startLocal.Location()).Format("2006-01-02")
+		bucket := byDate[dateStr]
+		bucket.Date = dateStr
+		bucket.TotalTokens = bucket.InputTokens + bucket.CachedInputTokens + bucket.OutputTokens
+		days = append(days, bucket)
+
+		totals.SpendUSDMicros += bucket.SpendUSDMicros
+		totals.InputTokens += bucket.InputTokens
+		totals.CachedInputTokens += bucket.CachedInputTokens
+		totals.OutputTokens += bucket.OutputTokens
+		totals.TotalTokens += bucket.TotalTokens
+		totals.SandboxSeconds += bucket.SandboxSeconds
+		totals.SearchCalls += bucket.SearchCalls
+	}
+
+	return MonthlySummary{
+		Month:   normalizedMonth,
+		Account: acct,
+		Totals:  totals,
+		Days:    days,
+	}, nil
+}
+
+func clampTZOffset(minutes int) int {
+	if minutes < -720 {
+		return -720
+	}
+	if minutes > 840 {
+		return 840
+	}
+	return minutes
+}
+
+func parseMonthWindow(month string, tzOffsetMinutes int, now time.Time) (string, time.Time, time.Time, time.Time, error) {
+	loc := time.FixedZone("client", tzOffsetMinutes*60)
+	trimmed := strings.TrimSpace(month)
+	if trimmed == "" {
+		trimmed = now.In(loc).Format("2006-01")
+	}
+	startLocal, err := time.ParseInLocation("2006-01", trimmed, loc)
+	if err != nil {
+		return "", time.Time{}, time.Time{}, time.Time{}, fmt.Errorf("%w: month must be YYYY-MM", ErrInvalidDelta)
+	}
+	endLocal := startLocal.AddDate(0, 1, 0)
+	return startLocal.Format("2006-01"), startLocal.UTC(), endLocal.UTC(), startLocal, nil
+}
+
 // ListUsage returns a user's rated usage events.
 func (s *Service) ListUsage(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UsageEvent, error) {
 	return s.repo.ListUsage(ctx, userID, limit, offset)

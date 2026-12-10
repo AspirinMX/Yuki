@@ -51,18 +51,61 @@ type Account struct {
 
 // LedgerEntry is an immutable append-only USD-micros movement.
 type LedgerEntry struct {
-	ID                    int64      `json:"id"`
-	UserID                uuid.UUID  `json:"user_id"`
-	DeltaUSDMicros        int64      `json:"delta_usd_micros"`
-	BalanceAfterUSDMicros int64      `json:"balance_after_usd_micros"`
-	Kind                  string     `json:"kind"`
-	Reason                string     `json:"reason"`
-	ActorID               *uuid.UUID `json:"actor_id,omitempty"`
-	ReferenceType         string     `json:"reference_type,omitempty"`
-	ReferenceID           string     `json:"reference_id,omitempty"`
-	ReversesEntryID       *int64     `json:"reverses_entry_id,omitempty"`
-	IdempotencyKey        string     `json:"idempotency_key"`
-	CreatedAt             time.Time  `json:"created_at"`
+	ID                    int64       `json:"id"`
+	UserID                uuid.UUID   `json:"user_id"`
+	DeltaUSDMicros        int64       `json:"delta_usd_micros"`
+	BalanceAfterUSDMicros int64       `json:"balance_after_usd_micros"`
+	Kind                  string      `json:"kind"`
+	Reason                string      `json:"reason"`
+	ActorID               *uuid.UUID  `json:"actor_id,omitempty"`
+	ReferenceType         string      `json:"reference_type,omitempty"`
+	ReferenceID           string      `json:"reference_id,omitempty"`
+	ReversesEntryID       *int64      `json:"reverses_entry_id,omitempty"`
+	IdempotencyKey        string      `json:"idempotency_key"`
+	CreatedAt             time.Time   `json:"created_at"`
+	AssistantID           *uuid.UUID  `json:"assistant_id,omitempty"`
+	AssistantName         string      `json:"assistant_name,omitempty"`
+	SourceType            string      `json:"source_type,omitempty"`
+	ProductKey            string      `json:"product_key,omitempty"`
+	UsageLines            []UsageLine `json:"usage_lines,omitempty"`
+}
+
+// LedgerFilter optionally restricts ledger queries by time window and category.
+type LedgerFilter struct {
+	From     *time.Time
+	To       *time.Time
+	Category string // "", "llm", "sandbox", "search", "adjustment"
+}
+
+// MonthlySummaryTotals aggregates a user's billed usage across one local calendar month.
+type MonthlySummaryTotals struct {
+	SpendUSDMicros    int64 `json:"spend_usd_micros"`
+	TotalTokens       int64 `json:"total_tokens"`
+	InputTokens       int64 `json:"input_tokens"`
+	CachedInputTokens int64 `json:"cached_input_tokens"`
+	OutputTokens      int64 `json:"output_tokens"`
+	SandboxSeconds    int64 `json:"sandbox_seconds"`
+	SearchCalls       int64 `json:"search_calls"`
+}
+
+// DailyUsageBucket is one local calendar day inside a monthly 3D heatmap.
+type DailyUsageBucket struct {
+	Date              string `json:"date"`
+	SpendUSDMicros    int64  `json:"spend_usd_micros"`
+	TotalTokens       int64  `json:"total_tokens"`
+	InputTokens       int64  `json:"input_tokens"`
+	CachedInputTokens int64  `json:"cached_input_tokens"`
+	OutputTokens      int64  `json:"output_tokens"`
+	SandboxSeconds    int64  `json:"sandbox_seconds"`
+	SearchCalls       int64  `json:"search_calls"`
+}
+
+// MonthlySummary is the payload for the mobile billing header and monthly 3D heatmap.
+type MonthlySummary struct {
+	Month   string               `json:"month"`
+	Account Account              `json:"account"`
+	Totals  MonthlySummaryTotals `json:"totals"`
+	Days    []DailyUsageBucket   `json:"days"`
 }
 
 // UsageLine is one rated meter line. All monetary values are integer USD micros.
