@@ -1,9 +1,10 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import type { ComponentProps } from 'react';
 import { Platform } from 'react-native';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
+type MCIName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
 export type AppIconName =
   | 'chat'
@@ -67,7 +68,11 @@ export type AppIconName =
   | 'pause'
   | 'hand';
 
-const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
+type IconEntry =
+  | { ion: IoniconName; sf: SFSymbol; mci?: never; rotate?: string }
+  | { mci: MCIName; sf: SFSymbol; ion?: never; rotate?: string };
+
+const ICON_MAP: Record<AppIconName, IconEntry> = {
   chat: { ion: 'chatbubble-ellipses-outline', sf: 'bubble.left.and.bubble.right' },
   'chat-filled': { ion: 'chatbubble-ellipses', sf: 'bubble.left.and.bubble.right.fill' },
   compass: { ion: 'compass-outline', sf: 'safari' },
@@ -83,8 +88,8 @@ const ICON_MAP: Record<AppIconName, { ion: IoniconName; sf: SFSymbol }> = {
   image: { ion: 'image-outline', sf: 'photo' },
   camera: { ion: 'camera-outline', sf: 'camera' },
   document: { ion: 'document-text-outline', sf: 'doc.text' },
-  pin: { ion: 'pin-outline', sf: 'pin' },
-  'pin-filled': { ion: 'pin', sf: 'pin.fill' },
+  pin: { mci: 'pin-outline', sf: 'pin', rotate: '45deg' },
+  'pin-filled': { mci: 'pin', sf: 'pin.fill', rotate: '45deg' },
   clock: { ion: 'alarm-outline', sf: 'alarm' },
   'clock-filled': { ion: 'alarm', sf: 'alarm.fill' },
   sparkles: { ion: 'sparkles-outline', sf: 'sparkles' },
@@ -138,6 +143,13 @@ interface AppIconProps {
 
 export function AppIcon({ name, size = 20, color }: AppIconProps) {
   const entry = ICON_MAP[name];
+  const rotateStyle = entry.rotate ? { transform: [{ rotate: entry.rotate }] } : undefined;
+  const vectorIcon = entry.mci ? (
+    <MaterialCommunityIcons name={entry.mci} size={size} color={color} style={rotateStyle} />
+  ) : (
+    <Ionicons name={entry.ion} size={size} color={color} style={rotateStyle} />
+  );
+
   if (Platform.OS === 'ios') {
     return (
       <SymbolView
@@ -145,9 +157,9 @@ export function AppIcon({ name, size = 20, color }: AppIconProps) {
         size={size}
         tintColor={color}
         resizeMode="scaleAspectFit"
-        fallback={<Ionicons name={entry.ion} size={size} color={color} />}
+        fallback={vectorIcon}
       />
     );
   }
-  return <Ionicons name={entry.ion} size={size} color={color} />;
+  return vectorIcon;
 }
