@@ -113,7 +113,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       try {
         const { user } = await authApi.me();
         if (!active) return;
-        setForbidden(user.role !== 'admin');
+        setForbidden(user.role !== 'admin' && user.role !== 'super_admin');
         setCurrentUser(user);
       } catch (error) {
         if (!active) return;
