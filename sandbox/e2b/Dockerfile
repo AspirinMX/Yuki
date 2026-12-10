@@ -19,7 +19,9 @@ RUN apt-get update \
         xz-utils \
         locales \
         dbus-x11 \
+        procps \
         tigervnc-standalone-server \
+        tigervnc-tools \
         x11-utils \
         x11-xserver-utils \
         xauth \

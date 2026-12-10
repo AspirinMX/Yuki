@@ -6,8 +6,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 cd "$SCRIPT_DIR"
 
 : "${E2B_API_KEY:?E2B_API_KEY is required}"
-E2B_CLI="${E2B_CLI:-e2b}"
-TEMPLATE_NAME="${E2B_TEMPLATE_NAME:-yuki-desktop-v2}"
+read -r -a E2B_CMD <<< "${E2B_CLI:-e2b}"
+TEMPLATE_NAME="${E2B_TEMPLATE_NAME:-${E2B_TEMPLATE_ID:-yuki-desktop-v1}}"
 
 cleanup() {
     rm -f "$SCRIPT_DIR/yuki-desktopd"
@@ -21,7 +21,7 @@ echo "Building static yuki-desktopd (linux/amd64)..."
         go build -trimpath -ldflags="-s -w" -o "$SCRIPT_DIR/yuki-desktopd" ./cmd/desktopd
 )
 
-"$E2B_CLI" template create "$TEMPLATE_NAME" \
+"${E2B_CMD[@]}" template create "$TEMPLATE_NAME" \
     --dockerfile Dockerfile \
     --cmd "/opt/yuki/start-desktop.sh" \
     --ready-cmd "curl -fsS --max-time 2 http://127.0.0.1:6080/healthz >/dev/null" \
