@@ -10,8 +10,7 @@ import (
 )
 
 // runTemporalWorkers runs every worker in the list and stops all of them when
-// the context is cancelled or any worker fails. Temporal workers are created
-// per task queue, so one process may host both the agent and summary queues.
+// the context is cancelled or any worker fails.
 func runTemporalWorkers(ctx context.Context, logger *slog.Logger, workers []sdkworker.Worker, queues []string) error {
 	if len(workers) == 0 {
 		return nil
@@ -50,8 +49,7 @@ func runTemporalWorkers(ctx context.Context, logger *slog.Logger, workers []sdkw
 		}
 	}
 
-	// Stop both queues concurrently so one long agent activity cannot delay
-	// stopping the summary worker (and vice versa).
+	// Stop workers concurrently so one long activity cannot delay shutdown.
 	var stopWG sync.WaitGroup
 	for _, worker := range workers {
 		stopWG.Add(1)

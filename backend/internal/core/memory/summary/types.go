@@ -3,7 +3,6 @@ package summary
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,34 +16,7 @@ const (
 	StatusReady      = "ready"
 	StatusFailed     = "failed"
 	StatusCancelled  = "cancelled"
-
-	WorkflowName = "EpochSummaryWorkflow"
 )
-
-// WorkflowInput is the Temporal workflow input. The workflow itself only
-// carries identifiers and the epoch; source items are loaded by the activity.
-type WorkflowInput struct {
-	UserID      uuid.UUID "json:\"user_id\""
-	AssistantID uuid.UUID "json:\"assistant_id\""
-	Epoch       int       "json:\"epoch\""
-}
-
-// WorkflowIDForEpoch is deterministic so repeated epoch-close signals cannot
-// create duplicate summary workflows.
-func WorkflowIDForEpoch(assistantID uuid.UUID, epoch int) string {
-	return "epoch-summary:" + assistantID.String() + ":" + strconv.Itoa(epoch)
-}
-
-// Starter starts the independent Temporal summary workflow. It is implemented
-// by adapter/temporal and consumed by compact/reset.
-type Starter interface {
-	StartEpochSummary(ctx context.Context, userID, assistantID uuid.UUID, epoch int) error
-}
-
-// Runner executes one epoch summary job inside a Temporal activity.
-type Runner interface {
-	RunEpoch(ctx context.Context, userID, assistantID uuid.UUID, epoch int) error
-}
 
 // Summary is the authoritative PG record for one closed epoch.
 type Summary struct {
@@ -182,6 +154,8 @@ type GeneratedChunk struct {
 
 // LLMRequest is the narrow generation request used by the summary worker.
 type LLMRequest struct {
+	UserID          uuid.UUID
+	AssistantID     uuid.UUID
 	Model           string
 	Instructions    string
 	Input           string

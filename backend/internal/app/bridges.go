@@ -32,7 +32,7 @@ type summaryLLMBridge struct {
 }
 
 func (b summaryLLMBridge) Generate(ctx context.Context, req summary.LLMRequest) (string, error) {
-	resp, err := b.llm.StreamResponse(ctx, agent.LLMRequest{
+	llmReq := agent.LLMRequest{
 		Model:        req.Model,
 		Instructions: req.Instructions,
 		Input: []agent.LLMInputItem{{
@@ -43,7 +43,16 @@ func (b summaryLLMBridge) Generate(ctx context.Context, req summary.LLMRequest) 
 		ReasoningEffort:   req.ReasoningEffort,
 		PromptCacheKey:    req.PromptCacheKey,
 		ParallelToolCalls: false,
-	}, nil, nil)
+		BillingSource:     "summary",
+		Billable:          false,
+	}
+	if req.UserID != uuid.Nil {
+		llmReq.AuditUserID = req.UserID.String()
+	}
+	if req.AssistantID != uuid.Nil {
+		llmReq.AuditAssistantID = req.AssistantID.String()
+	}
+	resp, err := b.llm.StreamResponse(ctx, llmReq, nil, nil)
 	if err != nil {
 		return "", err
 	}

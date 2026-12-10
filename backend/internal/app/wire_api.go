@@ -196,10 +196,8 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 
 	coreSvc := core.NewService(coreRepo, rdb)
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	summaryStarter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
-		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc).
-		WithSummaryStarter(summaryStarter)
+		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := creditllm.New(buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger)), creditSvc)
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
@@ -272,7 +270,6 @@ func BuildAPI(ctx context.Context, cfg Config) (*APIApp, error) {
 		Chat:           chatSvc,
 		Media:          mediaSvc,
 		Core:           coreSvc,
-		Summary:        summaryStarter,
 		UserMeta:       userMeta,
 		Realtime:       rdb,
 		Push:           pushClient,

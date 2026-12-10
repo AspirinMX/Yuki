@@ -51,8 +51,8 @@ func scanChunk(scanner rowScanner) (summary.Chunk, error) {
 	return c, err
 }
 
-// enqueueSummaryTx records one closed epoch as pending. The actual work is
-// started as a Temporal workflow; this row is the source of truth for coverage.
+// enqueueSummaryTx records one closed epoch as pending. The background PG
+// summary worker pool claims pending rows via FOR UPDATE SKIP LOCKED.
 func enqueueSummaryTx(ctx context.Context, tx pgx.Tx, userID, assistantID uuid.UUID, epoch int) error {
 	_, err := tx.Exec(ctx, `
 		WITH src AS (
@@ -107,37 +107,39 @@ func (r *SummaryRepository) GetByID(ctx context.Context, userID, summaryID uuid.
 	return s, err
 }
 
-func (r *SummaryRepository) ListPending(ctx context.Context, limit, maxAttempts int) ([]summary.WorkflowInput, error) {
-	if limit <= 0 {
-		limit = 50
-	}
+// ClaimNextPending atomically claims the oldest eligible pending, retryable
+// failed (after 30s backoff), or stale processing (>15m) epoch summary row.
+func (r *SummaryRepository) ClaimNextPending(ctx context.Context, maxAttempts int) (summary.Summary, bool, error) {
 	if maxAttempts <= 0 {
 		maxAttempts = 3
 	}
-	rows, err := r.db.Pool.Query(ctx, `
-		SELECT s.user_id, s.assistant_id, s.epoch
-		FROM context_summaries s
-		JOIN assistants a ON a.id = s.assistant_id AND a.deleted_at IS NULL
-		WHERE s.epoch < a.current_epoch
-		  AND (s.status = 'pending'
-		       OR (s.status = 'failed' AND s.attempts < $2)
-		       OR (s.status = 'processing' AND s.attempts < $2 AND s.started_at < now() - interval '15 minutes'))
-		ORDER BY s.created_at ASC
-		LIMIT $1
-	`, limit, maxAttempts)
+	row := r.db.Pool.QueryRow(ctx, `
+		UPDATE context_summaries s
+		SET status = 'processing', attempts = s.attempts + 1, started_at = now(), updated_at = now(), error_message = ''
+		WHERE s.id = (
+			SELECT s2.id
+			FROM context_summaries s2
+			JOIN assistants a ON a.id = s2.assistant_id AND a.deleted_at IS NULL
+			WHERE s2.epoch < a.current_epoch
+			  AND (s2.status = 'pending'
+			       OR (s2.status = 'failed' AND s2.attempts < $1 AND s2.updated_at <= now() - interval '30 seconds')
+			       OR (s2.status = 'processing' AND s2.attempts < $1 AND s2.started_at IS NOT NULL AND s2.started_at < now() - interval '15 minutes'))
+			ORDER BY s2.created_at ASC
+			LIMIT 1
+			FOR UPDATE OF s2 SKIP LOCKED
+		)
+		RETURNING id, user_id, assistant_id, epoch, from_item_id, to_item_id, from_seq, to_seq,
+		          time_from, time_to, status, attempts, summary_md, summary_text, lang, source_tokens,
+		          summary_tokens, model, error_message, created_at, updated_at, started_at, finished_at, indexed_at
+	`, maxAttempts)
+	s, err := scanSummary(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return summary.Summary{}, false, nil
+	}
 	if err != nil {
-		return nil, err
+		return summary.Summary{}, false, err
 	}
-	defer rows.Close()
-	var out []summary.WorkflowInput
-	for rows.Next() {
-		var in summary.WorkflowInput
-		if err := rows.Scan(&in.UserID, &in.AssistantID, &in.Epoch); err != nil {
-			return nil, err
-		}
-		out = append(out, in)
-	}
-	return out, rows.Err()
+	return s, true, nil
 }
 
 func (r *SummaryRepository) BeginAttempt(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (summary.Summary, bool, error) {

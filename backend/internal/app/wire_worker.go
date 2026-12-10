@@ -49,16 +49,16 @@ type WorkerApp struct {
 	SummaryRepo          *postgres.SummaryRepository
 	JSWorker             *jsworker.Client
 	XrayClient           *xray.Client
-	stopMessageDispatch  func()
-	stopSummaryReconcile func()
-	stopMemoryIndexer    func()
-	stopAuditArchive     func()
-	StopPolicyWatcher    func()
-	StopTracer           func(context.Context) error
+	stopMessageDispatch func()
+	stopSummaryWorkers  func()
+	stopMemoryIndexer   func()
+	stopAuditArchive    func()
+	StopPolicyWatcher   func()
+	StopTracer          func(context.Context) error
 }
 
-// BuildWorker constructs and wires the Temporal workers hosted by cmd/worker:
-// the agent queue and the asynchronous L3 summary queue.
+// BuildWorker constructs and wires the Temporal agent worker and PostgreSQL
+// background loops hosted by cmd/worker.
 func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	logger := telemetry.NewLogger(cfg.LogLevel, cfg.AppEnv)
 	stopTracer, err := telemetry.InitTracer(ctx, cfg.OTELServiceName+"-worker", cfg.OTELEnabled)
@@ -181,10 +181,8 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 
 	coreSvc := core.NewService(coreRepo, rdb)
 	mcpSvc := agent.NewMCPService(mcpRepo, mcp.NewClient(0), cfg.EncryptionKey)
-	summaryStarter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
 	chatSvc := chat.NewService(chatRepo, rdb, rdb, dispatcher, coreSvc).
-		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc).
-		WithSummaryStarter(summaryStarter)
+		WithDefaultModelResolver(runtimeSettings.DefaultModel).WithMediaReader(mediaSvc)
 
 	llmClient := creditllm.New(buildDynamicLLMClient(providerSvc, buildLLMAuditHook(auditSvc, riskSvc, logger)), creditSvc)
 	embedClient := BuildDynamicEmbeddingClient(providerSvc, accountRepo, cfg, rdb)
@@ -266,7 +264,6 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Chat:           chatSvc,
 		Media:          mediaSvc,
 		Core:           coreSvc,
-		Summary:        summaryStarter,
 		UserMeta:       userMeta,
 		Realtime:       rdb,
 		Push:           pushClient,
@@ -300,23 +297,6 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 
 	workers := []sdkworker.Worker{w}
 	workerQueues := []string{cfg.TemporalTaskQueue}
-	summaryRuntime, err := newSummaryWorkerRuntime(db, tc, cfg, logger)
-	if err != nil {
-		if stopPolicyWatcher != nil {
-			stopPolicyWatcher()
-		}
-		if jsWorker != nil {
-			_ = jsWorker.Close()
-		}
-		tc.Close()
-		_ = rdb.Close()
-		db.Close()
-		_ = stopTracer(ctx)
-		return nil, fmt.Errorf("init summary worker: %w", err)
-	}
-	workers = append(workers, summaryRuntime.Worker)
-	workerQueues = append(workerQueues, cfg.TemporalSummaryTaskQueue)
-	logger.Info("embedded L3 summary worker", "task_queue", cfg.TemporalSummaryTaskQueue, "concurrency", cfg.SummaryWorkerConcurrency)
 
 	if desktopSvc != nil {
 		if err := dispatcher.EnsureDesktopSweepSchedule(ctx); err != nil {
@@ -349,20 +329,19 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		Temporal:             tc,
 		Workers:              workers,
 		WorkerQueues:         workerQueues,
-		SummaryRepo:          summaryRuntime.SummaryRepo,
-		JSWorker:             jsWorker,
-		XrayClient:           xrayClient,
-		stopMessageDispatch:  startMessageDispatch(ctx, chatRepo, dispatcher, logger),
-		stopSummaryReconcile: summaryRuntime.stopReconcile,
-		stopMemoryIndexer:    startMemoryIndexerLoop(ctx, outboxRepo, esClient, embedClient, logger),
-		stopAuditArchive:     startAuditArchiveLoop(ctx, outboxRepo, rfs, xrayClient, logger),
-		StopPolicyWatcher:    stopPolicyWatcher,
-		StopTracer:           stopTracer,
+		SummaryRepo:         summaryRepo,
+		JSWorker:            jsWorker,
+		XrayClient:          xrayClient,
+		stopMessageDispatch: startMessageDispatch(ctx, chatRepo, dispatcher, logger),
+		stopSummaryWorkers:  startSummaryWorkerPool(ctx, summaryRepo, llmClient, runtimeSettings, cfg, logger),
+		stopMemoryIndexer:   startMemoryIndexerLoop(ctx, outboxRepo, esClient, embedClient, logger),
+		stopAuditArchive:    startAuditArchiveLoop(ctx, outboxRepo, rfs, xrayClient, logger),
+		StopPolicyWatcher:   stopPolicyWatcher,
+		StopTracer:          stopTracer,
 	}, nil
 }
 
-// Run hosts the agent and summary Temporal workers until the context is
-// cancelled or either worker fails.
+// Run hosts the agent Temporal worker until the context is cancelled or it fails.
 func (w *WorkerApp) Run(ctx context.Context) error {
 	return runTemporalWorkers(ctx, w.Logger, w.Workers, w.WorkerQueues)
 }
@@ -375,8 +354,8 @@ func (w *WorkerApp) Close(ctx context.Context) {
 	if w.stopAuditArchive != nil {
 		w.stopAuditArchive()
 	}
-	if w.stopSummaryReconcile != nil {
-		w.stopSummaryReconcile()
+	if w.stopSummaryWorkers != nil {
+		w.stopSummaryWorkers()
 	}
 	if w.stopMessageDispatch != nil {
 		w.stopMessageDispatch()

@@ -53,10 +53,9 @@ type Config struct {
 	RedisDB       int
 
 	// Temporal
-	TemporalAddress          string
-	TemporalNamespace        string
-	TemporalTaskQueue        string
-	TemporalSummaryTaskQueue string
+	TemporalAddress   string
+	TemporalNamespace string
+	TemporalTaskQueue string
 
 	// RustFS (S3-compatible)
 	RustFSEndpoint       string
@@ -93,12 +92,12 @@ type Config struct {
 	ESSummaryIndex        string
 	ESContextIndex        string
 
-	// L3 epoch summary worker (independent Temporal task queue).
+	// L3 epoch summary worker (PostgreSQL SKIP LOCKED background pool).
 	SummaryWorkerConcurrency int
 	SummaryMaxAttempts       int
 	SummaryMaxSourceTokens   int
 	SummaryMaxSummaryTokens  int
-	SummaryReconcileInterval time.Duration
+	SummaryPollInterval      time.Duration
 
 	// E2B desktop sandbox
 	DesktopMaxRuntime        time.Duration
@@ -190,10 +189,9 @@ func LoadConfig() (Config, error) {
 		RedisPassword: envString("REDIS_PASSWORD", ""),
 		RedisDB:       envInt("REDIS_DB", 0),
 
-		TemporalAddress:          envString("TEMPORAL_ADDRESS", "localhost:7233"),
-		TemporalNamespace:        envString("TEMPORAL_NAMESPACE", "default"),
-		TemporalTaskQueue:        envString("TEMPORAL_TASK_QUEUE", "yuki-agent-queue"),
-		TemporalSummaryTaskQueue: envString("TEMPORAL_SUMMARY_TASK_QUEUE", "yuki-summary-queue"),
+		TemporalAddress:   envString("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace: envString("TEMPORAL_NAMESPACE", "default"),
+		TemporalTaskQueue: envString("TEMPORAL_TASK_QUEUE", "yuki-agent-queue"),
 
 		RustFSEndpoint:       envString("RUSTFS_ENDPOINT", "http://localhost:9000"),
 		RustFSPublicEndpoint: envString("RUSTFS_PUBLIC_ENDPOINT", envString("RUSTFS_ENDPOINT", "http://localhost:9000")),
@@ -231,7 +229,7 @@ func LoadConfig() (Config, error) {
 		SummaryMaxAttempts:       envInt("SUMMARY_MAX_ATTEMPTS", 3),
 		SummaryMaxSourceTokens:   envInt("SUMMARY_MAX_SOURCE_TOKENS", 60000),
 		SummaryMaxSummaryTokens:  envInt("SUMMARY_MAX_SUMMARY_TOKENS", 8192),
-		SummaryReconcileInterval: envDuration("SUMMARY_RECONCILE_INTERVAL", 30*time.Second),
+		SummaryPollInterval:      envDuration("SUMMARY_POLL_INTERVAL", 2*time.Second),
 
 		DesktopMaxRuntime:        envDuration("DESKTOP_MAX_RUNTIME", 15*time.Minute),
 		DesktopPublicURL:         strings.TrimRight(envString("DESKTOP_PUBLIC_URL", "http://localhost:8080"), "/"),
@@ -318,9 +316,6 @@ func (c Config) Validate() error {
 	if c.OpenAIEmbeddingDims <= 0 {
 		return fmt.Errorf("OPENAI_EMBEDDING_DIMENSIONS must be positive, got %d", c.OpenAIEmbeddingDims)
 	}
-	if strings.TrimSpace(c.TemporalSummaryTaskQueue) == "" {
-		return fmt.Errorf("TEMPORAL_SUMMARY_TASK_QUEUE is required")
-	}
 	if c.SummaryWorkerConcurrency <= 0 {
 		return fmt.Errorf("SUMMARY_WORKER_CONCURRENCY must be positive, got %d", c.SummaryWorkerConcurrency)
 	}
@@ -333,8 +328,8 @@ func (c Config) Validate() error {
 	if c.SummaryMaxSummaryTokens <= 0 {
 		return fmt.Errorf("SUMMARY_MAX_SUMMARY_TOKENS must be positive, got %d", c.SummaryMaxSummaryTokens)
 	}
-	if c.SummaryReconcileInterval <= 0 {
-		return fmt.Errorf("SUMMARY_RECONCILE_INTERVAL must be positive, got %s", c.SummaryReconcileInterval)
+	if c.SummaryPollInterval <= 0 {
+		return fmt.Errorf("SUMMARY_POLL_INTERVAL must be positive, got %s", c.SummaryPollInterval)
 	}
 	if c.DesktopMaxRuntime < time.Minute || c.DesktopMaxRuntime > time.Hour {
 		return fmt.Errorf("DESKTOP_MAX_RUNTIME must be between 1m and 1h, got %s", c.DesktopMaxRuntime)

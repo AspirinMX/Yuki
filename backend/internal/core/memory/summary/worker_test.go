@@ -14,6 +14,7 @@ import (
 
 type fakeRepo struct {
 	summary   Summary
+	hasNext   bool
 	items     []SourceItem
 	completed *CompleteInput
 	cancelled bool
@@ -29,7 +30,13 @@ func (f *fakeRepo) Get(context.Context, uuid.UUID, uuid.UUID, int) (Summary, err
 func (f *fakeRepo) GetByID(context.Context, uuid.UUID, uuid.UUID) (Summary, error) {
 	return f.summary, nil
 }
-func (f *fakeRepo) ListPending(context.Context, int, int) ([]WorkflowInput, error) { return nil, nil }
+func (f *fakeRepo) ClaimNextPending(context.Context, int) (Summary, bool, error) {
+	if !f.hasNext {
+		return Summary{}, false, nil
+	}
+	f.hasNext = false
+	return f.summary, true, nil
+}
 func (f *fakeRepo) BeginAttempt(context.Context, uuid.UUID, uuid.UUID, int) (Summary, bool, error) {
 	return f.summary, true, nil
 }
@@ -117,4 +124,31 @@ func TestWorkerBuildsSummaryChunksAndDetailEvents(t *testing.T) {
 	}
 	require.True(t, sawSummary)
 	require.True(t, sawContext)
+}
+
+func TestWorkerClaimAndRunNext(t *testing.T) {
+	userID, assistantID, summaryID := uuid.New(), uuid.New(), uuid.New()
+	now := time.Now().UTC()
+	repo := &fakeRepo{
+		summary: Summary{ID: summaryID, UserID: userID, AssistantID: assistantID, Epoch: 2, TimeFrom: now, TimeTo: now},
+		hasNext: true,
+		items: []SourceItem{
+			{ID: 10, UserID: userID, AssistantID: assistantID, Epoch: 2, StepNo: 1, ItemType: "user_message", SearchText: "ship release", CreatedAt: now},
+		},
+	}
+	llm := &fakeLLM{}
+	worker := NewWorker(repo, llm, WorkerConfig{})
+
+	claimed, err := worker.ClaimAndRunNext(context.Background(), 3)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	require.NotNil(t, repo.completed)
+	require.Equal(t, StatusReady, repo.completed.Summary.Status)
+	require.Len(t, llm.calls, 1)
+	require.Equal(t, userID, llm.calls[0].UserID)
+	require.Equal(t, assistantID, llm.calls[0].AssistantID)
+
+	claimed, err = worker.ClaimAndRunNext(context.Background(), 3)
+	require.NoError(t, err)
+	require.False(t, claimed)
 }

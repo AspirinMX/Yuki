@@ -194,15 +194,6 @@ func TestCuratorDeltaInjectionAndPrefixByteStability(t *testing.T) {
 	require.NotContains(t, lastItem.Content[0].Text, "用户画像")
 }
 
-type stubSummaryStarter struct {
-	epochs []int
-}
-
-func (s *stubSummaryStarter) StartEpochSummary(_ context.Context, _, _ uuid.UUID, epoch int) error {
-	s.epochs = append(s.epochs, epoch)
-	return nil
-}
-
 type stubEpisodicSvc struct {
 	recorded []episodic.RecordInput
 	topTags  []episodic.TagCount
@@ -249,7 +240,6 @@ func TestCompactStartsEpochSummaryAndCuratorUsesTopTagsAndSupersedes(t *testing.
 		},
 	}
 	store := newMemAgentStore(&chatStub.asst.CurrentEpoch)
-	summaryStub := &stubSummaryStarter{}
 	epStub := &stubEpisodicSvc{
 		topTags: []episodic.TagCount{{Tag: "golang", Count: 12}, {Tag: "偏好", Count: 7}},
 		hits: []episodic.SearchHit{
@@ -257,7 +247,7 @@ func TestCompactStartsEpochSummaryAndCuratorUsesTopTagsAndSupersedes(t *testing.
 		},
 	}
 
-	// 1. CompactContext closes the old epoch and asks Temporal to summarize it.
+	// 1. CompactContext closes the old epoch (enqueueing L3 summary in PG) and advances to epoch 2.
 	compactLLM := &scriptedLLM{
 		handler: func(_ int, _ agent.LLMRequest, _ func(agent.LLMInputItem)) (agent.LLMResponse, error) {
 			return agent.LLMResponse{
@@ -267,14 +257,13 @@ func TestCompactStartsEpochSummaryAndCuratorUsesTopTagsAndSupersedes(t *testing.
 		},
 	}
 	engine := agent.NewEngine(agent.EngineDeps{
-		Store:   store,
-		LLM:     compactLLM,
-		Chat:    chatStub,
-		Summary: summaryStub,
+		Store: store,
+		LLM:   compactLLM,
+		Chat:  chatStub,
 	})
-	_, err := engine.CompactNow(ctx, userID, asstID)
+	cp, err := engine.CompactNow(ctx, userID, asstID)
 	require.NoError(t, err)
-	require.Equal(t, []int{1}, summaryStub.epochs)
+	require.Equal(t, 2, cp.Epoch)
 
 	// 2. Unified Curator receives Top-30 tags & similar active L2 memories and records supersede.
 	var curatorPromptSawTags, curatorPromptSawCandidate bool

@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/AspirinMX/yuki/internal/core/domain"
-	"github.com/AspirinMX/yuki/internal/core/memory/summary"
 	"github.com/AspirinMX/yuki/pkg/id"
 	"github.com/AspirinMX/yuki/pkg/pagination"
 )
@@ -23,7 +22,6 @@ type Service struct {
 	status               StatusReader
 	schedules            ScheduleManager
 	memInit              CoreMemoryInitializer
-	summaryStarter       summary.Starter
 	mediaReader          MediaReader
 	defaultModelResolver func(ctx context.Context) (string, domain.ReasoningEffort)
 }
@@ -38,12 +36,6 @@ func (s *Service) WithDefaultModelResolver(fn func(ctx context.Context) (string,
 // WithMediaReader validates attachment ownership and stores authoritative metadata.
 func (s *Service) WithMediaReader(reader MediaReader) *Service {
 	s.mediaReader = reader
-	return s
-}
-
-// WithSummaryStarter starts the independent L3 epoch summary workflow after a reset.
-func (s *Service) WithSummaryStarter(starter summary.Starter) *Service {
-	s.summaryStarter = starter
 	return s
 }
 
@@ -281,9 +273,6 @@ func (s *Service) ResetContext(ctx context.Context, userID, assistantID uuid.UUI
 	msg, err := s.CreateSystemMessage(ctx, userID, assistantID, fmt.Sprintf("已开启新的上下文窗口 (Epoch %d)", newEpoch), []MessagePart{
 		{Type: "context_boundary", Text: fmt.Sprintf("Epoch %d", newEpoch)},
 	})
-	if s.summaryStarter != nil && newEpoch > 1 {
-		_ = s.summaryStarter.StartEpochSummary(ctx, userID, assistantID, newEpoch-1)
-	}
 	return newEpoch, msg, err
 }
 

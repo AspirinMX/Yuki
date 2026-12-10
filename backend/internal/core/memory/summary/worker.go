@@ -16,7 +16,7 @@ import (
 )
 
 // Worker turns one closed epoch into a summary, Markdown chunks, detail chunks,
-// and outbox events. It is called by the Temporal summary activity.
+// and outbox events. It is driven by the background PostgreSQL summary worker pool.
 type Worker struct {
 	repo Repository
 	llm  LLMClient
@@ -37,6 +37,22 @@ func NewWorker(repo Repository, llm LLMClient, cfg WorkerConfig) *Worker {
 	return &Worker{repo: repo, llm: llm, cfg: cfg, now: time.Now}
 }
 
+// ClaimAndRunNext atomically claims the oldest pending/retryable closed epoch
+// summary from PostgreSQL and processes it. Returns claimed=false when idle.
+func (w *Worker) ClaimAndRunNext(ctx context.Context, maxAttempts int) (bool, error) {
+	if w == nil || w.repo == nil || w.llm == nil {
+		return false, domain.ValidationError("summary worker is not configured")
+	}
+	job, ok, err := w.repo.ClaimNextPending(ctx, maxAttempts)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	return true, w.runJob(ctx, job)
+}
+
 func (w *Worker) RunEpoch(ctx context.Context, userID, assistantID uuid.UUID, epoch int) error {
 	if w == nil || w.repo == nil || w.llm == nil {
 		return domain.ValidationError("summary worker is not configured")
@@ -48,6 +64,11 @@ func (w *Worker) RunEpoch(ctx context.Context, userID, assistantID uuid.UUID, ep
 	if !ok {
 		return nil
 	}
+	return w.runJob(ctx, job)
+}
+
+func (w *Worker) runJob(ctx context.Context, job Summary) error {
+	userID, assistantID, epoch := job.UserID, job.AssistantID, job.Epoch
 	items, err := w.repo.LoadItems(ctx, userID, assistantID, epoch)
 	if err != nil {
 		_ = w.repo.Fail(ctx, userID, assistantID, epoch, err.Error())
@@ -57,7 +78,7 @@ func (w *Worker) RunEpoch(ctx context.Context, userID, assistantID uuid.UUID, ep
 		return w.repo.Cancel(ctx, userID, assistantID, epoch, "no context items in epoch")
 	}
 	lang := DetectLanguage(items)
-	summaryMD, model, err := w.generate(ctx, items, lang, assistantID)
+	summaryMD, model, err := w.generate(ctx, items, lang, userID, assistantID)
 	if err != nil {
 		_ = w.repo.Fail(ctx, userID, assistantID, epoch, err.Error())
 		return err
@@ -126,7 +147,7 @@ func (w *Worker) RunEpoch(ctx context.Context, userID, assistantID uuid.UUID, ep
 	})
 }
 
-func (w *Worker) generate(ctx context.Context, items []SourceItem, lang string, assistantID uuid.UUID) (string, string, error) {
+func (w *Worker) generate(ctx context.Context, items []SourceItem, lang string, userID, assistantID uuid.UUID) (string, string, error) {
 	transcript := RenderTranscript(items)
 	if strings.TrimSpace(transcript) == "" {
 		return "", "", domain.ValidationError("epoch transcript is empty")
@@ -135,6 +156,7 @@ func (w *Worker) generate(ctx context.Context, items []SourceItem, lang string, 
 	model, effort := w.resolveModel(ctx)
 	if len(segments) <= 1 {
 		text, err := w.llm.Generate(ctx, LLMRequest{
+			UserID: userID, AssistantID: assistantID,
 			Model: model, Instructions: summaryInstructions(lang), Input: segments[0],
 			MaxOutputTokens: w.cfg.MaxSummaryOutputTokens, ReasoningEffort: effort,
 			PromptCacheKey: "yuki:summary:" + assistantID.String(),
@@ -145,6 +167,7 @@ func (w *Worker) generate(ctx context.Context, items []SourceItem, lang string, 
 	for i, segment := range segments {
 		input := fmt.Sprintf("This is segment %d of %d from one closed epoch.\n\n%s", i+1, len(segments), segment)
 		text, err := w.llm.Generate(ctx, LLMRequest{
+			UserID: userID, AssistantID: assistantID,
 			Model: model, Instructions: summaryInstructions(lang), Input: input,
 			MaxOutputTokens: w.cfg.MaxSegmentOutputTokens, ReasoningEffort: effort,
 			PromptCacheKey: "yuki:summary:" + assistantID.String(),
@@ -157,17 +180,18 @@ func (w *Worker) generate(ctx context.Context, items []SourceItem, lang string, 
 		}
 		partials = append(partials, text)
 	}
-	merged, err := w.reduce(ctx, model, effort, lang, assistantID, partials)
+	merged, err := w.reduce(ctx, model, effort, lang, userID, assistantID, partials)
 	return merged, model, err
 }
 
-func (w *Worker) reduce(ctx context.Context, model string, effort domain.ReasoningEffort, lang string, assistantID uuid.UUID, partials []string) (string, error) {
+func (w *Worker) reduce(ctx context.Context, model string, effort domain.ReasoningEffort, lang string, userID, assistantID uuid.UUID, partials []string) (string, error) {
 	for len(partials) > 1 {
 		var next []string
 		for start := 0; start < len(partials); start += 4 {
 			end := min(start+4, len(partials))
 			input := strings.Join(partials[start:end], "\n\n---\n\n")
 			text, err := w.llm.Generate(ctx, LLMRequest{
+				UserID: userID, AssistantID: assistantID,
 				Model: model, Instructions: reduceInstructions(lang), Input: input,
 				MaxOutputTokens: w.cfg.MaxSummaryOutputTokens, ReasoningEffort: effort,
 				PromptCacheKey: "yuki:summary-merger:" + assistantID.String(),

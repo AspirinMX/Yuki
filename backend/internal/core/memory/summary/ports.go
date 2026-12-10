@@ -12,7 +12,7 @@ import (
 type Repository interface {
 	Get(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (Summary, error)
 	GetByID(ctx context.Context, userID, summaryID uuid.UUID) (Summary, error)
-	ListPending(ctx context.Context, limit, maxAttempts int) ([]WorkflowInput, error)
+	ClaimNextPending(ctx context.Context, maxAttempts int) (Summary, bool, error)
 	BeginAttempt(ctx context.Context, userID, assistantID uuid.UUID, epoch int) (Summary, bool, error)
 	LoadItems(ctx context.Context, userID, assistantID uuid.UUID, epoch int) ([]SourceItem, error)
 	Complete(ctx context.Context, in CompleteInput) error

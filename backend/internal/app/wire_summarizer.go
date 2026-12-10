@@ -3,33 +3,39 @@ package app
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
-	sdkworker "go.temporal.io/sdk/worker"
-
 	"github.com/AspirinMX/yuki/internal/adapter/postgres"
-	"github.com/AspirinMX/yuki/internal/adapter/temporal"
-	"github.com/AspirinMX/yuki/internal/core/account"
+	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/memory/summary"
-	delivtemporal "github.com/AspirinMX/yuki/internal/delivery/temporal"
 )
 
-// summaryWorkerRuntime bundles the L3 summary Temporal worker with its
-// reconciler. It is hosted inside the main worker process on its own task
-// queue, so summary generation stays asynchronous without a separate service.
-type summaryWorkerRuntime struct {
-	Worker        sdkworker.Worker
-	SummaryRepo   *postgres.SummaryRepository
-	stopReconcile func()
-}
+const summaryJobTimeout = 30 * time.Minute
 
-func newSummaryWorkerRuntime(db *postgres.DB, tc *temporal.Client, cfg Config, logger *slog.Logger) (*summaryWorkerRuntime, error) {
-	providerSvc := BuildProviderService(db, cfg)
-	accountRepo := postgres.NewAccountRepository(db)
-	accountSvc := account.NewService(accountRepo, nil, account.Config{JWTSecret: cfg.JWTSecret})
-	runtimeSettings := newRuntimeSettingsCache(accountSvc, providerSvc, cfg)
-	llmClient := buildDynamicLLMClient(providerSvc, nil)
-	summaryRepo := postgres.NewSummaryRepository(db)
+// startSummaryWorkerPool launches a bounded pool of PostgreSQL SKIP LOCKED
+// goroutines that drain closed epochs from context_summaries without Temporal.
+// It reuses the worker process's audited LLM client and runtime settings cache.
+func startSummaryWorkerPool(
+	parentCtx context.Context,
+	summaryRepo *postgres.SummaryRepository,
+	llmClient agent.LLMClient,
+	runtimeSettings *runtimeSettingsCache,
+	cfg Config,
+	logger *slog.Logger,
+) func() {
+	if summaryRepo == nil || llmClient == nil {
+		return func() {}
+	}
+	concurrency := cfg.SummaryWorkerConcurrency
+	if concurrency <= 0 {
+		concurrency = 1
+	}
+	pollInterval := cfg.SummaryPollInterval
+	if pollInterval <= 0 {
+		pollInterval = 2 * time.Second
+	}
+
 	runner := summary.NewWorker(summaryRepo, summaryLLMBridge{llm: llmClient}, summary.WorkerConfig{
 		Model:                  cfg.SummaryModel,
 		ReasoningEffort:        cfg.SummaryReasoningEffort,
@@ -37,49 +43,49 @@ func newSummaryWorkerRuntime(db *postgres.DB, tc *temporal.Client, cfg Config, l
 		MaxSourceTokens:        cfg.SummaryMaxSourceTokens,
 		MaxSummaryOutputTokens: cfg.SummaryMaxSummaryTokens,
 	})
-	acts := &delivtemporal.SummaryActivities{Runner: runner}
-	worker := sdkworker.New(tc.SDK, cfg.TemporalSummaryTaskQueue, sdkworker.Options{
-		MaxConcurrentActivityExecutionSize: cfg.SummaryWorkerConcurrency,
-	})
-	delivtemporal.RegisterSummary(worker, acts)
-	starter := temporal.NewSummaryStarter(tc, cfg.TemporalSummaryTaskQueue)
-	stopReconcile := startSummaryReconciler(summaryRepo, starter, cfg, logger)
-	return &summaryWorkerRuntime{
-		Worker: worker, SummaryRepo: summaryRepo, stopReconcile: stopReconcile,
-	}, nil
-}
 
-func startSummaryReconciler(repo *postgres.SummaryRepository, starter summary.Starter, cfg Config, logger *slog.Logger) func() {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	run := func() {
-		pending, err := repo.ListPending(ctx, 100, cfg.SummaryMaxAttempts)
-		if err != nil {
-			logger.Warn("list pending epoch summaries failed", "error", err)
-			return
-		}
-		for _, in := range pending {
-			if err := starter.StartEpochSummary(ctx, in.UserID, in.AssistantID, in.Epoch); err != nil {
-				logger.Warn("start pending epoch summary failed", "assistant_id", in.AssistantID, "epoch", in.Epoch, "error", err)
-			}
-		}
+	loopCtx, cancel := context.WithCancel(parentCtx)
+	var wg sync.WaitGroup
+
+	if logger != nil {
+		logger.Info("starting PostgreSQL L3 summary worker pool",
+			"concurrency", concurrency,
+			"poll_interval", pollInterval,
+			"max_attempts", cfg.SummaryMaxAttempts)
 	}
-	go func() {
-		defer close(done)
-		run()
-		ticker := time.NewTicker(cfg.SummaryReconcileInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				run()
+
+	for i := 0; i < concurrency; i++ {
+		wg.Add(1)
+		go func(slot int) {
+			defer wg.Done()
+			errBackoff := time.Second
+			for loopCtx.Err() == nil {
+				jobCtx, jobCancel := context.WithTimeout(loopCtx, summaryJobTimeout)
+				claimed, err := runner.ClaimAndRunNext(jobCtx, cfg.SummaryMaxAttempts)
+				jobCancel()
+				if err != nil {
+					if loopCtx.Err() != nil {
+						return
+					}
+					if logger != nil {
+						logger.Warn("epoch summary job failed", "worker_slot", slot, "error", err)
+					}
+					if !claimed {
+						sleepCtx(loopCtx, errBackoff)
+						errBackoff = nextLoopBackoff(errBackoff)
+					}
+					continue
+				}
+				errBackoff = time.Second
+				if !claimed {
+					sleepCtx(loopCtx, pollInterval)
+				}
 			}
-		}
-	}()
+		}(i)
+	}
+
 	return func() {
 		cancel()
-		<-done
+		wg.Wait()
 	}
 }
