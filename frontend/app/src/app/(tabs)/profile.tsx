@@ -1,8 +1,17 @@
 import Constants from 'expo-constants';
+import * as ImagePicker from 'expo-image-picker';
 import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BentoCard } from '@/components/glass/bento-card';
 import { DOCK_RESERVED_HEIGHT } from '@/components/glass/floating-island-dock';
@@ -20,7 +29,8 @@ import { GlassInput, SegmentedPills } from '@/components/ui/glass-input';
 import { ApiError } from '@/lib/api/client';
 import { yukiApi } from '@/lib/api/yuki';
 import { getInterestCards, resolveInterestColors } from '@/lib/constants/interests';
-import { hapticConfirm, hapticSegment, hapticToggle } from '@/lib/haptics';
+import { formatUsdMicros } from '@/lib/formatters/chat';
+import { hapticConfirm, hapticSegment, hapticSuccess, hapticToggle } from '@/lib/haptics';
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -106,6 +116,8 @@ export default function ProfileScreen() {
 
   const [editOpen, setEditOpen] = useState(false);
   const [displayName, setDisplayName] = useState(user?.display_name ?? '');
+  const [avatarLocalUri, setAvatarLocalUri] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [remoteInterests, setRemoteInterests] = useState<InterestTopic[]>([]);
@@ -223,6 +235,35 @@ export default function ProfileScreen() {
     }
   };
 
+  const handlePickAvatar = async () => {
+    if (uploadingAvatar) return;
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      setUploadingAvatar(true);
+      const uploaded = await yukiApi.uploadMedia({
+        uri: asset.uri,
+        name: asset.fileName || `user-avatar-${Date.now()}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        webFile: asset.file,
+      });
+      await updateProfile({ avatar_asset_id: uploaded.id });
+      setAvatarLocalUri(asset.uri);
+      hapticSuccess();
+      showAppToast(t('profile.avatarUpdated'), 'success');
+    } catch (err) {
+      showAppToast(err instanceof ApiError ? err.message : t('chat.attachmentFailed'), 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const handleSaveProfile = async () => {
     const trimmed = displayName.trim();
     if (!trimmed) return;
@@ -336,10 +377,29 @@ export default function ProfileScreen() {
         gap: 20,
       }}
     >
-      {/* 纯画布个人头图区（无外框，居中展示，轻点即编辑昵称） */}
+      {/* 纯画布个人头图区（无外框，居中展示，轻点头像更换头像） */}
       <View style={styles.heroSection}>
-        <JellyPressable onPress={openEditProfile}>
-          <AvatarBadge name={userTitle} seed={user?.id || 'me'} size={84} />
+        <JellyPressable
+          onPress={() => void handlePickAvatar()}
+          disabled={uploadingAvatar}
+          accessibilityLabel={t('profile.changeAvatar')}
+        >
+          <View style={styles.avatarWrap}>
+            <AvatarBadge
+              name={userTitle}
+              seed={user?.id || 'me'}
+              assetId={user?.avatar_asset_id}
+              imageUrl={avatarLocalUri}
+              size={84}
+            />
+            <View style={[styles.avatarCameraBadge, { backgroundColor: palette.accent }]}>
+              {uploadingAvatar ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <AppIcon name="camera" size={14} color="#FFFFFF" />
+              )}
+            </View>
+          </View>
         </JellyPressable>
 
         <Text numberOfLines={1} style={[styles.heroName, { color: palette.text }]}>
@@ -371,7 +431,7 @@ export default function ProfileScreen() {
                   styles.iconBadge,
                   {
                     backgroundColor:
-                      creditAccount.status === 'frozen' || creditAccount.available <= 0
+                      creditAccount.status === 'frozen' || creditAccount.available_usd_micros <= 0
                         ? palette.danger
                         : palette.success,
                   },
@@ -386,7 +446,7 @@ export default function ProfileScreen() {
                   Typography.tabular,
                   {
                     color:
-                      creditAccount.status === 'frozen' || creditAccount.available <= 0
+                      creditAccount.status === 'frozen' || creditAccount.available_usd_micros <= 0
                         ? palette.danger
                         : palette.textSecondary,
                   },
@@ -394,7 +454,7 @@ export default function ProfileScreen() {
               >
                 {creditAccount.status === 'frozen'
                   ? t('profile.creditsFrozen')
-                  : creditAccount.available.toLocaleString(locale)}
+                  : formatUsdMicros(creditAccount.available_usd_micros)}
               </Text>
             </View>
           ) : null}
@@ -546,7 +606,31 @@ export default function ProfileScreen() {
         position="bottom"
       >
         <View style={styles.modalStack}>
-          <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.editName')}</Text>
+          <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.edit')}</Text>
+          <View style={styles.modalAvatarCenter}>
+            <JellyPressable
+              onPress={() => void handlePickAvatar()}
+              disabled={uploadingAvatar}
+              accessibilityLabel={t('profile.changeAvatar')}
+            >
+              <View style={styles.avatarWrap}>
+                <AvatarBadge
+                  name={displayName.trim() || userTitle}
+                  seed={user?.id || 'me'}
+                  assetId={user?.avatar_asset_id}
+                  imageUrl={avatarLocalUri}
+                  size={74}
+                />
+                <View style={[styles.avatarCameraBadge, { backgroundColor: palette.accent }]}>
+                  {uploadingAvatar ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <AppIcon name="camera" size={13} color="#FFFFFF" />
+                  )}
+                </View>
+              </View>
+            </JellyPressable>
+          </View>
           <GlassInput
             label={t('auth.nickname')}
             value={displayName}
@@ -653,6 +737,23 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 4,
     gap: 6,
+  },
+  avatarWrap: {
+    position: 'relative',
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalAvatarCenter: {
+    alignItems: 'center',
+    paddingVertical: 4,
   },
   heroName: {
     fontSize: 24,

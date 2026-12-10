@@ -524,8 +524,9 @@ export const MessageBubble = memo(function MessageBubble({
     () =>
       Gesture.Pan()
         .enabled(Boolean(onQuickReply && !message._optimistic))
-        .activeOffsetX([14, 999])
-        .failOffsetY([-12, 12])
+        .activeOffsetX(16)
+        .failOffsetX(-10)
+        .failOffsetY([-8, 8])
         .onUpdate((e) => {
           const clamped = Math.max(0, Math.min(56, e.translationX * 0.65));
           swipeX.set(clamped);

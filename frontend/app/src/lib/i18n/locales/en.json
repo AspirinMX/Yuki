@@ -324,6 +324,8 @@
   "profile.customMcp": "Custom MCP extensions",
   "profile.dark": "Dark",
   "profile.defaultUser": "Yuki user",
+  "profile.avatarUpdated": "Avatar updated",
+  "profile.changeAvatar": "Change avatar",
   "profile.edit": "Edit profile",
   "profile.editName": "Edit display name",
   "profile.enterName": "Enter your display name",

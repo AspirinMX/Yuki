@@ -181,8 +181,11 @@ export const yukiApi = {
 
   getCreditAccount: () => apiRequest<CreditAccount>('/credits/account'),
 
-  updateMe: (payload: { display_name?: string; settings?: UserSettings }) =>
-    apiRequest<User>('/me', { method: 'PATCH', body: payload }),
+  updateMe: (payload: {
+    display_name?: string;
+    avatar_asset_id?: string | null;
+    settings?: UserSettings;
+  }) => apiRequest<User>('/me', { method: 'PATCH', body: payload }),
 
   listInterests: () => apiRequest<{ items: InterestTopic[] }>('/interests'),
 

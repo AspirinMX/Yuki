@@ -428,3 +428,24 @@ export function parseCronToPicker(expr?: string): {
   }
   return { frequency: 'daily', hour, minute, weekdays: [1, 2, 3, 4, 5], dayOfMonth: 1 };
 }
+
+
+const USD_MICROS_PER_DOLLAR = 1_000_000;
+
+/**
+ * Formats integer USD micros (1 USD = 1,000,000 micros) as a clean USD string
+ * (e.g. $10.00, $0.25, $0.0012) without floating-point precision drift.
+ */
+export function formatUsdMicros(micros?: number | null): string {
+  const n = typeof micros === 'number' && Number.isFinite(micros) ? Math.trunc(micros) : 0;
+  const neg = n < 0;
+  const abs = Math.abs(n);
+  const whole = Math.floor(abs / USD_MICROS_PER_DOLLAR);
+  const fracRaw = String(abs % USD_MICROS_PER_DOLLAR).padStart(6, '0');
+  let frac = fracRaw.replace(/0+$/, '');
+  if (frac.length < 2) {
+    frac = frac.padEnd(2, '0');
+  }
+  const wholeStr = whole.toLocaleString('en-US');
+  return `${neg ? '-' : ''}$${wholeStr}.${frac}`;
+}

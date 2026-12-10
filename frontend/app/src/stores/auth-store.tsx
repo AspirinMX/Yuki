@@ -48,7 +48,11 @@ interface AuthContextValue {
     totp_code?: string;
     confirmation: 'DELETE';
   }) => Promise<void>;
-  updateProfile: (payload: { display_name?: string; settings?: UserSettings }) => Promise<User>;
+  updateProfile: (payload: {
+    display_name?: string;
+    avatar_asset_id?: string | null;
+    settings?: UserSettings;
+  }) => Promise<User>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -219,7 +223,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const updateProfile = useCallback(
-    async (payload: { display_name?: string; settings?: UserSettings }) => {
+    async (payload: {
+      display_name?: string;
+      avatar_asset_id?: string | null;
+      settings?: UserSettings;
+    }) => {
       const updated = await yukiApi.updateMe(payload);
       setUser(updated);
       await saveCachedUser(updated);

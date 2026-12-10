@@ -280,7 +280,6 @@ export default function ChatScreen() {
     retryMessage,
     discardFailedMessage,
     markRead,
-    cancelActiveRun,
     upsertAssistantLocal,
     setActiveChatId,
   } = useChat();
@@ -290,7 +289,6 @@ export default function ChatScreen() {
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [hasMoreOlder, setHasMoreOlder] = useState(true);
-  const [stopping, setStopping] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [toastText, setToastText] = useState<string | null>(null);
   const [replyTarget, setReplyTarget] = useState<Message | null>(null);
@@ -495,18 +493,6 @@ export default function ChatScreen() {
     }
   };
 
-  const handleStop = async () => {
-    if (!assistantId) return;
-    setStopping(true);
-    try {
-      await cancelActiveRun(assistantId);
-    } catch {
-      showToast(t('chat.stopFailed'));
-    } finally {
-      setStopping(false);
-    }
-  };
-
   const handleCopyMessage = async (msg: Message) => {
     setActionTarget(null);
     const body = msg.content_text?.trim();
@@ -640,7 +626,6 @@ export default function ChatScreen() {
 
   const activeRun = assistantId ? activeRuns[assistantId] : undefined;
   const liveLabel = formatAssistantLiveStatus(assistant?.status, activeRun?.toolName, t);
-  const canStopRun = Boolean(activeRun?.runId);
   const reducedMotion = useReducedMotion();
   const statusPulse = useSharedValue(1);
   const showStatusPulse = Boolean(liveLabel) || wsState === 'reconnecting';
@@ -708,10 +693,7 @@ export default function ChatScreen() {
               radius={Radii.pill}
               floating
               interactive
-              contentStyle={[
-                styles.centerPillInner,
-                canStopRun ? styles.centerPillInnerWithStop : null,
-              ]}
+              contentStyle={styles.centerPillInner}
             >
               <JellyPressable
                 onPress={() => {
@@ -756,24 +738,6 @@ export default function ChatScreen() {
                   </View>
                 </View>
               </JellyPressable>
-
-              {canStopRun ? (
-                <JellyPressable
-                  compact
-                  disabled={stopping}
-                  haptic="medium"
-                  onPress={() => void handleStop()}
-                  accessibilityLabel={t('chat.stop')}
-                >
-                  <View style={[styles.headerStopBtn, { backgroundColor: palette.dangerSoft }]}>
-                    {stopping ? (
-                      <ActivityIndicator size="small" color={palette.danger} />
-                    ) : (
-                      <AppIcon name="stop" size={14} color={palette.danger} />
-                    )}
-                  </View>
-                </JellyPressable>
-              ) : null}
             </LiquidGlassSurface>
           </View>
 
@@ -1247,9 +1211,6 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     paddingVertical: 6,
   },
-  centerPillInnerWithStop: {
-    paddingRight: 7,
-  },
   centerPillMain: {
     flex: 1,
     flexDirection: 'row',
@@ -1283,13 +1244,6 @@ const styles = StyleSheet.create({
   },
   navSubActive: {
     fontWeight: '600',
-  },
-  headerStopBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   toastWrap: {
     alignItems: 'center',

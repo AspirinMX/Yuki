@@ -324,6 +324,8 @@
   "profile.customMcp": "自定义 MCP 扩展",
   "profile.dark": "深色",
   "profile.defaultUser": "Yuki 用户",
+  "profile.avatarUpdated": "头像已更新",
+  "profile.changeAvatar": "更换头像",
   "profile.edit": "编辑资料",
   "profile.editName": "编辑昵称",
   "profile.enterName": "输入你的昵称",

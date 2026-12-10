@@ -62,9 +62,9 @@ export interface TOTPSetupResult {
 
 export interface CreditAccount {
   user_id: string;
-  balance: number;
-  reserved: number;
-  available: number;
+  balance_usd_micros: number;
+  reserved_usd_micros: number;
+  available_usd_micros: number;
   status: 'active' | 'frozen' | string;
   frozen_reason?: string;
   frozen_at?: string | null;
