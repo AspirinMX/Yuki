@@ -38,9 +38,9 @@ func (r *CreditRepository) GetAccount(ctx context.Context, userID uuid.UUID) (cr
 	}
 	return scanCreditAccount(r.db.Pool.QueryRow(ctx, `
 		SELECT a.user_id, u.username, u.email, a.status, a.frozen_reason, a.frozen_at, a.updated_at,
-		       COALESCE((SELECT balance_after FROM credit_ledger_entries
+		       COALESCE((SELECT balance_after_usd_micros FROM credit_ledger_entries
 		           WHERE user_id = a.user_id ORDER BY id DESC LIMIT 1), 0),
-		       COALESCE((SELECT SUM(amount) FROM credit_holds
+		       COALESCE((SELECT SUM(amount_usd_micros) FROM credit_holds
 		           WHERE user_id = a.user_id AND status = 'active' AND expires_at > now()), 0)
 		FROM credit_accounts a JOIN users u ON u.id = a.user_id
 		WHERE a.user_id = $1
@@ -63,9 +63,9 @@ func (r *CreditRepository) ListAccounts(ctx context.Context, query string, limit
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT u.id, u.username, u.email,
 		       COALESCE(a.status, 'active'), COALESCE(a.frozen_reason, ''), a.frozen_at, COALESCE(a.updated_at, u.updated_at),
-		       COALESCE((SELECT balance_after FROM credit_ledger_entries
+		       COALESCE((SELECT balance_after_usd_micros FROM credit_ledger_entries
 		           WHERE user_id = u.id ORDER BY id DESC LIMIT 1), 0),
-		       COALESCE((SELECT SUM(amount) FROM credit_holds
+		       COALESCE((SELECT SUM(amount_usd_micros) FROM credit_holds
 		           WHERE user_id = u.id AND status = 'active' AND expires_at > now()), 0)
 		FROM users u LEFT JOIN credit_accounts a ON a.user_id = u.id
 		`+where+`
@@ -94,7 +94,7 @@ func (r *CreditRepository) ListLedger(ctx context.Context, userID uuid.UUID, lim
 		offset = 0
 	}
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, user_id, delta, balance_after, kind, reason, actor_id,
+		SELECT id, user_id, delta_usd_micros, balance_after_usd_micros, kind, reason, actor_id,
 		       reference_type, reference_id, reverses_entry_id, idempotency_key, created_at
 		FROM credit_ledger_entries WHERE user_id = $1 ORDER BY id DESC LIMIT $2 OFFSET $3
 	`, userID, limit, offset)
@@ -105,7 +105,7 @@ func (r *CreditRepository) ListLedger(ctx context.Context, userID uuid.UUID, lim
 	out := make([]credit.LedgerEntry, 0)
 	for rows.Next() {
 		var e credit.LedgerEntry
-		if err := rows.Scan(&e.ID, &e.UserID, &e.Delta, &e.BalanceAfter, &e.Kind, &e.Reason, &e.ActorID,
+		if err := rows.Scan(&e.ID, &e.UserID, &e.DeltaUSDMicros, &e.BalanceAfterUSDMicros, &e.Kind, &e.Reason, &e.ActorID,
 			&e.ReferenceType, &e.ReferenceID, &e.ReversesEntryID, &e.IdempotencyKey, &e.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -123,8 +123,8 @@ func (r *CreditRepository) ListUsage(ctx context.Context, userID uuid.UUID, limi
 	}
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT id, user_id, assistant_id, run_id, tool_call_id, source_type, source_id,
-		       product_key, price_book_id, lines, held_credits, actual_credits, overage_credits,
-		       unbilled_credits, status, occurred_at, ledger_entry_id, idempotency_key, created_at
+		       product_key, price_book_id, lines, held_usd_micros, actual_usd_micros, overage_usd_micros,
+		       unbilled_usd_micros, status, occurred_at, ledger_entry_id, idempotency_key, created_at
 		FROM credit_usage_events WHERE user_id = $1 ORDER BY occurred_at DESC LIMIT $2 OFFSET $3
 	`, userID, limit, offset)
 	if err != nil {
@@ -147,7 +147,7 @@ func (r *CreditRepository) ApplyDelta(ctx context.Context, in credit.ApplyDeltaI
 	var entryID int64
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT balance_after, entry_id FROM credit_apply_delta($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-	`, in.UserID, in.Delta, in.Kind, in.Reason, in.ActorID, in.ReferenceType, in.ReferenceID,
+	`, in.UserID, in.DeltaUSDMicros, in.Kind, in.Reason, in.ActorID, in.ReferenceType, in.ReferenceID,
 		in.ReversesEntryID, in.AllowNegative, in.IdempotencyKey).Scan(&balance, &entryID)
 	if err != nil {
 		return credit.LedgerEntry{}, mapCreditError(err)
@@ -160,8 +160,8 @@ func (r *CreditRepository) ApplyUsage(ctx context.Context, in credit.ApplyUsageI
 	err := r.db.Pool.QueryRow(ctx, `
 		SELECT charged, unbilled, balance_after, entry_id
 		FROM credit_apply_usage($1,$2,$3,$4,$5,$6,$7)
-	`, in.UserID, in.Actual, in.AllowNegative, in.Reason, in.ReferenceType, in.ReferenceID,
-		in.IdempotencyKey).Scan(&res.Charged, &res.Unbilled, &res.BalanceAfter, &res.EntryID)
+	`, in.UserID, in.ActualUSDMicros, in.AllowNegative, in.Reason, in.ReferenceType, in.ReferenceID,
+		in.IdempotencyKey).Scan(&res.ChargedUSDMicros, &res.UnbilledUSDMicros, &res.BalanceAfterUSDMicros, &res.EntryID)
 	if err != nil {
 		return credit.UsageResult{}, mapCreditError(err)
 	}
@@ -176,13 +176,13 @@ func (r *CreditRepository) InsertUsageEvent(ctx context.Context, ev credit.Usage
 	_, err = r.db.Pool.Exec(ctx, `
 		INSERT INTO credit_usage_events (
 			id, user_id, assistant_id, run_id, tool_call_id, source_type, source_id,
-			product_key, price_book_id, lines, held_credits, actual_credits, overage_credits,
-			unbilled_credits, status, occurred_at, ledger_entry_id, idempotency_key
+			product_key, price_book_id, lines, held_usd_micros, actual_usd_micros, overage_usd_micros,
+			unbilled_usd_micros, status, occurred_at, ledger_entry_id, idempotency_key
 		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT (idempotency_key) DO NOTHING
 	`, ev.ID, ev.UserID, ev.AssistantID, ev.RunID, ev.ToolCallID, ev.SourceType, ev.SourceID,
-		ev.ProductKey, ev.PriceBookID, lines, ev.HeldCredits, ev.ActualCredits, ev.OverageCredits,
-		ev.UnbilledCredits, ev.Status, ev.OccurredAt, ev.LedgerEntryID, ev.IdempotencyKey)
+		ev.ProductKey, ev.PriceBookID, lines, ev.HeldUSDMicros, ev.ActualUSDMicros, ev.OverageUSDMicros,
+		ev.UnbilledUSDMicros, ev.Status, ev.OccurredAt, ev.LedgerEntryID, ev.IdempotencyKey)
 	return err
 }
 
@@ -236,25 +236,35 @@ func (r *CreditRepository) ListPriceBooks(ctx context.Context) ([]credit.PriceBo
 func (r *CreditRepository) CreatePriceBook(ctx context.Context, in credit.CreatePriceBookInput) (credit.PriceBook, error) {
 	var book credit.PriceBook
 	err := r.db.WithTx(ctx, func(tx pgx.Tx) error {
+		version := in.Version
+		if version <= 0 {
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) + 1 FROM credit_price_books`).Scan(&version); err != nil {
+				return err
+			}
+		}
 		bookID := id.New()
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO credit_price_books (id, version, status, effective_from, created_by)
 			VALUES ($1,$2,'draft',$3,$4)
 			RETURNING id, version, status, effective_from, created_by, created_at
-		`, bookID, in.Version, in.EffectiveFrom, in.CreatedBy).Scan(
+		`, bookID, version, in.EffectiveFrom, in.CreatedBy).Scan(
 			&book.ID, &book.Version, &book.Status, &book.EffectiveFrom, &book.CreatedBy, &book.CreatedAt,
 		); err != nil {
 			return err
 		}
 		for _, p := range in.Prices {
-			dims, err := json.Marshal(p.Dimensions)
+			dimsMap := p.Dimensions
+			if dimsMap == nil {
+				dimsMap = map[string]string{}
+			}
+			dims, err := json.Marshal(dimsMap)
 			if err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO credit_prices (id, price_book_id, product_key, meter, dimensions, unit_size, credits_per_unit)
+				INSERT INTO credit_prices (id, price_book_id, product_key, meter, dimensions, unit_size, usd_micros_per_unit)
 				VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7)
-			`, id.New(), book.ID, p.ProductKey, p.Meter, dims, p.UnitSize, p.CreditsPerUnit); err != nil {
+			`, id.New(), book.ID, p.ProductKey, p.Meter, dims, p.UnitSize, p.USDMicrosPerUnit); err != nil {
 				return err
 			}
 		}
@@ -303,7 +313,7 @@ func (r *CreditRepository) ListProducts(ctx context.Context) ([]credit.ProductPo
 
 func (r *CreditRepository) Hold(ctx context.Context, in credit.HoldInput) error {
 	_, err := r.db.Pool.Exec(ctx, `SELECT credit_hold($1,$2,$3,$4,$5,$6)`,
-		in.ID, in.UserID, in.Amount, in.ReferenceType, in.ReferenceID, in.ExpiresAt)
+		in.ID, in.UserID, in.AmountUSDMicros, in.ReferenceType, in.ReferenceID, in.ExpiresAt)
 	return mapCreditError(err)
 }
 
@@ -369,18 +379,18 @@ func (r *CreditRepository) MarkSandboxSegmentBilled(ctx context.Context, id uuid
 func (r *CreditRepository) getLedgerEntry(ctx context.Context, entryID int64) (credit.LedgerEntry, error) {
 	var e credit.LedgerEntry
 	err := r.db.Pool.QueryRow(ctx, `
-		SELECT id, user_id, delta, balance_after, kind, reason, actor_id,
+		SELECT id, user_id, delta_usd_micros, balance_after_usd_micros, kind, reason, actor_id,
 		       reference_type, reference_id, reverses_entry_id, idempotency_key, created_at
 		FROM credit_ledger_entries WHERE id = $1
-	`, entryID).Scan(&e.ID, &e.UserID, &e.Delta, &e.BalanceAfter, &e.Kind, &e.Reason, &e.ActorID,
+	`, entryID).Scan(&e.ID, &e.UserID, &e.DeltaUSDMicros, &e.BalanceAfterUSDMicros, &e.Kind, &e.Reason, &e.ActorID,
 		&e.ReferenceType, &e.ReferenceID, &e.ReversesEntryID, &e.IdempotencyKey, &e.CreatedAt)
 	return e, err
 }
 
 func (r *CreditRepository) listCreditPrices(ctx context.Context, bookID uuid.UUID) ([]credit.Price, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, price_book_id, product_key, meter, dimensions, unit_size, credits_per_unit
-		FROM credit_prices WHERE price_book_id = $1 ORDER BY product_key, meter
+		SELECT id, price_book_id, product_key, meter, dimensions, unit_size, usd_micros_per_unit
+		FROM credit_prices WHERE price_book_id = $1 ORDER BY product_key, dimensions::text, meter
 	`, bookID)
 	if err != nil {
 		return nil, err
@@ -390,7 +400,7 @@ func (r *CreditRepository) listCreditPrices(ctx context.Context, bookID uuid.UUI
 	for rows.Next() {
 		var p credit.Price
 		var raw []byte
-		if err := rows.Scan(&p.ID, &p.PriceBookID, &p.ProductKey, &p.Meter, &raw, &p.UnitSize, &p.CreditsPerUnit); err != nil {
+		if err := rows.Scan(&p.ID, &p.PriceBookID, &p.ProductKey, &p.Meter, &raw, &p.UnitSize, &p.USDMicrosPerUnit); err != nil {
 			return nil, err
 		}
 		if len(raw) > 0 {
@@ -407,10 +417,10 @@ func (r *CreditRepository) listCreditPrices(ctx context.Context, bookID uuid.UUI
 func scanCreditAccount(scanner rowScanner) (credit.Account, error) {
 	var a credit.Account
 	if err := scanner.Scan(&a.UserID, &a.Username, &a.Email, &a.Status, &a.FrozenReason, &a.FrozenAt, &a.UpdatedAt,
-		&a.Balance, &a.Reserved); err != nil {
+		&a.BalanceUSDMicros, &a.ReservedUSDMicros); err != nil {
 		return credit.Account{}, err
 	}
-	a.Available = a.Balance - a.Reserved
+	a.AvailableUSDMicros = a.BalanceUSDMicros - a.ReservedUSDMicros
 	return a, nil
 }
 
@@ -425,7 +435,7 @@ func scanCreditUsage(scanner rowScanner) (credit.UsageEvent, error) {
 	var lines []byte
 	if err := scanner.Scan(&ev.ID, &ev.UserID, &ev.AssistantID, &ev.RunID, &ev.ToolCallID,
 		&ev.SourceType, &ev.SourceID, &ev.ProductKey, &ev.PriceBookID, &lines,
-		&ev.HeldCredits, &ev.ActualCredits, &ev.OverageCredits, &ev.UnbilledCredits,
+		&ev.HeldUSDMicros, &ev.ActualUSDMicros, &ev.OverageUSDMicros, &ev.UnbilledUSDMicros,
 		&ev.Status, &ev.OccurredAt, &ev.LedgerEntryID, &ev.IdempotencyKey, &ev.CreatedAt); err != nil {
 		return credit.UsageEvent{}, err
 	}

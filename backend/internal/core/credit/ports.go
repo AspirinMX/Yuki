@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Repository persists the append-only credit ledger and its derived views.
+// Repository persists the append-only USD-micros ledger and its derived views.
 type Repository interface {
 	EnsureAccount(ctx context.Context, userID uuid.UUID) error
 	GetAccount(ctx context.Context, userID uuid.UUID) (Account, error)
@@ -36,11 +36,11 @@ type Repository interface {
 	MarkSandboxSegmentBilled(ctx context.Context, id uuid.UUID, lastBilledAt, at time.Time) error
 }
 
-// ApplyDeltaInput is an admin grant/adjustment/reversal. Delta is signed; the
-// repository never accepts a target balance.
+// ApplyDeltaInput is an admin grant/adjustment/reversal. DeltaUSDMicros is signed;
+// the repository never accepts a target balance.
 type ApplyDeltaInput struct {
 	UserID          uuid.UUID
-	Delta           int64
+	DeltaUSDMicros  int64
 	Kind            string
 	Reason          string
 	ActorID         *uuid.UUID
@@ -51,37 +51,38 @@ type ApplyDeltaInput struct {
 	IdempotencyKey  string
 }
 
-// ApplyUsageInput records actual provider usage. AllowNegative=true is used by
+// ApplyUsageInput records actual provider usage in USD micros. AllowNegative=true is used by
 // model/search requests, which cannot be stopped after they are sent.
 type ApplyUsageInput struct {
-	UserID         uuid.UUID
-	Actual         int64
-	AllowNegative  bool
-	Reason         string
-	ReferenceType  string
-	ReferenceID    string
-	IdempotencyKey string
+	UserID          uuid.UUID
+	ActualUSDMicros int64
+	AllowNegative   bool
+	Reason          string
+	ReferenceType   string
+	ReferenceID     string
+	IdempotencyKey  string
 }
 
-// UsageResult is the outcome of one usage charge.
+// UsageResult is the outcome of one usage charge in USD micros.
 type UsageResult struct {
-	Charged      int64
-	Unbilled     int64
-	BalanceAfter int64
-	EntryID      *int64
+	ChargedUSDMicros      int64
+	UnbilledUSDMicros     int64
+	BalanceAfterUSDMicros int64
+	EntryID               *int64
 }
 
-// HoldInput reserves available credits for a time-based sandbox interval.
+// HoldInput reserves available USD micros for a time-based sandbox interval.
 type HoldInput struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	Amount        int64
-	ReferenceType string
-	ReferenceID   string
-	ExpiresAt     time.Time
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	AmountUSDMicros int64
+	ReferenceType   string
+	ReferenceID     string
+	ExpiresAt       time.Time
 }
 
 // CreatePriceBookInput creates a draft price book and its complete price set.
+// If Version <= 0, the repository automatically assigns MAX(version) + 1.
 type CreatePriceBookInput struct {
 	Version       int
 	EffectiveFrom time.Time
@@ -89,11 +90,11 @@ type CreatePriceBookInput struct {
 	Prices        []PriceInput
 }
 
-// PriceInput is one integer-credit rate.
+// PriceInput is one USD-micros rate.
 type PriceInput struct {
-	ProductKey     string            `json:"product_key"`
-	Meter          string            `json:"meter"`
-	Dimensions     map[string]string `json:"dimensions,omitempty"`
-	UnitSize       int64             `json:"unit_size"`
-	CreditsPerUnit int64             `json:"credits_per_unit"`
+	ProductKey       string            `json:"product_key"`
+	Meter            string            `json:"meter"`
+	Dimensions       map[string]string `json:"dimensions,omitempty"`
+	UnitSize         int64             `json:"unit_size"`
+	USDMicrosPerUnit int64             `json:"usd_micros_per_unit"`
 }

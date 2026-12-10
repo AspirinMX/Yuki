@@ -122,11 +122,11 @@ func (s *Service) EnsureActive(ctx context.Context, userID uuid.UUID) error {
 	return nil
 }
 
-// AdminDelta is the only admin write path. Delta is signed; a target balance is
+// AdminDelta is the only admin write path. DeltaUSDMicros is signed; a target balance is
 // never accepted. Ordinary negative adjustments cannot go below zero or reserved.
 func (s *Service) AdminDelta(ctx context.Context, in ApplyDeltaInput) (LedgerEntry, error) {
-	if in.Delta == 0 {
-		return LedgerEntry{}, fmt.Errorf("%w: delta must be non-zero", ErrInvalidDelta)
+	if in.DeltaUSDMicros == 0 {
+		return LedgerEntry{}, fmt.Errorf("%w: delta_usd_micros must be non-zero", ErrInvalidDelta)
 	}
 	if strings.TrimSpace(in.Reason) == "" {
 		return LedgerEntry{}, fmt.Errorf("%w: reason is required", ErrInvalidDelta)
@@ -139,7 +139,7 @@ func (s *Service) AdminDelta(ctx context.Context, in ApplyDeltaInput) (LedgerEnt
 	default:
 		return LedgerEntry{}, fmt.Errorf("%w: kind must be grant, adjustment or reversal", ErrInvalidDelta)
 	}
-	if in.Delta < 0 && !in.AllowNegative && in.Kind == KindGrant {
+	if in.DeltaUSDMicros < 0 && !in.AllowNegative && in.Kind == KindGrant {
 		return LedgerEntry{}, fmt.Errorf("%w: grant must be positive", ErrInvalidDelta)
 	}
 	return s.repo.ApplyDelta(ctx, in)
@@ -191,18 +191,18 @@ func (s *Service) ChargeLLM(ctx context.Context, in LLMChargeInput) (UsageEvent,
 
 	key := llmIdempotencyKey(in)
 	ev := UsageEvent{
-		ID:             id.New(),
-		UserID:         in.UserID,
-		AssistantID:    in.AssistantID,
-		RunID:          in.RunID,
-		SourceType:     "llm",
-		SourceID:       in.ResponseID,
-		ProductKey:     ProductLLM,
-		Lines:          lines,
-		ActualCredits:  total,
-		Status:         UsagePlatform,
-		OccurredAt:     occurred,
-		IdempotencyKey: key,
+		ID:              id.New(),
+		UserID:          in.UserID,
+		AssistantID:     in.AssistantID,
+		RunID:           in.RunID,
+		SourceType:      "llm",
+		SourceID:        in.ResponseID,
+		ProductKey:      ProductLLM,
+		Lines:           lines,
+		ActualUSDMicros: total,
+		Status:          UsagePlatform,
+		OccurredAt:      occurred,
+		IdempotencyKey:  key,
 	}
 	if p, err := s.pricer(ctx); err == nil {
 		bookID := p.book.ID
@@ -213,13 +213,13 @@ func (s *Service) ChargeLLM(ctx context.Context, in LLMChargeInput) (UsageEvent,
 		ev.Status = UsageCharged
 		if total > 0 {
 			res, err := s.repo.ApplyUsage(ctx, ApplyUsageInput{
-				UserID:         in.UserID,
-				Actual:         total,
-				AllowNegative:  true,
-				Reason:         "llm " + in.Source,
-				ReferenceType:  "llm",
-				ReferenceID:    in.ResponseID,
-				IdempotencyKey: key,
+				UserID:          in.UserID,
+				ActualUSDMicros: total,
+				AllowNegative:   true,
+				Reason:          "llm " + in.Source,
+				ReferenceType:   "llm",
+				ReferenceID:     in.ResponseID,
+				IdempotencyKey:  key,
 			})
 			if err != nil {
 				return UsageEvent{}, err
@@ -270,19 +270,19 @@ func (s *Service) ChargeSearch(ctx context.Context, in SearchChargeInput) (Usage
 		key = fmt.Sprintf("search:%s:%d", in.UserID, occurred.UnixNano())
 	}
 	ev := UsageEvent{
-		ID:             id.New(),
-		UserID:         in.UserID,
-		AssistantID:    in.AssistantID,
-		RunID:          in.RunID,
-		ToolCallID:     in.ToolCallID,
-		SourceType:     "tool",
-		SourceID:       key,
-		ProductKey:     ProductSearch,
-		Lines:          lines,
-		ActualCredits:  total,
-		Status:         UsagePlatform,
-		OccurredAt:     occurred,
-		IdempotencyKey: key,
+		ID:              id.New(),
+		UserID:          in.UserID,
+		AssistantID:     in.AssistantID,
+		RunID:           in.RunID,
+		ToolCallID:      in.ToolCallID,
+		SourceType:      "tool",
+		SourceID:        key,
+		ProductKey:      ProductSearch,
+		Lines:           lines,
+		ActualUSDMicros: total,
+		Status:          UsagePlatform,
+		OccurredAt:      occurred,
+		IdempotencyKey:  key,
 	}
 	if p, err := s.pricer(ctx); err == nil {
 		bookID := p.book.ID
@@ -292,13 +292,13 @@ func (s *Service) ChargeSearch(ctx context.Context, in SearchChargeInput) (Usage
 		ev.Status = UsageCharged
 		if total > 0 {
 			res, err := s.repo.ApplyUsage(ctx, ApplyUsageInput{
-				UserID:         in.UserID,
-				Actual:         total,
-				AllowNegative:  true,
-				Reason:         "search " + in.Operation,
-				ReferenceType:  "search",
-				ReferenceID:    key,
-				IdempotencyKey: key,
+				UserID:          in.UserID,
+				ActualUSDMicros: total,
+				AllowNegative:   true,
+				Reason:          "search " + in.Operation,
+				ReferenceType:   "search",
+				ReferenceID:     key,
+				IdempotencyKey:  key,
 			})
 			if err != nil {
 				return UsageEvent{}, err
@@ -344,31 +344,31 @@ func (s *Service) ChargeSandbox(ctx context.Context, in SandboxChargeInput) (Usa
 		key = fmt.Sprintf("sandbox:%s:%d", in.SegmentID, occurred.UnixNano())
 	}
 	res, err := s.repo.ApplyUsage(ctx, ApplyUsageInput{
-		UserID:         in.UserID,
-		Actual:         total,
-		AllowNegative:  false,
-		Reason:         "sandbox runtime",
-		ReferenceType:  "sandbox_segment",
-		ReferenceID:    in.SegmentID.String(),
-		IdempotencyKey: key,
+		UserID:          in.UserID,
+		ActualUSDMicros: total,
+		AllowNegative:   false,
+		Reason:          "sandbox runtime",
+		ReferenceType:   "sandbox_segment",
+		ReferenceID:     in.SegmentID.String(),
+		IdempotencyKey:  key,
 	})
 	if err != nil {
 		return UsageEvent{}, err
 	}
 	ev := UsageEvent{
-		ID:              id.New(),
-		UserID:          in.UserID,
-		AssistantID:     in.AssistantID,
-		SourceType:      "sandbox",
-		SourceID:        in.SegmentID.String(),
-		ProductKey:      ProductSandbox,
-		Lines:           lines,
-		ActualCredits:   total,
-		UnbilledCredits: res.Unbilled,
-		Status:          UsageCharged,
-		OccurredAt:      occurred,
-		LedgerEntryID:   res.EntryID,
-		IdempotencyKey:  key,
+		ID:                id.New(),
+		UserID:            in.UserID,
+		AssistantID:       in.AssistantID,
+		SourceType:        "sandbox",
+		SourceID:          in.SegmentID.String(),
+		ProductKey:        ProductSandbox,
+		Lines:             lines,
+		ActualUSDMicros:   total,
+		UnbilledUSDMicros: res.UnbilledUSDMicros,
+		Status:            UsageCharged,
+		OccurredAt:        occurred,
+		LedgerEntryID:     res.EntryID,
+		IdempotencyKey:    key,
 	}
 	if p, err := s.pricer(ctx); err == nil {
 		bookID := p.book.ID
@@ -399,8 +399,8 @@ func (s *Service) ListProducts(ctx context.Context) ([]ProductPolicy, error) {
 }
 
 func (s *Service) CreatePriceBook(ctx context.Context, in CreatePriceBookInput) (PriceBook, error) {
-	if in.Version <= 0 {
-		return PriceBook{}, fmt.Errorf("price book version must be positive")
+	if in.Version < 0 {
+		return PriceBook{}, fmt.Errorf("price book version must be non-negative")
 	}
 	if len(in.Prices) == 0 {
 		return PriceBook{}, fmt.Errorf("price book must contain at least one price")
@@ -409,8 +409,8 @@ func (s *Service) CreatePriceBook(ctx context.Context, in CreatePriceBookInput) 
 		if p.UnitSize <= 0 {
 			return PriceBook{}, fmt.Errorf("price %s/%s unit_size must be positive", p.ProductKey, p.Meter)
 		}
-		if p.CreditsPerUnit < 0 {
-			return PriceBook{}, fmt.Errorf("price %s/%s credits_per_unit must be non-negative", p.ProductKey, p.Meter)
+		if p.USDMicrosPerUnit < 0 {
+			return PriceBook{}, fmt.Errorf("price %s/%s usd_micros_per_unit must be non-negative", p.ProductKey, p.Meter)
 		}
 	}
 	return s.repo.CreatePriceBook(ctx, in)
@@ -503,9 +503,9 @@ func (s *Service) SweepSandbox(ctx context.Context, limit int, pause func(contex
 		}
 		billed++
 
-		shouldPause := ev.UnbilledCredits > 0
+		shouldPause := ev.UnbilledUSDMicros > 0
 		if !shouldPause {
-			if acct, err := s.Account(ctx, seg.UserID); err == nil && acct.Available <= 0 {
+			if acct, err := s.Account(ctx, seg.UserID); err == nil && acct.AvailableUSDMicros <= 0 {
 				shouldPause = true
 			}
 		}
@@ -587,18 +587,18 @@ func (s *Service) quote(ctx context.Context, product string, quantities map[stri
 		if !ok {
 			return nil, 0, fmt.Errorf("%w: %s/%s %v", ErrPriceMissing, product, meter, dims)
 		}
-		credits := rateCredits(quantities[meter], price.CreditsPerUnit, price.UnitSize)
-		if credits == 0 && price.CreditsPerUnit > 0 {
-			credits = 1
+		micros := rateUSDMicros(quantities[meter], price.USDMicrosPerUnit, price.UnitSize)
+		if micros == 0 && price.USDMicrosPerUnit > 0 {
+			micros = 1
 		}
-		total += credits
+		total += micros
 		lines = append(lines, UsageLine{
-			Meter:          meter,
-			Quantity:       quantities[meter],
-			UnitSize:       price.UnitSize,
-			CreditsPerUnit: price.CreditsPerUnit,
-			Credits:        credits,
-			Dimensions:     price.Dimensions,
+			Meter:            meter,
+			Quantity:         quantities[meter],
+			UnitSize:         price.UnitSize,
+			USDMicrosPerUnit: price.USDMicrosPerUnit,
+			USDMicros:        micros,
+			Dimensions:       price.Dimensions,
 		})
 	}
 	return lines, total, nil
@@ -631,11 +631,11 @@ func dimensionsMatch(price, actual map[string]string) bool {
 	return true
 }
 
-func rateCredits(quantity, creditsPerUnit, unitSize int64) int64 {
-	if quantity <= 0 || creditsPerUnit <= 0 || unitSize <= 0 {
+func rateUSDMicros(quantity, usdMicrosPerUnit, unitSize int64) int64 {
+	if quantity <= 0 || usdMicrosPerUnit <= 0 || unitSize <= 0 {
 		return 0
 	}
-	num := new(big.Int).Mul(big.NewInt(quantity), big.NewInt(creditsPerUnit))
+	num := new(big.Int).Mul(big.NewInt(quantity), big.NewInt(usdMicrosPerUnit))
 	num.Add(num, big.NewInt(unitSize-1))
 	num.Div(num, big.NewInt(unitSize))
 	if !num.IsInt64() {

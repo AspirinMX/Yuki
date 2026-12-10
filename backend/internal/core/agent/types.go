@@ -258,7 +258,7 @@ type RunTrace struct {
 type AdminOverview struct {
 	TotalUsers           int64   `json:"total_users"`
 	ActiveUsers          int64   `json:"active_users"`
-	TotalCredits         int64   `json:"total_credits"`
+	TotalBalanceUSDMicros int64   `json:"total_balance_usd_micros"`
 	FrozenCreditAccounts int64   `json:"frozen_credit_accounts"`
 	TotalAssistants      int64   `json:"total_assistants"`
 	RunningLoops         int64   `json:"running_loops"`

@@ -7,6 +7,10 @@ import (
 )
 
 const (
+	// USDMicrosPerDollar is the fixed-point scale for all balances and prices:
+	// 1 USD = 1,000,000 usd_micros ($0.000001 per unit).
+	USDMicrosPerDollar int64 = 1_000_000
+
 	StatusActive = "active"
 	StatusFrozen = "frozen"
 
@@ -30,68 +34,68 @@ const (
 	MeterSeconds      = "seconds"
 )
 
-// Account is the mutable policy record for a user's credit ledger. It deliberately
-// contains no balance column: the balance is the balance_after of the newest entry.
+// Account is the mutable policy record for a user's USD-micros ledger. It deliberately
+// contains no balance column: the balance is the balance_after_usd_micros of the newest entry.
 type Account struct {
-	UserID       uuid.UUID  `json:"user_id"`
-	Username     string     `json:"username,omitempty"`
-	Email        string     `json:"email,omitempty"`
-	Balance      int64      `json:"balance"`
-	Reserved     int64      `json:"reserved"`
-	Available    int64      `json:"available"`
-	Status       string     `json:"status"`
-	FrozenReason string     `json:"frozen_reason,omitempty"`
-	FrozenAt     *time.Time `json:"frozen_at,omitempty"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	UserID             uuid.UUID  `json:"user_id"`
+	Username           string     `json:"username,omitempty"`
+	Email              string     `json:"email,omitempty"`
+	BalanceUSDMicros   int64      `json:"balance_usd_micros"`
+	ReservedUSDMicros  int64      `json:"reserved_usd_micros"`
+	AvailableUSDMicros int64      `json:"available_usd_micros"`
+	Status             string     `json:"status"`
+	FrozenReason       string     `json:"frozen_reason,omitempty"`
+	FrozenAt           *time.Time `json:"frozen_at,omitempty"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
-// LedgerEntry is an immutable append-only credit movement.
+// LedgerEntry is an immutable append-only USD-micros movement.
 type LedgerEntry struct {
-	ID              int64      `json:"id"`
-	UserID          uuid.UUID  `json:"user_id"`
-	Delta           int64      `json:"delta"`
-	BalanceAfter    int64      `json:"balance_after"`
-	Kind            string     `json:"kind"`
-	Reason          string     `json:"reason"`
-	ActorID         *uuid.UUID `json:"actor_id,omitempty"`
-	ReferenceType   string     `json:"reference_type,omitempty"`
-	ReferenceID     string     `json:"reference_id,omitempty"`
-	ReversesEntryID *int64     `json:"reverses_entry_id,omitempty"`
-	IdempotencyKey  string     `json:"idempotency_key"`
-	CreatedAt       time.Time  `json:"created_at"`
+	ID                    int64      `json:"id"`
+	UserID                uuid.UUID  `json:"user_id"`
+	DeltaUSDMicros        int64      `json:"delta_usd_micros"`
+	BalanceAfterUSDMicros int64      `json:"balance_after_usd_micros"`
+	Kind                  string     `json:"kind"`
+	Reason                string     `json:"reason"`
+	ActorID               *uuid.UUID `json:"actor_id,omitempty"`
+	ReferenceType         string     `json:"reference_type,omitempty"`
+	ReferenceID           string     `json:"reference_id,omitempty"`
+	ReversesEntryID       *int64     `json:"reverses_entry_id,omitempty"`
+	IdempotencyKey        string     `json:"idempotency_key"`
+	CreatedAt             time.Time  `json:"created_at"`
 }
 
-// UsageLine is one rated meter line. All values are integer credits.
+// UsageLine is one rated meter line. All monetary values are integer USD micros.
 type UsageLine struct {
-	Meter          string            `json:"meter"`
-	Quantity       int64             `json:"quantity"`
-	UnitSize       int64             `json:"unit_size"`
-	CreditsPerUnit int64             `json:"credits_per_unit"`
-	Credits        int64             `json:"credits"`
-	Dimensions     map[string]string `json:"dimensions,omitempty"`
+	Meter            string            `json:"meter"`
+	Quantity         int64             `json:"quantity"`
+	UnitSize         int64             `json:"unit_size"`
+	USDMicrosPerUnit int64             `json:"usd_micros_per_unit"`
+	USDMicros        int64             `json:"usd_micros"`
+	Dimensions       map[string]string `json:"dimensions,omitempty"`
 }
 
-// UsageEvent records the actual provider usage and the resulting charge.
+// UsageEvent records the actual provider usage and the resulting USD-micros charge.
 type UsageEvent struct {
-	ID              uuid.UUID   `json:"id"`
-	UserID          uuid.UUID   `json:"user_id"`
-	AssistantID     *uuid.UUID  `json:"assistant_id,omitempty"`
-	RunID           *uuid.UUID  `json:"run_id,omitempty"`
-	ToolCallID      *uuid.UUID  `json:"tool_call_id,omitempty"`
-	SourceType      string      `json:"source_type"`
-	SourceID        string      `json:"source_id"`
-	ProductKey      string      `json:"product_key"`
-	PriceBookID     *uuid.UUID  `json:"price_book_id,omitempty"`
-	Lines           []UsageLine `json:"lines"`
-	HeldCredits     int64       `json:"held_credits"`
-	ActualCredits   int64       `json:"actual_credits"`
-	OverageCredits  int64       `json:"overage_credits"`
-	UnbilledCredits int64       `json:"unbilled_credits"`
-	Status          string      `json:"status"`
-	OccurredAt      time.Time   `json:"occurred_at"`
-	LedgerEntryID   *int64      `json:"ledger_entry_id,omitempty"`
-	IdempotencyKey  string      `json:"idempotency_key"`
-	CreatedAt       time.Time   `json:"created_at"`
+	ID                uuid.UUID   `json:"id"`
+	UserID            uuid.UUID   `json:"user_id"`
+	AssistantID       *uuid.UUID  `json:"assistant_id,omitempty"`
+	RunID             *uuid.UUID  `json:"run_id,omitempty"`
+	ToolCallID        *uuid.UUID  `json:"tool_call_id,omitempty"`
+	SourceType        string      `json:"source_type"`
+	SourceID          string      `json:"source_id"`
+	ProductKey        string      `json:"product_key"`
+	PriceBookID       *uuid.UUID  `json:"price_book_id,omitempty"`
+	Lines             []UsageLine `json:"lines"`
+	HeldUSDMicros     int64       `json:"held_usd_micros"`
+	ActualUSDMicros   int64       `json:"actual_usd_micros"`
+	OverageUSDMicros  int64       `json:"overage_usd_micros"`
+	UnbilledUSDMicros int64       `json:"unbilled_usd_micros"`
+	Status            string      `json:"status"`
+	OccurredAt        time.Time   `json:"occurred_at"`
+	LedgerEntryID     *int64      `json:"ledger_entry_id,omitempty"`
+	IdempotencyKey    string      `json:"idempotency_key"`
+	CreatedAt         time.Time   `json:"created_at"`
 }
 
 // ProductPolicy controls whether a product can overdraw and whether it is time-based.
@@ -101,15 +105,15 @@ type ProductPolicy struct {
 	AllowOverdraft bool   `json:"allow_overdraft"`
 }
 
-// Price is one integer-credit rate in a versioned price book.
+// Price is one USD-micros rate in a versioned price book.
 type Price struct {
-	ID             uuid.UUID         `json:"id"`
-	PriceBookID    uuid.UUID         `json:"price_book_id"`
-	ProductKey     string            `json:"product_key"`
-	Meter          string            `json:"meter"`
-	Dimensions     map[string]string `json:"dimensions"`
-	UnitSize       int64             `json:"unit_size"`
-	CreditsPerUnit int64             `json:"credits_per_unit"`
+	ID               uuid.UUID         `json:"id"`
+	PriceBookID      uuid.UUID         `json:"price_book_id"`
+	ProductKey       string            `json:"product_key"`
+	Meter            string            `json:"meter"`
+	Dimensions       map[string]string `json:"dimensions"`
+	UnitSize         int64             `json:"unit_size"`
+	USDMicrosPerUnit int64             `json:"usd_micros_per_unit"`
 }
 
 // PriceBook is a versioned, publishable set of prices.
@@ -122,16 +126,16 @@ type PriceBook struct {
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
-// Hold is a reservation of available credits, used by the time-based sandbox.
+// Hold is a reservation of available USD micros, used by the time-based sandbox.
 type Hold struct {
-	ID            uuid.UUID `json:"id"`
-	UserID        uuid.UUID `json:"user_id"`
-	Amount        int64     `json:"amount"`
-	Status        string    `json:"status"`
-	ReferenceType string    `json:"reference_type"`
-	ReferenceID   string    `json:"reference_id"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID              uuid.UUID `json:"id"`
+	UserID          uuid.UUID `json:"user_id"`
+	AmountUSDMicros int64     `json:"amount_usd_micros"`
+	Status          string    `json:"status"`
+	ReferenceType   string    `json:"reference_type"`
+	ReferenceID     string    `json:"reference_id"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 // SandboxSegment is one running interval of a sandbox.

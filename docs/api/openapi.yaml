@@ -644,57 +644,57 @@ paths:
   /api/v1/credits/account:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Get current user's credit balance, reserved credits and status
-      responses: { "200": { description: Credit account } }
+      summary: Get current user's USD micros balance, reserved amount, available amount, and status
+      responses: { "200": { description: Credit account in usd_micros (1 USD = 1,000,000 usd_micros) } }
   /api/v1/credits/usage:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List current user's credit usage events
+      summary: List current user's usage events billed in usd_micros
       responses: { "200": { description: Usage events } }
   /api/v1/credits/ledger:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List current user's immutable credit ledger entries
+      summary: List current user's immutable USD micros ledger entries
       responses: { "200": { description: Ledger entries } }
   /api/v1/admin/credits/accounts:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List credit accounts with derived balances (admin)
-      responses: { "200": { description: Credit accounts } }
+      summary: List user accounts with derived USD micros balances (admin)
+      responses: { "200": { description: Accounts with balance_usd_micros, reserved_usd_micros, available_usd_micros } }
   /api/v1/admin/credits/accounts/{user_id}:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Get one credit account (admin)
-      responses: { "200": { description: Credit account } }
+      summary: Get one user billing account in usd_micros (admin)
+      responses: { "200": { description: Account } }
   /api/v1/admin/credits/accounts/{user_id}/entries:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Append a signed credit delta (grant/adjustment/reversal); no balance setter
+      summary: Append a signed delta_usd_micros or decimal delta_usd entry (grant/adjustment/reversal)
       responses: { "201": { description: Ledger entry and updated account } }
   /api/v1/admin/credits/accounts/{user_id}/ledger:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List a user's credit ledger entries (admin)
+      summary: List a user's USD micros ledger entries (admin)
       responses: { "200": { description: Ledger entries } }
   /api/v1/admin/credits/price-books:
     get:
       security: [{ bearerAuth: [] }]
-      summary: List credit price books (admin)
-      responses: { "200": { description: Price books } }
+      summary: List price books along with currently active price book and usd_micros_per_unit rates (admin)
+      responses: { "200": { description: Price books and active prices } }
     post:
       security: [{ bearerAuth: [] }]
-      summary: Create a draft credit price book (admin)
-      responses: { "201": { description: Created price book } }
+      summary: Create a price book with usd_micros_per_unit or decimal usd_per_unit rates (optionally publish immediately) (admin)
+      responses: { "201": { description: Created (or published) price book and prices } }
   /api/v1/admin/credits/price-books/{id}:
     get:
       security: [{ bearerAuth: [] }]
-      summary: Get a credit price book and its prices (admin)
+      summary: Get a price book and its usd_micros_per_unit prices (admin)
       responses: { "200": { description: Price book detail } }
   /api/v1/admin/credits/price-books/{id}/publish:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Publish a credit price book (admin)
-      responses: { "200": { description: Published price book } }
+      summary: Publish a draft price book to become immediately active (admin)
+      responses: { "200": { description: Published price book and prices } }
   /api/v1/admin/users:
     get:
       security: [{ bearerAuth: [] }]

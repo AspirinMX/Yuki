@@ -243,7 +243,7 @@ func (r *AgentRepository) GetAdminOverview(ctx context.Context) (agent.AdminOver
 		SELECT
 			(SELECT count(*) FROM users),
 			(SELECT count(*) FROM users WHERE status = 'active'),
-			COALESCE((SELECT SUM(balance_after) FROM credit_ledger_entries e
+			COALESCE((SELECT SUM(balance_after_usd_micros) FROM credit_ledger_entries e
 				WHERE e.id = (SELECT id FROM credit_ledger_entries x
 					WHERE x.user_id = e.user_id ORDER BY id DESC LIMIT 1)), 0),
 			(SELECT count(*) FROM credit_accounts WHERE status = 'frozen'),
@@ -253,7 +253,7 @@ func (r *AgentRepository) GetAdminOverview(ctx context.Context) (agent.AdminOver
 			(SELECT count(*) FROM tool_calls WHERE review_decision = 'deny' AND EXISTS (SELECT 1 FROM assistants a WHERE a.id = tool_calls.assistant_id AND a.deleted_at IS NULL)),
 			COALESCE((SELECT AVG(CASE WHEN last_input_tokens > 0 THEN last_cached_tokens::float / last_input_tokens ELSE NULL END) FROM agent_runs WHERE EXISTS (SELECT 1 FROM assistants a WHERE a.id = agent_runs.assistant_id AND a.deleted_at IS NULL)), 0)
 	`).Scan(
-		&ov.TotalUsers, &ov.ActiveUsers, &ov.TotalCredits, &ov.FrozenCreditAccounts,
+		&ov.TotalUsers, &ov.ActiveUsers, &ov.TotalBalanceUSDMicros, &ov.FrozenCreditAccounts,
 		&ov.TotalAssistants, &ov.RunningLoops, &ov.ForceStoppedRuns, &ov.ReviewedDeniedTools, &ov.AvgCacheHitRatio,
 	)
 	return ov, err

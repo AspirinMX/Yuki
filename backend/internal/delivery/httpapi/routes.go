@@ -49,7 +49,7 @@ func RegisterV1Routes(r *gin.Engine, deps RoutesDeps) {
 
 	ah := &accountHandler{svc: deps.Accounts, audit: deps.Audit}
 	ch := &chatHandler{svc: deps.Chat}
-	crh := &creditHandler{svc: deps.Credit}
+	crh := &creditHandler{svc: deps.Credit, audit: deps.Audit}
 	agh := &agentHandler{engine: deps.Agent, dispatcher: deps.Dispatcher}
 	cmh := &coreMemoryHandler{svc: deps.CoreMemory}
 	memh := &memoryHandler{episodic: deps.Episodic}
