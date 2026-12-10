@@ -5,6 +5,7 @@ import type {
   AdminOverview,
   AdminRole,
   AdminSessionItem,
+  AdminWebhook,
   AgentRun,
   AssistantTemplate,
   AssistantTemplateInput,
@@ -56,6 +57,20 @@ export const adminApi = {
     adminRequest<{ items: AdminDesktop[]; total: number }>('/admin/desktops', {
       query: params,
     }),
+
+  listWebhooks: (params?: { q?: string; status?: string; limit?: number; offset?: number }) =>
+    adminRequest<{ items: AdminWebhook[]; total: number }>('/admin/webhooks', {
+      query: params,
+    }),
+
+  updateWebhook: (id: string, payload: { disabled_by_admin: boolean }) =>
+    adminRequest<AdminWebhook>(`/admin/webhooks/${id}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  deleteWebhook: (id: string) =>
+    adminRequest<void>(`/admin/webhooks/${id}`, { method: 'DELETE' }),
 
   listUsers: (params?: { q?: string; limit?: number; offset?: number }) =>
     adminRequest<{ items: User[]; total: number }>('/admin/users', { query: params }),

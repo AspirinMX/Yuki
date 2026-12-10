@@ -3,7 +3,7 @@ export type UserStatus = 'active' | 'suspended';
 
 export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type ReviewPolicy = 'default' | 'strict';
-export type RunTriggerType = 'user_message' | 'schedule';
+export type RunTriggerType = 'user_message' | 'schedule' | 'webhook';
 export type RunStatus =
   | 'running'
   | 'completed'
@@ -436,4 +436,25 @@ export interface TestProviderResult {
   latency_ms: number;
   message: string;
   models_found?: number;
+}
+
+export interface AdminWebhook {
+  id: string;
+  user_id: string;
+  user_email: string;
+  username: string;
+  user_display_name: string;
+  assistant_id: string;
+  assistant_name: string;
+  name: string;
+  description: string;
+  token_prefix: string;
+  enabled: boolean;
+  disabled_by_admin: boolean;
+  trigger_count: number;
+  last_triggered_at?: string | null;
+  last_status: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
 }

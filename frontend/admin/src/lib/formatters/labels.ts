@@ -42,6 +42,7 @@ export const REVIEW_POLICY_LABEL: Record<string, string> = {
 export const RUN_TRIGGER_META: Record<string, BadgeMeta> = {
   user_message: { label: '用户消息', color: 'arcoblue' },
   schedule: { label: '定时触发', color: 'purple' },
+  webhook: { label: 'Webhook 触发', color: 'cyan' },
 };
 
 export const RUN_STATUS_META: Record<string, BadgeMeta> = {
@@ -99,6 +100,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   'admin.model.updated': '修改模型配置',
   'code.exec': '执行 JavaScript 代码',
   'admin.model.deleted': '删除模型配置',
+  'admin.webhook.updated': '调整 Webhook 启用状态',
+  'admin.webhook.deleted': '删除 Webhook',
 };
 
 export const AUDIT_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABEL).map(([value, label]) => ({
@@ -116,6 +119,7 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   sandbox: '沙箱实例',
   provider: '上游服务商',
   provider_model: '模型配置',
+  assistant_webhook: '入站 Webhook',
 };
 
 export const PROVIDER_DRIVER_LABEL: Record<string, string> = {
@@ -164,6 +168,23 @@ export function formatDesktopStatus(status?: string): BadgeMeta {
   return DESKTOP_STATUS_META[status] ?? { label: '其他状态', color: 'gray' };
 }
 
+export const WEBHOOK_DELIVERY_STATUS_META: Record<string, BadgeMeta> = {
+  accepted: { label: '已接收', color: 'green' },
+  rejected: { label: '已拒绝', color: 'orange' },
+  error: { label: '投递失败', color: 'red' },
+};
+
+export function formatWebhookDeliveryStatus(status?: string): BadgeMeta {
+  if (!status) return { label: '未触发', color: 'gray' };
+  return WEBHOOK_DELIVERY_STATUS_META[status] ?? { label: '未知状态', color: 'gray' };
+}
+
+export function formatWebhookState(enabled: boolean, disabledByAdmin: boolean): BadgeMeta {
+  if (disabledByAdmin) return { label: '管理员停用', color: 'red' };
+  if (!enabled) return { label: '用户已停用', color: 'gray' };
+  return { label: '生效中', color: 'green' };
+}
+
 export function formatCreditAccountStatus(status?: string, frozenReason?: string): BadgeMeta {
   if (status === 'frozen') {
     return frozenReason === 'overdraft'
@@ -185,6 +206,7 @@ export const REMINDER_TRIGGER_LABEL: Record<string, string> = {
   core_memory_delta: '核心记忆更新',
   schedule: '定时任务触发',
   due_schedule: '定时任务触发',
+  webhook: 'Webhook 入站事件',
   proactive_chat: '主动问候触发',
   proactive_news: '热点资讯分享',
   step_warning: '步数接近上限提醒',
