@@ -742,7 +742,7 @@ export const MessageBubble = memo(function MessageBubble({
       ) : null}
 
       <GestureDetector gesture={swipeGesture}>
-        <View style={styles.swipeWrap}>
+        <View style={[styles.swipeWrap, isMine ? styles.alignEnd : styles.alignStart]}>
           {onQuickReply && !message._optimistic ? (
             <Animated.View
               pointerEvents="none"
@@ -854,9 +854,11 @@ const styles = StyleSheet.create({
   },
   alignEnd: {
     alignItems: 'flex-end',
+    alignSelf: 'flex-end',
   },
   alignStart: {
     alignItems: 'flex-start',
+    alignSelf: 'flex-start',
   },
   bubbleLine: {
     flexDirection: 'row',
