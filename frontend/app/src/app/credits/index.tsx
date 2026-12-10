@@ -11,10 +11,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getDailyMetricValue,
-  IsometricHeatmap3D,
   METRIC_ACCENT,
+  MonthlyHeatmap,
   type HeatmapMetric,
-} from '@/components/credits/isometric-heatmap-3d';
+} from '@/components/credits/monthly-heatmap';
 import { BentoCard } from '@/components/glass/bento-card';
 import { GlassModal, MODAL_INNER_RADIUS } from '@/components/glass/glass-modal';
 import { GlassStage } from '@/components/glass/glass-stage';
@@ -518,7 +518,12 @@ export default function CreditsLedgerScreen() {
           <View style={styles.topBar}>
             <View style={styles.topBarLeft}>
               <JellyPressable compact onPress={() => router.back()}>
-                <LiquidGlassSurface variant="island" radius={20} style={styles.backBtn}>
+                <LiquidGlassSurface
+                  variant="island"
+                  radius={20}
+                  style={styles.backBtn}
+                  contentStyle={styles.backBtnInner}
+                >
                   <AppIcon name="back" size={20} color={palette.text} />
                 </LiquidGlassSurface>
               </JellyPressable>
@@ -527,7 +532,12 @@ export default function CreditsLedgerScreen() {
               </Text>
             </View>
 
-            <LiquidGlassSurface variant="island" radius={20} style={styles.monthSwitcher}>
+            <LiquidGlassSurface
+              variant="island"
+              radius={19}
+              style={styles.monthSwitcher}
+              contentStyle={styles.monthSwitcherInner}
+            >
               <JellyPressable compact onPress={handlePrevMonth} style={styles.monthArrowBtn}>
                 <AppIcon name="back" size={16} color={palette.text} />
               </JellyPressable>
@@ -590,7 +600,6 @@ export default function CreditsLedgerScreen() {
                     ? palette.danger
                     : palette.text
                 }
-                showChevron
                 onPress={() => {
                   hapticTap();
                   setBalanceModalOpen(true);
@@ -648,7 +657,7 @@ export default function CreditsLedgerScreen() {
               )}
             </View>
 
-            <IsometricHeatmap3D
+            <MonthlyHeatmap
               month={month}
               days={summary?.days ?? []}
               metric={metric}
@@ -948,7 +957,6 @@ interface KpiTileProps {
   active: boolean;
   accent: string;
   valueColor?: string;
-  showChevron?: boolean;
   onPress: () => void;
 }
 
@@ -958,7 +966,6 @@ function KpiTile({
   active,
   accent,
   valueColor,
-  showChevron,
   onPress,
 }: KpiTileProps) {
   const { palette } = useAppTheme();
@@ -989,9 +996,6 @@ function KpiTile({
           >
             {label}
           </Text>
-          {showChevron ? (
-            <AppIcon name="chevron-right" size={14} color={palette.textTertiary} />
-          ) : null}
         </View>
         <Text
           numberOfLines={1}
@@ -1033,6 +1037,10 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 40,
     height: 40,
+  },
+  backBtnInner: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1042,9 +1050,12 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   monthSwitcher: {
+    height: 38,
+  },
+  monthSwitcherInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 36,
+    height: 38,
     paddingHorizontal: 4,
   },
   monthArrowBtn: {
