@@ -85,17 +85,13 @@ type Config struct {
 	OpenAIEmbeddingModel    string
 	OpenAIEmbeddingDims     int
 
-	// Memory indexing (Elasticsearch and Kafka KRaft)
+	// Memory indexing (Elasticsearch)
 	ElasticsearchURLs     []string
 	ElasticsearchUsername string
 	ElasticsearchPassword string
 	ESEpisodicIndex       string
 	ESSummaryIndex        string
 	ESContextIndex        string
-	KafkaBrokers          []string
-	KafkaMemoryTopic      string
-	KafkaMemoryDLQTopic   string
-	KafkaConsumerGroup    string
 
 	// L3 epoch summary worker (independent Temporal task queue).
 	SummaryWorkerConcurrency int
@@ -131,18 +127,6 @@ type Config struct {
 	JSWorkerTimeout      time.Duration
 	JSWorkerMaxCodeBytes int
 	AgentPTCMode         agent.PTCMode
-
-	// Audit storage (ClickHouse and RustFS) and Kafka risk policies
-	ClickHouseAddr          string
-	ClickHouseDB            string
-	ClickHouseUser          string
-	ClickHousePassword      string
-	ClickHouseEnabled       bool
-	KafkaAuditTopic         string
-	KafkaAuditDLQTopic      string
-	KafkaAuditConsumerGroup string
-	KafkaRiskPolicyTopic    string
-	KafkaRiskXrayGroup      string
 
 	// Agent Loop Policy
 	AgentSoftStepWarn  int
@@ -242,10 +226,6 @@ func LoadConfig() (Config, error) {
 		ESEpisodicIndex:       envString("ELASTICSEARCH_EPISODIC_INDEX", "yuki_episodic_v1"),
 		ESSummaryIndex:        envString("ELASTICSEARCH_SUMMARY_INDEX", "yuki_summary_chunks_v1"),
 		ESContextIndex:        envString("ELASTICSEARCH_CONTEXT_INDEX", "yuki_context_items_v1"),
-		KafkaBrokers:          envCSV("KAFKA_BROKERS", []string{"localhost:19092"}),
-		KafkaMemoryTopic:      envString("KAFKA_MEMORY_TOPIC", "yuki.memory.index.v1"),
-		KafkaMemoryDLQTopic:   envString("KAFKA_MEMORY_DLQ_TOPIC", "yuki.memory.index.dlq"),
-		KafkaConsumerGroup:    envString("KAFKA_CONSUMER_GROUP", "yuki-memory-indexer"),
 
 		SummaryWorkerConcurrency: envInt("SUMMARY_WORKER_CONCURRENCY", 2),
 		SummaryMaxAttempts:       envInt("SUMMARY_MAX_ATTEMPTS", 3),
@@ -275,17 +255,6 @@ func LoadConfig() (Config, error) {
 		JSWorkerTimeout:          envDuration("JS_WORKER_TIMEOUT", 30*time.Second),
 		JSWorkerMaxCodeBytes:     envInt("JS_WORKER_MAX_CODE_BYTES", 128*1024),
 		AgentPTCMode:             agent.PTCMode(strings.TrimSpace(envString("AGENT_PTC_MODE", string(agent.PTCMixed)))),
-
-		ClickHouseAddr:          envString("CLICKHOUSE_ADDR", "localhost:9002"),
-		ClickHouseDB:            envString("CLICKHOUSE_DB", "yuki_audit"),
-		ClickHouseUser:          envString("CLICKHOUSE_USER", "yuki"),
-		ClickHousePassword:      envString("CLICKHOUSE_PASSWORD", "yukipassword"),
-		ClickHouseEnabled:       envBool("CLICKHOUSE_ENABLED", true),
-		KafkaAuditTopic:         envString("KAFKA_AUDIT_TOPIC", "yuki.audit.events.v1"),
-		KafkaAuditDLQTopic:      envString("KAFKA_AUDIT_DLQ_TOPIC", "yuki.audit.events.dlq"),
-		KafkaAuditConsumerGroup: envString("KAFKA_AUDIT_CONSUMER_GROUP", "yuki-audit-sink"),
-		KafkaRiskPolicyTopic:    envString("KAFKA_RISK_POLICY_TOPIC", "yuki.risk.policy.v1"),
-		KafkaRiskXrayGroup:      envString("KAFKA_RISK_XRAY_GROUP", "yuki-risk-xray-sync"),
 
 		AgentSoftStepWarn:  envInt("AGENT_SOFT_STEP_WARN", domain.DefaultSoftStepWarn),
 		AgentHardStepGrace: envInt("AGENT_HARD_STEP_GRACE", domain.DefaultHardStepGrace),

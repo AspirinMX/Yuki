@@ -19,6 +19,7 @@ import (
 	"github.com/AspirinMX/yuki/internal/adapter/telemetry"
 	"github.com/AspirinMX/yuki/internal/adapter/temporal"
 	"github.com/AspirinMX/yuki/internal/adapter/visionimage"
+	"github.com/AspirinMX/yuki/internal/adapter/xray"
 	"github.com/AspirinMX/yuki/internal/core/account"
 	"github.com/AspirinMX/yuki/internal/core/agent"
 	"github.com/AspirinMX/yuki/internal/core/agent/tools"
@@ -47,8 +48,11 @@ type WorkerApp struct {
 	WorkerQueues         []string
 	SummaryRepo          *postgres.SummaryRepository
 	JSWorker             *jsworker.Client
+	XrayClient           *xray.Client
 	stopMessageDispatch  func()
 	stopSummaryReconcile func()
+	stopMemoryIndexer    func()
+	stopAuditArchive     func()
 	StopPolicyWatcher    func()
 	StopTracer           func(context.Context) error
 }
@@ -131,7 +135,37 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 	} else {
 		logger.Info("worker loaded active risk control policy", "version", pol.Version)
 	}
-	stopPolicyWatcher := startRiskPolicyWatcher(rdb, riskSvc, logger, nil)
+
+	var xrayClient *xray.Client
+	if cfg.XrayAPIAddr != "" {
+		xc, dialErr := xray.Dial(cfg.XrayAPIAddr)
+		if dialErr != nil {
+			logger.Warn("dial xray grpc api failed; egress collector & policy sync disabled", "addr", cfg.XrayAPIAddr, "error", dialErr)
+		} else {
+			xrayClient = xc
+			activePol := riskSvc.CurrentPolicy()
+			if err := xrayClient.ApplyEgressPolicy(ctx, activePol.Spec.SandboxEgress); err != nil {
+				logger.Warn("initial xray egress policy sync failed", "version", activePol.Version, "error", err)
+			} else {
+				logger.Info("synced initial risk policy to external xray", "version", activePol.Version)
+			}
+		}
+	}
+
+	var onRiskPolicyApplied func(context.Context, risk.Policy)
+	if xrayClient != nil {
+		onRiskPolicyApplied = func(callCtx context.Context, pol risk.Policy) {
+			if err := xrayClient.ApplyEgressPolicy(callCtx, pol.Spec.SandboxEgress); err != nil {
+				logger.Warn("sync risk policy to xray failed", "version", pol.Version, "error", err)
+				return
+			}
+			logger.Info("applied dynamic sandbox egress policy to external xray",
+				"version", pol.Version,
+				"blocked_domains", len(pol.Spec.SandboxEgress.BlockedDomains),
+				"blocked_ips", len(pol.Spec.SandboxEgress.BlockedIPs))
+		}
+	}
+	stopPolicyWatcher := startRiskPolicyWatcher(rdb, riskSvc, logger, onRiskPolicyApplied)
 
 	accountSvc := account.NewService(accountRepo, rdb, account.Config{
 		JWTSecret:     cfg.JWTSecret,
@@ -304,6 +338,8 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		}
 	}
 
+	outboxRepo := postgres.NewOutboxRepository(db)
+
 	return &WorkerApp{
 		Config:               cfg,
 		Logger:               logger,
@@ -315,8 +351,11 @@ func BuildWorker(ctx context.Context, cfg Config) (*WorkerApp, error) {
 		WorkerQueues:         workerQueues,
 		SummaryRepo:          summaryRuntime.SummaryRepo,
 		JSWorker:             jsWorker,
+		XrayClient:           xrayClient,
 		stopMessageDispatch:  startMessageDispatch(ctx, chatRepo, dispatcher, logger),
 		stopSummaryReconcile: summaryRuntime.stopReconcile,
+		stopMemoryIndexer:    startMemoryIndexerLoop(ctx, outboxRepo, esClient, embedClient, logger),
+		stopAuditArchive:     startAuditArchiveLoop(ctx, outboxRepo, rfs, xrayClient, logger),
 		StopPolicyWatcher:    stopPolicyWatcher,
 		StopTracer:           stopTracer,
 	}, nil
@@ -330,6 +369,12 @@ func (w *WorkerApp) Run(ctx context.Context) error {
 
 // Close releases all infrastructure connections gracefully.
 func (w *WorkerApp) Close(ctx context.Context) {
+	if w.stopMemoryIndexer != nil {
+		w.stopMemoryIndexer()
+	}
+	if w.stopAuditArchive != nil {
+		w.stopAuditArchive()
+	}
 	if w.stopSummaryReconcile != nil {
 		w.stopSummaryReconcile()
 	}
@@ -338,6 +383,9 @@ func (w *WorkerApp) Close(ctx context.Context) {
 	}
 	if w.StopPolicyWatcher != nil {
 		w.StopPolicyWatcher()
+	}
+	if w.XrayClient != nil {
+		_ = w.XrayClient.Close()
 	}
 	if w.Temporal != nil {
 		w.Temporal.Close()

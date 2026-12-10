@@ -14,6 +14,10 @@ import (
 
 func main() {
 	backfill := flag.Bool("backfill-summaries", false, "enqueue L3 summaries for already-closed epochs before serving")
+	reindex := flag.Bool("reindex", false, "scan PostgreSQL and rebuild Elasticsearch memory indices, then exit")
+	userID := flag.String("user-id", "", "optional user UUID filter for --reindex")
+	dropLegacy := flag.Bool("drop-legacy-archive", false, "delete the retired yuki_archive_v1 index before --reindex")
+	replayDLQ := flag.Bool("replay-dlq", false, "reset dead-lettered memory & audit outbox rows for retry before serving")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -25,10 +29,30 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *reindex {
+		if err := app.RunMemoryReindex(ctx, cfg, app.ReindexOptions{
+			UserID:            *userID,
+			DropLegacyArchive: *dropLegacy,
+		}); err != nil {
+			slog.Error("memory reindex failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	workerApp, err := app.BuildWorker(ctx, cfg)
 	if err != nil {
 		slog.Error("build worker failed", "error", err)
 		os.Exit(1)
+	}
+	if *replayDLQ {
+		memN, audN, err := app.ReplayOutboxDeadLetters(ctx, workerApp.DB)
+		if err != nil {
+			workerApp.Logger.Error("outbox dead-letter replay failed", "error", err)
+			workerApp.Close(context.Background())
+			os.Exit(1)
+		}
+		workerApp.Logger.Info("replayed dead-lettered outbox rows", "memory_rows", memN, "audit_rows", audN)
 	}
 	if *backfill {
 		count, err := workerApp.SummaryRepo.EnsureClosedEpochJobs(ctx, 500)
