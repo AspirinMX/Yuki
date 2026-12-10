@@ -20,7 +20,7 @@ mv -f "$HOME/.vnc/passwd.tmp" "$HOME/.vnc/passwd"
 # Ensure yuki-desktopd is running after resume.
 if ! pgrep -u "$(id -u)" -f '[y]uki-desktopd' >/dev/null 2>&1; then
     nohup env LISTEN_ADDR=":6080" VNC_ADDR="127.0.0.1:5900" DISPLAY="$DISPLAY" \
-        /opt/yuki/yuki-desktopd >/tmp/desktopd.log 2>&1 &
+        /opt/yuki/yuki-desktopd </dev/null >/tmp/desktopd.log 2>&1 &
 fi
 
 for _ in $(seq 1 100); do
@@ -48,7 +48,8 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     fi
 fi
 
-if ! pgrep -u "$(id -u)" -f '[g]oogle-chrome' >/dev/null 2>&1; then
+if ! curl -fsS --max-time 1 http://127.0.0.1:9222/json/version >/dev/null 2>&1 \
+    && ! pgrep -u "$(id -u)" -f '[r]emote-debugging-port=9222' >/dev/null 2>&1; then
     nohup google-chrome-stable \
         --password-store=basic \
         --user-data-dir="$CHROME_PROFILE" \
@@ -59,7 +60,7 @@ if ! pgrep -u "$(id -u)" -f '[g]oogle-chrome' >/dev/null 2>&1; then
         --disable-dev-shm-usage \
         --disable-quic \
         --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
-        >/tmp/chrome.log 2>&1 &
+        </dev/null >/tmp/chrome.log 2>&1 &
 fi
 
 for _ in $(seq 1 150); do

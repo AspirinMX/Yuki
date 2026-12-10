@@ -628,10 +628,12 @@ func (s *Service) restoreLocked(ctx context.Context, store Store, inst Sandbox, 
 	if err != nil {
 		return err
 	}
-	if err := s.provider.WriteFile(ctx, inst.ExternalID, token, "/tmp/yuki-desktop-restore.tgz", reader); err != nil {
+	restorePath := fmt.Sprintf("/tmp/yuki-desktop-restore-%s.tgz", id.New().String())
+	if err := s.provider.WriteFile(ctx, inst.ExternalID, token, restorePath, reader); err != nil {
 		return err
 	}
-	res, err := s.provider.Run(ctx, inst.ExternalID, token, "tar -xzf /tmp/yuki-desktop-restore.tgz -C /home/user && rm -f /tmp/yuki-desktop-restore.tgz", "/home/user", nil)
+	cmd := fmt.Sprintf("tar -xzf %q -C /home/user; rc=$?; rm -f %q; exit $rc", restorePath, restorePath)
+	res, err := s.provider.Run(ctx, inst.ExternalID, token, cmd, "/home/user", nil)
 	if err != nil {
 		return err
 	}

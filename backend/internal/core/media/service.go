@@ -134,6 +134,39 @@ func (s *Service) PrepareSandboxExport(ctx context.Context, userID uuid.UUID, fi
 	return asset, putURL, nil
 }
 
+// StoreSandboxExport uploads a sandbox artifact directly via the internal
+// object store client (avoiding chunked-encoding presigned PUT rejections) and
+// records the completed media_assets row.
+func (s *Service) StoreSandboxExport(ctx context.Context, userID uuid.UUID, filename, mimeType string, data []byte) (Asset, error) {
+	if len(data) == 0 || int64(len(data)) > MaxUploadBytes {
+		return Asset{}, domain.ValidationError("exported file size must be between 1 and %d bytes", MaxUploadBytes)
+	}
+	cleanName := sanitizeFilename(filename)
+	ct := strings.TrimSpace(mimeType)
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	now := time.Now().UTC()
+	assetID := id.New()
+	storageKey := fmt.Sprintf("users/%s/sandbox-exports/%s/%s", userID.String(), assetID.String(), cleanName)
+
+	if err := s.store.PutObject(ctx, storageKey, ct, data); err != nil {
+		return Asset{}, fmt.Errorf("upload sandbox export: %w", err)
+	}
+	return s.repo.CreateAsset(ctx, Asset{
+		ID:           assetID,
+		UserID:       userID,
+		SHA256:       "pending:" + assetID.String(),
+		MimeType:     ct,
+		Filename:     cleanName,
+		SizeBytes:    int64(len(data)),
+		Bucket:       s.store.Bucket(),
+		StorageKey:   storageKey,
+		UploadStatus: UploadStatusUploaded,
+		CreatedAt:    now,
+	})
+}
+
 func buildStorageKey(userID, assetID uuid.UUID, filename string, now time.Time) string {
 	return fmt.Sprintf("users/%s/media/%04d/%02d/%s/%s",
 		userID.String(), now.Year(), int(now.Month()), assetID.String(), filename)

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net/http"
 	"path"
 	"path/filepath"
 	"strings"
@@ -18,6 +17,8 @@ import (
 	"github.com/AspirinMX/yuki/pkg/crypto"
 	"github.com/AspirinMX/yuki/pkg/id"
 )
+
+const maxSandboxExportBytes = 50 << 20 // 50 MiB
 
 type shellSession struct {
 	cwd string
@@ -73,9 +74,6 @@ func (s *Service) ExecShell(ctx context.Context, userID, assistantID uuid.UUID, 
 		session = raw.(shellSession)
 	}
 	res, err := s.provider.Run(ctx, inst.ExternalID, token, in.Command, session.cwd, session.env)
-	if err != nil {
-		return sandbox.ShellExecResult{}, err
-	}
 	combine := func(a, b string) string {
 		if a == "" {
 			return b
@@ -85,10 +83,20 @@ func (s *Service) ExecShell(ctx context.Context, userID, assistantID uuid.UUID, 
 		}
 		return a + b
 	}
+	output := combine(res.Stdout, res.Stderr)
+	if err != nil {
+		if trimmed := strings.TrimSpace(output); trimmed != "" {
+			return sandbox.ShellExecResult{}, fmt.Errorf("%w: %s", err, trimmed)
+		}
+		return sandbox.ShellExecResult{}, err
+	}
+	if output == "" && res.ExitCode != 0 && res.Status != "" {
+		output = res.Status
+	}
 	code := res.ExitCode
 	return sandbox.ShellExecResult{
 		SessionID: sessionID, Status: "completed", ExitCode: &code,
-		Cwd: session.cwd, Output: combine(res.Stdout, res.Stderr),
+		Cwd: session.cwd, Output: output,
 	}, nil
 }
 
@@ -300,36 +308,28 @@ func (s *Service) ExportFileFromSandbox(ctx context.Context, userID, assistantID
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	pending, putURL, err := s.media.PrepareSandboxExport(ctx, userID, filename, contentType)
-	if err != nil {
-		return sandbox.FileExportResult{}, err
-	}
 	reader, err := s.provider.OpenFile(ctx, inst.ExternalID, token, sourcePath)
 	if err != nil {
 		return sandbox.FileExportResult{}, err
 	}
 	defer reader.Close()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, putURL, reader)
+	raw, err := io.ReadAll(io.LimitReader(reader, maxSandboxExportBytes+1))
+	if err != nil {
+		return sandbox.FileExportResult{}, fmt.Errorf("read sandbox artifact: %w", err)
+	}
+	if len(raw) == 0 {
+		return sandbox.FileExportResult{}, domain.ValidationError("exported file is empty")
+	}
+	if len(raw) > maxSandboxExportBytes {
+		return sandbox.FileExportResult{}, domain.ValidationError("exported file exceeds %d bytes limit", maxSandboxExportBytes)
+	}
+	completed, err := s.media.StoreSandboxExport(ctx, userID, filename, contentType, raw)
 	if err != nil {
 		return sandbox.FileExportResult{}, err
-	}
-	req.Header.Set("Content-Type", contentType)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return sandbox.FileExportResult{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return sandbox.FileExportResult{}, fmt.Errorf("upload artifact: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	completed, err := s.media.CompleteSandboxExport(ctx, userID, pending.ID)
-	if err != nil {
-		return sandbox.FileExportResult{}, fmt.Errorf("verify exported asset: %w", err)
 	}
 	return sandbox.FileExportResult{
 		AssetID: completed.ID, Filename: completed.Filename, SourcePath: sourcePath,
-		SizeBytes: completed.SizeBytes, SHA256: completed.SHA256, ContentType: completed.MimeType,
+		SizeBytes: completed.SizeBytes, SHA256: crypto.SHA256Hex(raw), ContentType: completed.MimeType,
 	}, nil
 }
 
@@ -347,16 +347,27 @@ func (s *Service) RunBrowser(ctx context.Context, userID, assistantID uuid.UUID,
 	if err != nil {
 		return sandbox.BrowserResult{}, err
 	}
-	const requestPath = "/tmp/yuki-cdp-request.json"
+	// Store the per-call request under /home/user/.cache/yuki rather than sticky
+	// /tmp to avoid Linux fs.protected_regular=2 EACCES when envd (running as root)
+	// overwrites a user-owned file in /tmp, and to isolate concurrent calls.
+	requestPath := fmt.Sprintf("/home/user/.cache/yuki/cdp-request-%s.json", id.New().String())
 	if err := s.provider.WriteFile(ctx, inst.ExternalID, token, requestPath, strings.NewReader(string(payload))); err != nil {
 		return sandbox.BrowserResult{}, err
 	}
-	res, err := s.provider.Run(ctx, inst.ExternalID, token, "python3 /opt/yuki/cdp.py "+requestPath, "/home/user", nil)
+	cmd := buildCDPRunCommand(requestPath)
+	res, err := s.provider.Run(ctx, inst.ExternalID, token, cmd, "/home/user", nil)
 	if err != nil {
+		if msg := strings.TrimSpace(res.Stderr); msg != "" {
+			return sandbox.BrowserResult{}, fmt.Errorf("cdp helper: %w: %s", err, msg)
+		}
 		return sandbox.BrowserResult{}, err
 	}
 	if res.ExitCode != 0 {
-		return sandbox.BrowserResult{}, fmt.Errorf("cdp helper exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = strings.TrimSpace(res.Stdout)
+		}
+		return sandbox.BrowserResult{}, fmt.Errorf("cdp helper exit %d: %s", res.ExitCode, msg)
 	}
 	var out struct {
 		Results []sandbox.BrowserActionResult `json:"results"`
@@ -378,6 +389,43 @@ func (s *Service) RunBrowser(ctx context.Context, userID, assistantID uuid.UUID,
 		result.ScreenshotPaths = out.Paths
 	}
 	return result, nil
+}
+
+func buildCDPRunCommand(requestPath string) string {
+	return fmt.Sprintf(`CDP_PORT=9222
+if ! curl -fsS --max-time 1 "http://127.0.0.1:${CDP_PORT}/json/version" >/dev/null 2>&1; then
+  export DISPLAY="${DISPLAY:-:0}"
+  CHROME_PROFILE="$HOME/.config/google-chrome-yuki"
+  mkdir -p "$CHROME_PROFILE"
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    XFCE_PID="$(pgrep -u "$(id -u)" -f '[x]fce4-session' | head -n 1 || true)"
+    if [ -n "$XFCE_PID" ] && [ -r "/proc/$XFCE_PID/environ" ]; then
+      DBUS_SESSION_BUS_ADDRESS="$(tr '\0' '\n' < "/proc/$XFCE_PID/environ" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')"
+      export DBUS_SESSION_BUS_ADDRESS
+    fi
+  fi
+  if ! pgrep -u "$(id -u)" -f "remote-debugging-port=${CDP_PORT}" >/dev/null 2>&1; then
+    nohup google-chrome-stable \
+      --password-store=basic \
+      --user-data-dir="$CHROME_PROFILE" \
+      --remote-debugging-port="${CDP_PORT}" \
+      --remote-debugging-address=127.0.0.1 \
+      --no-first-run \
+      --no-default-browser-check \
+      --disable-dev-shm-usage \
+      --disable-quic \
+      --force-webrtc-ip-handling-policy=disable_non_proxied_udp \
+      </dev/null >/tmp/chrome.log 2>&1 &
+  fi
+  for _ in $(seq 1 50); do
+    curl -fsS --max-time 1 "http://127.0.0.1:${CDP_PORT}/json/version" >/dev/null 2>&1 && break
+    sleep 0.2
+  done
+fi
+python3 /opt/yuki/cdp.py %q
+rc=$?
+rm -f %q
+exit $rc`, requestPath, requestPath)
 }
 
 func cloneEnv(in map[string]string) map[string]string {
