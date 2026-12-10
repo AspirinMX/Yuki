@@ -100,7 +100,7 @@
 
 ## 四、跨平台工程规范（Android 优先，iOS 零成本衔接）
 
-- **统一图标层 `<AppIcon>`**：Android/Web 使用 `@expo/vector-icons`（`Ionicons`），iOS 自动映射 `expo-symbols`（SF Symbols），严禁直接裸写 `<SymbolView>`。
+- **统一图标层 `<AppIcon>`**：Android/Web 统一使用 `@expo/vector-icons`（`MaterialCommunityIcons`），iOS 自动映射 `expo-symbols`（SF Symbols），严禁直接裸写 `<SymbolView>` 或混用 `Ionicons`。
 - **统一文本与输入框原语 `<AppText>` / `<AppTextInput>`（防 Android 15+ 与小米 HyperOS 字体度量偏移，【强制】）**：严禁直接裸用 React Native `<Text>` 或 `<TextInput>`，全站统一经由 `src/components/ui/app-text.tsx` 渲染；Android 端除显式映射 `sans-serif` / `sans-serif-medium`、`includeFontPadding: false`、`textBreakStrategy="simple"` 与 `maxFontSizeMultiplier={1.2}` 外，`<AppTextInput>` 强制显式归零四向 padding（阻止 Fabric `AndroidTextInputComponentDescriptor` 注入默认主题 9-patch 内边距）、剥离 Android 端会与 `hint`/中文 IME 组合态冲突的 `lineHeight`、为单行输入指定贴合容器的显式高度与 `textAlignVertical="center"`，并配合 Expo Config Plugin `plugins/with-android-text-metrics.js`（写入 `values/styles.xml` 与 `values-v35/styles.xml`）在 `Widget.Yuki.TextView` 与 `Widget.Yuki.EditText` 上关闭 Android 15+ 默认开启的 `elegantTextHeight`、`useLocalePreferredLineHeightForMinimum`、`useBoundsForWidth` 与 `fallbackLineSpacing`。
 - **原生依赖与本地存储规范**：所有 Expo 包必须通过 `npx expo install` 安装；不手改生成的 `android/` 与 `ios/` 目录，自定义原生模块统一置于 `modules/`（如 `modules/yuki-vnc` 原生 RFB 客户端）；聊天记录使用 `expo-sqlite`（`useSQLCipher: true`）按用户永久加密持久化，密钥随登录/刷新由服务端派发并存于 `SecureStore`，退出登录时销毁密钥但保留密文库文件，重新联网登录后秒解。
 - **精简路由总览（13 个界面）**：
