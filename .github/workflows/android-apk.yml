@@ -55,7 +55,7 @@ jobs:
         working-directory: frontend/app
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Select Android ABIs and read app version
         id: inputs
@@ -95,15 +95,15 @@ jobs:
         working-directory: frontend/app
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "pnpm"
@@ -132,22 +132,22 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 12
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "pnpm"
           cache-dependency-path: frontend/app/pnpm-lock.yaml
 
       - name: Setup JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "21"
@@ -158,7 +158,7 @@ jobs:
           (yes 2>/dev/null || true) | "$SDKMANAGER" --licenses >/dev/null || true
 
       - name: Setup Gradle caching
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-cleanup: on-success
 
@@ -192,7 +192,7 @@ jobs:
 
       - name: Restore native compilation cache
         id: ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ccache
           key: android-ccache-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.abi }}-${{ inputs.build_type || 'release' }}-${{ hashFiles('frontend/app/pnpm-lock.yaml', 'frontend/app/app.json', 'frontend/app/plugins/**', 'frontend/app/modules/**') }}
@@ -201,7 +201,7 @@ jobs:
 
       - name: Restore Metro transform cache
         id: metro-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: /tmp/metro-cache
           key: android-metro-v1-${{ runner.os }}-${{ hashFiles('frontend/app/pnpm-lock.yaml') }}-${{ hashFiles('frontend/app/src/**') }}
@@ -337,14 +337,14 @@ jobs:
 
       - name: Save native compilation cache
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Save Metro transform cache
         if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.metro-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: /tmp/metro-cache
           key: ${{ steps.metro-cache.outputs.cache-primary-key }}
@@ -380,7 +380,7 @@ jobs:
           rm -f "$KEYSTORE_FILE" "$ALIGNED_APK"
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.gradle.outputs.apk_name }}
           path: ${{ steps.gradle.outputs.apk_path }}
@@ -398,13 +398,13 @@ jobs:
       contents: write
     steps:
       - name: Download built APKs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: yuki-android-*
           path: ${{ runner.temp }}/release-apks
           merge-multiple: true
 
       - name: Attach APK to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: ${{ runner.temp }}/release-apks/*.apk
