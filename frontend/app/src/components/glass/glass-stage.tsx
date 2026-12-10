@@ -30,22 +30,24 @@ export function GlassStage({ children, overlay }: GlassStageProps) {
   const targetRef = useRef<ComponentRef<typeof View>>(null);
 
   return (
-    <GlassTargetContext.Provider value={targetRef}>
-      <View style={[styles.root, { backgroundColor: palette.canvasBase }]}>
+    <View style={[styles.root, { backgroundColor: palette.canvasBase }]}>
+      <GlassTargetContext.Provider value={null}>
         <BlurTargetView
           ref={targetRef}
           style={[styles.stage, { backgroundColor: palette.canvasBase }]}
         >
           {children}
         </BlurTargetView>
+      </GlassTargetContext.Provider>
 
-        {overlay ? (
+      {overlay ? (
+        <GlassTargetContext.Provider value={targetRef}>
           <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
             {overlay}
           </View>
-        ) : null}
-      </View>
-    </GlassTargetContext.Provider>
+        </GlassTargetContext.Provider>
+      ) : null}
+    </View>
   );
 }
 

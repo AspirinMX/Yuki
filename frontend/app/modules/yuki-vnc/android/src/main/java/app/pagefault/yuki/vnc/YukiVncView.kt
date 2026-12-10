@@ -21,6 +21,7 @@ class YukiVncView(
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val renderPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+  private val renderLock = Any()
 
   private val textureView = TextureView(context).apply {
     layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
@@ -85,7 +86,9 @@ class YukiVncView(
   }
 
   override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-    surfaceReady = true
+    synchronized(renderLock) {
+      surfaceReady = true
+    }
     renderLatestFrame()
   }
 
@@ -94,7 +97,9 @@ class YukiVncView(
   }
 
   override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-    surfaceReady = false
+    synchronized(renderLock) {
+      surfaceReady = false
+    }
     return true
   }
 
@@ -129,20 +134,26 @@ class YukiVncView(
   }
 
   private fun renderLatestFrame() {
-    if (!surfaceReady || !textureView.isAvailable) return
-    val currentClient = client ?: return
-    val canvas = textureView.lockCanvas() ?: return
-    try {
-      canvas.drawColor(Color.BLACK)
-      currentClient.withFramebuffer { bmp ->
-        val src = Rect(0, 0, bmp.width, bmp.height)
-        val dst = Rect(0, 0, canvas.width, canvas.height)
-        canvas.drawBitmap(bmp, src, dst, renderPaint)
-      }
-    } finally {
-      try {
-        textureView.unlockCanvasAndPost(canvas)
+    synchronized(renderLock) {
+      if (!surfaceReady || !textureView.isAvailable) return
+      val currentClient = client ?: return
+      val canvas = try {
+        textureView.lockCanvas()
       } catch (_: Exception) {
+        null
+      } ?: return
+      try {
+        canvas.drawColor(Color.BLACK)
+        currentClient.withFramebuffer { bmp ->
+          val src = Rect(0, 0, bmp.width, bmp.height)
+          val dst = Rect(0, 0, canvas.width, canvas.height)
+          canvas.drawBitmap(bmp, src, dst, renderPaint)
+        }
+      } finally {
+        try {
+          textureView.unlockCanvasAndPost(canvas)
+        } catch (_: Exception) {
+        }
       }
     }
   }

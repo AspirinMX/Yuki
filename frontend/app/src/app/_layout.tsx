@@ -148,9 +148,8 @@ export default function RootLayout() {
               <AppThemeProvider>
                 <AuthProvider>
                   <ChatProvider>
-                    <ModalPortalProvider>
+                    <ModalPortalProvider overlay={<ToastHost />}>
                       <RootNavigator />
-                      <ToastHost />
                     </ModalPortalProvider>
                   </ChatProvider>
                 </AuthProvider>

@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { GlassTargetContext, type BlurTargetRef } from '@/components/glass/glass-stage';
+import { GlassTargetContext } from '@/components/glass/glass-stage';
 
 interface PortalEntry {
   id: string;
@@ -65,37 +65,46 @@ const PortalContext = createContext<PortalStore | null>(null);
  * 又避免 Android RN `<Modal>` 独立 Dialog 窗口收不到 WindowInsetsAnimationCompat
  * 输入法高度回调的问题。
  */
-export function ModalPortalProvider({ children }: { children: ReactNode }) {
+export function ModalPortalProvider({
+  children,
+  overlay,
+}: {
+  children: ReactNode;
+  overlay?: ReactNode;
+}) {
   const store = useMemo(() => createPortalStore(), []);
   const rootTargetRef = useRef<ComponentRef<typeof View>>(null);
 
   return (
     <PortalContext.Provider value={store}>
-      <GlassTargetContext.Provider value={rootTargetRef}>
-        <View style={styles.root}>
+      <View style={styles.root}>
+        {/* BlurTargetView 的子树绝不能拿到指向自身祖先的 blurTarget，
+            否则 Android 12+ RenderEffectBlur 会形成 RenderNode 自引用环并导致 RenderThread 栈溢出闪退。 */}
+        <GlassTargetContext.Provider value={null}>
           <BlurTargetView ref={rootTargetRef} style={styles.root}>
             {children}
           </BlurTargetView>
-          <ModalPortalHost store={store} targetRef={rootTargetRef} />
-        </View>
-      </GlassTargetContext.Provider>
+        </GlassTargetContext.Provider>
+        <GlassTargetContext.Provider value={rootTargetRef}>
+          <ModalPortalHost store={store} />
+          {overlay}
+        </GlassTargetContext.Provider>
+      </View>
     </PortalContext.Provider>
   );
 }
 
-function ModalPortalHost({ store, targetRef }: { store: PortalStore; targetRef: BlurTargetRef }) {
+function ModalPortalHost({ store }: { store: PortalStore }) {
   const entries = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
 
   if (entries.length === 0) return null;
 
   return (
-    <GlassTargetContext.Provider value={targetRef}>
-      <View style={styles.host} pointerEvents="box-none">
-        {entries.map((entry) => (
-          <Fragment key={entry.id}>{entry.node}</Fragment>
-        ))}
-      </View>
-    </GlassTargetContext.Provider>
+    <View style={styles.host} pointerEvents="box-none">
+      {entries.map((entry) => (
+        <Fragment key={entry.id}>{entry.node}</Fragment>
+      ))}
+    </View>
   );
 }
 

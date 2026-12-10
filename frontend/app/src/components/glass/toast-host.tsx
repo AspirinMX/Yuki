@@ -97,7 +97,8 @@ const styles = StyleSheet.create({
     left: 20,
     right: 20,
     alignItems: 'center',
-    zIndex: 999,
+    zIndex: 1100,
+    elevation: 1100,
   },
   pill: {
     paddingHorizontal: 16,
