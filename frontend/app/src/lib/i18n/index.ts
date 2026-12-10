@@ -1,14 +1,23 @@
+import { getLocales } from 'expo-localization';
 import { createInstance } from 'i18next';
+import de from './locales/de.json';
 import en from './locales/en.json';
+import fr from './locales/fr.json';
 import ja from './locales/ja.json';
+import ko from './locales/ko.json';
+import ru from './locales/ru.json';
 import zhCN from './locales/zh-CN.json';
 import zhTW from './locales/zh-TW.json';
 
 export const APP_LANGUAGES = {
   en: 'English',
-  ja: '日本語',
   'zh-CN': '简体中文',
   'zh-TW': '繁體中文',
+  ja: '日本語',
+  ko: '한국어',
+  fr: 'Français',
+  de: 'Deutsch',
+  ru: 'Русский',
 } as const;
 
 export type AppLanguage = keyof typeof APP_LANGUAGES;
@@ -19,10 +28,24 @@ export function isAppLanguage(value: string | null): value is AppLanguage {
 
 export function resolveAppLanguage(locales: readonly string[]): AppLanguage {
   for (const tag of locales) {
-    const [language, scriptOrRegion] = tag.toLowerCase().split('-');
-    if (language === 'en' || language === 'ja') return language;
+    const parts = tag.replace(/_/g, '-').toLowerCase().split('-').filter(Boolean);
+    const language = parts[0];
+    if (
+      language === 'en' ||
+      language === 'ja' ||
+      language === 'ko' ||
+      language === 'fr' ||
+      language === 'de' ||
+      language === 'ru'
+    ) {
+      return language;
+    }
     if (language === 'zh') {
-      return ['hant', 'tw', 'hk', 'mo'].includes(scriptOrRegion ?? '') ? 'zh-TW' : 'zh-CN';
+      const subtags = parts.slice(1);
+      if (subtags.includes('hant')) return 'zh-TW';
+      if (subtags.includes('hans')) return 'zh-CN';
+      if (subtags.some((part) => ['tw', 'hk', 'mo'].includes(part))) return 'zh-TW';
+      return 'zh-CN';
     }
   }
   return 'en';
@@ -34,20 +57,37 @@ export type TranslationKey = StripPlural<CatalogKey>;
 
 const catalogs: Record<AppLanguage, Record<CatalogKey, string>> = {
   en,
-  ja,
   'zh-CN': zhCN,
   'zh-TW': zhTW,
+  ja,
+  ko,
+  fr,
+  de,
+  ru,
 };
+
+function detectInitialLanguage(): AppLanguage {
+  try {
+    return resolveAppLanguage(getLocales().map(({ languageTag }) => languageTag));
+  } catch {
+    return 'en';
+  }
+}
+
 export const appI18n = createInstance();
 
 void appI18n.init({
   resources: {
     en: { translation: catalogs.en },
-    ja: { translation: catalogs.ja },
     'zh-CN': { translation: catalogs['zh-CN'] },
     'zh-TW': { translation: catalogs['zh-TW'] },
+    ja: { translation: catalogs.ja },
+    ko: { translation: catalogs.ko },
+    fr: { translation: catalogs.fr },
+    de: { translation: catalogs.de },
+    ru: { translation: catalogs.ru },
   },
-  lng: 'en',
+  lng: detectInitialLanguage(),
   fallbackLng: 'en',
   supportedLngs: Object.keys(APP_LANGUAGES),
   load: 'currentOnly',

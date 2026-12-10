@@ -51,9 +51,23 @@
           "supportedLocales": {
             "android": [
               "en",
+              "zh-Hans",
+              "zh-Hant",
               "ja",
-              "zh-CN",
-              "zh-TW"
+              "ko",
+              "fr",
+              "de",
+              "ru"
+            ],
+            "ios": [
+              "en",
+              "zh-Hans",
+              "zh-Hant",
+              "ja",
+              "ko",
+              "fr",
+              "de",
+              "ru"
             ]
           }
         }

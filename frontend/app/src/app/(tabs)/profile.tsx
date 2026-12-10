@@ -1,6 +1,4 @@
-import Constants from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
-import { ActivityAction, startActivityAsync } from 'expo-intent-launcher';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -45,8 +43,6 @@ import { useAppTheme } from '@/theme/theme-provider';
 import { concentric, Radii, Typography, type ThemePreference } from '@/theme/tokens';
 import { APP_LANGUAGES, type AppLanguage } from '@/lib/i18n';
 import {
-  hasAndroidLanguageSettings,
-  refreshSystemLanguage,
   useAppTranslation,
   useLanguageSettings,
   type LanguagePreference,
@@ -139,25 +135,8 @@ export default function ProfileScreen() {
     { value: 'dark', label: t('profile.dark') },
   ];
 
-  const openLanguageSettings = async () => {
-    if (!hasAndroidLanguageSettings) {
-      setLanguageOpen(true);
-      return;
-    }
-    if (changingLanguage.current) return;
-    changingLanguage.current = true;
-    try {
-      const packageName = Constants.expoConfig?.android?.package;
-      if (!packageName) throw new Error('Missing Android package name');
-      await startActivityAsync(ActivityAction.APP_LOCALE_SETTINGS, {
-        data: `package:${packageName}`,
-      });
-      refreshSystemLanguage();
-    } catch {
-      showAppToast(t('profile.languageError'), 'error');
-    } finally {
-      changingLanguage.current = false;
-    }
+  const openLanguageSettings = () => {
+    setLanguageOpen(true);
   };
 
   const selectLanguage = async (next: LanguagePreference) => {
@@ -165,8 +144,17 @@ export default function ProfileScreen() {
     changingLanguage.current = true;
     setLanguageBusy(true);
     try {
+      hapticSegment();
       await language.setPreference(next);
       setLanguageOpen(false);
+      if (user) {
+        void updateProfile({
+          settings: {
+            ...(user.settings ?? {}),
+            locale: next === 'system' ? undefined : next,
+          },
+        }).catch(() => undefined);
+      }
     } catch {
       showAppToast(t('profile.languageError'), 'error');
     } finally {
@@ -531,11 +519,11 @@ export default function ProfileScreen() {
             badgeColor={palette.accent}
             title={t('profile.language')}
             value={
-              hasAndroidLanguageSettings || language.preference !== 'system'
-                ? APP_LANGUAGES[locale]
-                : t('common.system')
+              language.preference === 'system'
+                ? t('common.system')
+                : APP_LANGUAGES[locale]
             }
-            onPress={() => void openLanguageSettings()}
+            onPress={openLanguageSettings}
           />
           <SettingsLinkRow
             icon="document"
@@ -562,25 +550,27 @@ export default function ProfileScreen() {
         position="bottom"
       >
         <Text style={[styles.modalTitle, { color: palette.text }]}>{t('profile.language')}</Text>
-        {LANGUAGE_OPTIONS.map((option) => {
-          const selected = language.preference === option;
-          return (
-            <JellyPressable
-              key={option}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected, disabled: languageBusy }}
-              disabled={languageBusy}
-              onPress={() => void selectLanguage(option)}
-            >
-              <View style={styles.listRow}>
-                <Text style={[styles.rowTitle, { color: palette.text }]}>
-                  {option === 'system' ? t('common.system') : APP_LANGUAGES[option]}
-                </Text>
-                {selected ? <AppIcon name="check" color={palette.accent} size={20} /> : null}
-              </View>
-            </JellyPressable>
-          );
-        })}
+        <ScrollView style={styles.languageScroll} showsVerticalScrollIndicator={false}>
+          {LANGUAGE_OPTIONS.map((option) => {
+            const selected = language.preference === option;
+            return (
+              <JellyPressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected, disabled: languageBusy }}
+                disabled={languageBusy}
+                onPress={() => void selectLanguage(option)}
+              >
+                <View style={styles.listRow}>
+                  <Text style={[styles.rowTitle, { color: palette.text }]}>
+                    {option === 'system' ? t('common.system') : APP_LANGUAGES[option]}
+                  </Text>
+                  {selected ? <AppIcon name="check" color={palette.accent} size={20} /> : null}
+                </View>
+              </JellyPressable>
+            );
+          })}
+        </ScrollView>
       </GlassModal>
 
       <GlassModal
@@ -825,6 +815,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     textAlign: 'center',
+  },
+  languageScroll: {
+    maxHeight: 360,
   },
   saveBtn: {
     height: 48,

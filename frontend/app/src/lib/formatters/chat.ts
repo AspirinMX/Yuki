@@ -31,9 +31,10 @@ function formatDate(
 export const WEEKDAYS_MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0] as const;
 
 export function formatWeekday(day: number, compact = false, locale = getAppLanguage()): string {
+  const useNarrow = compact && ['zh-CN', 'zh-TW', 'ja', 'ko'].includes(locale);
   return formatDate(
     new Date(2024, 0, 7 + day),
-    compact && locale !== 'en' ? 'narrowWeekday' : 'weekday',
+    useNarrow ? 'narrowWeekday' : 'weekday',
     false,
     locale,
   );
@@ -55,7 +56,7 @@ export function formatWeeklySchedule(
   if (days.length === 0) return translate('schedule.everyWeek', { time });
   const labels = days.map((day) => formatWeekday(day, false, locale));
   return translate('schedule.onWeekdays', {
-    days: labels.join(locale === 'en' ? ', ' : '、'),
+    days: labels.join(['zh-CN', 'zh-TW', 'ja'].includes(locale) ? '、' : ', '),
     time,
   });
 }

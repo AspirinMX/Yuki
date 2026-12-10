@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLocales, useLocales } from 'expo-localization';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import {
   appI18n,
@@ -14,9 +14,6 @@ import {
 
 const LANGUAGE_STORAGE_KEY = 'yuki_app_language';
 
-export const hasAndroidLanguageSettings = Platform.OS === 'android' && Number(Platform.Version) >= 33;
-const usesLocalPreference = Platform.OS === 'android' && !hasAndroidLanguageSettings;
-
 export type LanguagePreference = AppLanguage | 'system';
 
 interface LanguageSettings {
@@ -27,40 +24,41 @@ interface LanguageSettings {
 const LanguageSettingsContext = createContext<LanguageSettings | null>(null);
 
 function applyLanguage(preference: LanguagePreference) {
-  const language = preference === 'system'
-    ? resolveAppLanguage(getLocales().map(({ languageTag }) => languageTag))
-    : preference;
+  const language =
+    preference === 'system'
+      ? resolveAppLanguage(getLocales().map(({ languageTag }) => languageTag))
+      : preference;
   if (appI18n.language !== language) {
     void appI18n.changeLanguage(language);
   }
 }
 
-export function refreshSystemLanguage() {
-  applyLanguage('system');
-}
-
 export function AppLanguageProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreference] = useState<LanguagePreference | null>(null);
+  const [preference, setPreference] = useState<LanguagePreference>('system');
   const locales = useLocales();
 
   useEffect(() => {
     let active = true;
     const restorePreference = async () => {
-      const stored = usesLocalPreference
-        ? await AsyncStorage.getItem(LANGUAGE_STORAGE_KEY).catch(() => null)
-        : null;
+      const stored = await AsyncStorage.getItem(LANGUAGE_STORAGE_KEY).catch(() => null);
       if (!active) return;
-      const restored = stored === 'zh-Hans' ? 'zh-CN' : stored;
-      const initial = isAppLanguage(restored) ? restored : 'system';
+      const normalized =
+        stored === 'zh-Hans'
+          ? 'zh-CN'
+          : stored === 'zh-Hant'
+            ? 'zh-TW'
+            : stored;
+      const initial: LanguagePreference = isAppLanguage(normalized) ? normalized : 'system';
       applyLanguage(initial);
       setPreference(initial);
     };
     void restorePreference();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    if (preference === null) return;
     applyLanguage(preference);
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') applyLanguage(preference);
@@ -68,18 +66,19 @@ export function AppLanguageProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove();
   }, [locales, preference]);
 
-  if (preference === null) return null;
-
-  const updatePreference = async (next: LanguagePreference) => {
-    if (!usesLocalPreference || next === preference) return;
-    if (next === 'system') {
-      await AsyncStorage.removeItem(LANGUAGE_STORAGE_KEY);
-    } else {
-      await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, next);
-    }
-    applyLanguage(next);
-    setPreference(next);
-  };
+  const updatePreference = useCallback(
+    async (next: LanguagePreference) => {
+      if (next === preference) return;
+      if (next === 'system') {
+        await AsyncStorage.removeItem(LANGUAGE_STORAGE_KEY);
+      } else {
+        await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, next);
+      }
+      applyLanguage(next);
+      setPreference(next);
+    },
+    [preference],
+  );
 
   return (
     <I18nextProvider i18n={appI18n}>
