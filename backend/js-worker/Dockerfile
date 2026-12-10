@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:24-bookworm-slim AS libraries
+FROM node:25-bookworm-slim AS libraries
 WORKDIR /src/js-worker
 COPY js-worker/package.json js-worker/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
