@@ -74,9 +74,6 @@
 
 ## 自部署指南
 
-> [!NOTE]
-> E2B 桌面、加密备份、noVNC 网关与 Xray BYOP 的设计见 [E2B 沙箱重构计划](docs/e2b-sandbox-rearchitecture.md)。
-
 Yuki 有两种部署方式：核心版不需要任何沙箱基础设施，云端工作区按需开启。
 
 | 模式 | 能力 | 额外要求 |
@@ -109,7 +106,7 @@ docker compose --profile app up -d
 如需从源码构建镜像：
 
 ```bash
-for service in migrate api worker pipeline; do
+for service in migrate api worker; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -126,11 +123,10 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API & WebSocket（默认 :8080）
-go -C backend run ./cmd/worker     # 助手对话循环、定时提醒与异步 L3 摘要 worker
-go -C backend run ./cmd/pipeline   # 可选：长期记忆索引器 + ClickHouse/RustFS 审计落盘
+go -C backend run ./cmd/worker     # 助手对话循环、定时提醒、L3 摘要、ES 索引与 RustFS 审计归档
 ```
 
-`worker` 在同一进程内运行 agent 队列与 L3 摘要队列（`yuki-summary-queue`），摘要仍异步生成；`pipeline` 在同一进程内运行记忆索引器与 audit-sink 两个 Kafka consumer。
+`worker` 在同一进程内运行 Temporal agent 队列（`yuki-agent-queue`）以及基于 PostgreSQL 的后台池（L3 摘要、Elasticsearch 记忆索引、RustFS 审计归档）。可使用 `go -C backend run ./cmd/worker --reindex` 重建 ES 索引，或 `--replay-dlq` 重放死信。
 
 ### 第三步：管理后台
 
@@ -242,8 +238,6 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [移动端产品定位与设计规范](docs/app/design-and-guidelines.md)
 - [管理后台设计规范](docs/admin/frontend-guidelines.md)
 - [REST 接口规范](docs/api/openapi.yaml) · [WebSocket 事件协议](docs/api/ws-events.yaml)
-- [技术架构设计](docs/backend-architecture.md)
-- [E2B 沙箱重构计划](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

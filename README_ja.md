@@ -74,9 +74,6 @@
 
 ## セルフホスティングガイド
 
-> [!NOTE]
-> E2B デスクトップ、暗号化バックアップ、noVNC ゲートウェイ、Xray BYOP の設計は [E2B サンドボックス再設計](docs/e2b-sandbox-rearchitecture.md) を参照してください。
-
 Yuki の基本構成にはサンドボックスが不要です。必要に応じてクラウドワークスペースを追加できます。
 
 | 構成 | 利用できる機能 | 追加要件 |
@@ -110,7 +107,7 @@ docker compose --profile app up -d
 イメージをソースからビルドする場合は、次のコマンドを実行します。
 
 ```bash
-for service in migrate api worker pipeline; do
+for service in migrate api worker; do
   docker build -f backend/Dockerfile --build-arg SERVICE=$service \
     -t ghcr.io/aspirinmx/yuki-$service:latest ./backend
 done
@@ -127,11 +124,10 @@ docker compose up -d
 
 go -C backend run ./cmd/migrate
 go -C backend run ./cmd/api        # HTTP API と WebSocket（既定は :8080）
-go -C backend run ./cmd/worker     # アシスタントの会話ループ、リマインダー、非同期 L3 要約 worker
-go -C backend run ./cmd/pipeline   # オプション。記憶インデクサー + ClickHouse/RustFS 監査シンク
+go -C backend run ./cmd/worker     # アシスタント会話ループ、リマインダー、L3 要約、ES インデックス、RustFS 監査アーカイブ
 ```
 
-`worker` は agent キューと L3 要約キュー（`yuki-summary-queue`）を同じプロセスで実行し、要約生成は非同期のままです。`pipeline` は記憶インデクサーと audit-sink の 2 つの Kafka consumer を同じプロセスで実行します。
+`worker` は Temporal agent キュー（`yuki-agent-queue`）と PostgreSQL ベースのバックグラウンドワーカー（L3 要約、Elasticsearch 記憶インデックス、RustFS 監査アーカイブ）を同じプロセスで実行します。`go -C backend run ./cmd/worker --reindex` で ES インデックスを再構築でき、`--replay-dlq` でデッドレターを再試行できます。
 
 ### 3. 管理コンソールを設定する
 
@@ -218,8 +214,6 @@ docker build -f backend/js-worker/Dockerfile -t <registry>/yuki-js-worker:v1 ./b
 - [モバイルアプリの方針とデザインガイドライン](docs/app/design-and-guidelines.md)
 - [管理コンソールのデザインガイドライン](docs/admin/frontend-guidelines.md)
 - [REST API 仕様](docs/api/openapi.yaml) · [WebSocket イベント仕様](docs/api/ws-events.yaml)
-- [バックエンドのアーキテクチャ](docs/backend-architecture.md)
-- [E2B サンドボックス再設計](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 

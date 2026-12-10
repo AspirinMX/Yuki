@@ -74,9 +74,6 @@
 
 ## Self-Hosting Guide
 
-> [!NOTE]
-> E2B desktop, encrypted backups, noVNC gateway and Xray BYOP design: [E2B sandbox rearchitecture](docs/e2b-sandbox-rearchitecture.md).
-
 Yuki has two deployment modes. The core deployment needs no sandbox infrastructure; cloud workspaces are optional.
 
 | Mode | What you get | Extra requirements |
@@ -129,7 +126,7 @@ go -C backend run ./cmd/api        # HTTP API & WebSocket (:8080)
 go -C backend run ./cmd/worker     # Agent loop, schedules, L3 summary, ES indexer & RustFS audit archiver
 ```
 
-`worker` hosts the Temporal queues (`yuki-agent-queue` and `yuki-summary-queue`) alongside the PostgreSQL outbox consumers for Elasticsearch memory indexing and RustFS audit archiving in one process. Use `go -C backend run ./cmd/worker --reindex` to rebuild Elasticsearch from PostgreSQL or `--replay-dlq` to retry dead-lettered outbox rows.
+`worker` hosts the Temporal agent queue (`yuki-agent-queue`) alongside PostgreSQL background worker pools for L3 epoch summarization, Elasticsearch memory indexing, and RustFS audit archiving in one process. Use `go -C backend run ./cmd/worker --reindex` to rebuild Elasticsearch from PostgreSQL or `--replay-dlq` to retry dead-lettered outbox rows.
 
 ### 3. Admin Console
 
@@ -241,8 +238,6 @@ For a local build, run `npm ci --ignore-scripts`, `npm run build`, and `cargo te
 - [Mobile App Product & Design Guidelines](docs/app/design-and-guidelines.md)
 - [Admin Console Guidelines](docs/admin/frontend-guidelines.md)
 - [REST API Spec](docs/api/openapi.yaml) · [WebSocket Event Protocol](docs/api/ws-events.yaml)
-- [Technical Architecture](docs/backend-architecture.md)
-- [E2B sandbox rearchitecture](docs/e2b-sandbox-rearchitecture.md)
 
 ---
 
